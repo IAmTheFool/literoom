@@ -70,3 +70,8 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/wide_chain.inc"
 #include "cases/image16_convert.inc"
 #include "cases/render_bytes.inc"
+#include "cases/decode_job.inc"    // after curves
+#include "cases/geometry_job.inc"  // after geometry
+#include "cases/render_job.inc"    // after render_core
+#include "cases/segment_job.inc"   // after seg_basic
+#include "cases/sync_job.inc"      // after sidecar

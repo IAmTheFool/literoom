@@ -8,7 +8,7 @@
 // image_codec16_test.
 
 #include "io/image_codec16.hpp"
-#include "cases/encode_helpers.hpp"
+#include "encode_helpers.hpp"
 #include "io/image_source.hpp"
 
 #include <cstdint>

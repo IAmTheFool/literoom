@@ -8,7 +8,9 @@
 // instead of hanging.
 
 #include "workers/export_worker.hpp"
-#include "cases/encode_helpers.hpp"
+
+#include "encode_helpers.hpp" // encode_helpers::writePng8
+
 
 #include <algorithm>
 #include <atomic>

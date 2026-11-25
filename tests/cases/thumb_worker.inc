@@ -12,7 +12,7 @@
 #include "io/photo_meta.hpp"   // PhotoMeta, PhotoFlag
 #include "io/sidecar.hpp"      // sidecarFileOf, sidecarFileText, SidecarEdits
 #include "io/virtual_copy.hpp" // vcPath
-#include "cases/encode_helpers.hpp"
+#include "encode_helpers.hpp"
 #include "workers/thumb_worker.hpp"
 
 #include <algorithm>

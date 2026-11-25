@@ -1,4 +1,4 @@
-// cases/encode_helpers.hpp - test-only: writes a picture the way an export does, through liteui's encoders.
+// tests/encode_helpers.hpp - test-only: writes a picture the way an export does, through liteui's encoders.
 // Used by the cases that need a real PNG / JPEG file or stream to read back (image_codec, image_codec16,
 // image_source, thumb_worker, export_worker). It is not part of the app: the app calls toImageBuffer and
 // liteui_image::encodePng / encodeJpegMemory itself (main.cpp's exportImage, workers/export_worker.hpp).

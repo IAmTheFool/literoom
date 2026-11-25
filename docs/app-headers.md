@@ -4,8 +4,8 @@ Reference for every header under `src/app/`, the UI shell of Literoom: the code 
 
 ## How these files fit together
 
-- **One translation unit.** Every file is a `#pragma once` header that only `main.cpp` includes, in the fixed order of the [include order](#include-order) table. They are **not self-contained**: each one uses what the files before it define, and a few functions are forward-declared (listed in the entry that declares them). `tests/golden_render_test.cpp` and `tests/lut_pane_test.cpp` compile `main.cpp` itself, so they pick these files up through it. **Linkage.** Functions and variables are being moved from `static` to `inline`, so that each is one entity however many translation units include its header (the reasoning is in [`workers.hpp`](#workershpp)). Done, and shown as `inline` in their entries: `editor_state.hpp`, `workers.hpp`, `render_update.hpp`, `geometry_worker.hpp`, `segmentation.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp`, `export.hpp`, `filmstrip.hpp`, and `adoptDecoded` / `collectDecodeJob` in `meta_commands.hpp`. `virtual_copies.hpp`, `canvas_view.hpp`, `crop.hpp`, `panes/export_pane.hpp` and the other commands of `meta_commands.hpp` are checked and still `static` in the source; the entries of the files not named here have not been re-checked and still show `static`.
-- **What is left in `main.cpp`:** the program's includes, the `LITEUI_IMPLEMENTATION` define and `int main()`. The define is skipped when `LITEROOM_NO_LITEUI_IMPL` is set, which only `tests/odr_second_tu.cpp` (the second translation unit of the ODR check) does, because LiteUI's implementation may be compiled into exactly one translation unit. `main()` runs `verifyAdjustmentSpecs()`, creates the window (title bar hidden), sets the display scale (`setDpr(ui.contentScale())`, and again from a scale-changed handler when the window moves between monitors), wires one notify callback for every worker (`workers().setNotify`) to `LiteUI::wake`, declares a `WorkersShutdownGuard`, calls `installShortcuts`, builds the `activities` table (the 13 panes, in activity-bar order), assembles the pieces of the [window shell](#window-shell-shell) in order (title bar; a workspace row of activity bar, sidebar, sidebar divider, centre column and mask panel; status bar), runs `applyClickCursors` over the finished tree, runs the event loop, and then flushes the open picture's sidecar. It does **not** call `workers().shutdown()` itself: the guard's destructor joins the worker threads as `main()` returns, before the window is destroyed (a decode still running is waited out).
+- **One translation unit.** Every file is a `#pragma once` header that reaches the program through [`app_all.hpp`](#app_allhpp), the one header `main.cpp` and the tests include, in the order of the [include order](#include-order) table. They are **not self-contained**: each one uses what the files before it define, and a few functions are forward-declared (listed in the entry that declares them). `tests/golden_render_test.cpp`, `tests/lut_pane_test.cpp` and both translation units of the ODR check include `app/app_all.hpp` (`main.cpp`'s include list without `main()`), so they pick these files up through it. **Linkage.** Functions and variables are being moved from `static` to `inline`, so that each is one entity however many translation units include its header (the reasoning is in [`workers.hpp`](#workershpp)). Done for every header under `app/` (the two with nothing to link, `app_all.hpp` and the `ui/` constants behind `constants.hpp`, aside): every function and variable is `inline` in its entry, including the new `sync_busy.hpp`.
+- **What is left in `main.cpp`:** the include of `app/app_all.hpp`, the `LITEUI_IMPLEMENTATION` define and `int main()`. The define is skipped when `LITEROOM_NO_LITEUI_IMPL` is set, which only `tests/odr_second_tu.cpp` (the second translation unit of the ODR check) does, because LiteUI's implementation may be compiled into exactly one translation unit. `main()` runs `verifyAdjustmentSpecs()`, creates the window (title bar hidden), sets the display scale (`setDpr(ui.contentScale())`, and again from a scale-changed handler when the window moves between monitors), wires one notify callback for every worker (`workers().setNotify`) to `LiteUI::wake`, declares a `WorkersShutdownGuard`, calls `installShortcuts`, builds the `activities` table (the 13 panes, in activity-bar order), assembles the pieces of the [window shell](#window-shell-shell) in order (title bar; a workspace row of activity bar, sidebar, sidebar divider, centre column and mask panel; status bar), runs `applyClickCursors` over the finished tree, runs the event loop, and then flushes the open picture's sidecar. It does **not** call `workers().shutdown()` itself: the guard's destructor joins the worker threads as `main()` returns, before the window is destroyed (a decode still running is waited out).
 - **Two shared objects.** `state` (`EditorState`, [editor_state.hpp](#editor_statehpp)) is the editor's model: the picture at every stage, the edits (`state.adjust`), the view, the filmstrip, the crop and mask tool state. `uiState` (`UiState`, [ui_state.hpp](#ui_statehpp)) is the UI-only part: selected tabs, list selections, clipboards. Almost every file reads and writes them, so the **Depends on** lines below leave out `editor_state.hpp`, `ui_state.hpp` and `constants.hpp`.
 - **Pane code is built once.** The view tree is created at startup. A pane is always in the tree and shows itself only while its activity is selected, through style and label lambdas that LiteUI re-evaluates after every event; lists (masks, presets, LUTs, snapshots, history) are a fixed number of row slots that each show themselves only for an index that exists. Nothing rebuilds views at run time.
 
@@ -38,14 +38,14 @@ The functions in the engine's job headers are the only code that runs on a worke
 Each entry follows [headers.md](headers.md): a short description, a **Depends on / Test** line, then, where the file has them, **Constants** (tables with type, value and meaning), **Types** (fields with type, default and meaning; methods; nested types), **State and tables** (file-scope variables), **Forward declarations**, and **Functions**: the signature exactly as in the source, then what it does: inputs, return value and the edge cases that matter. Descriptions come from reading the code; where the source has its own comment it is kept.
 
 - **Depends on** is computed from the identifiers a file uses: other `app/` files (marked *defined later* when the function is forward-declared and defined after this file), and engine headers (from the names documented in [headers.md](headers.md)). It is a guide to where to look, not a build-order contract; the [include order](#include-order) is.
-- **Test:** the unit tests in `tests/cases/` cover the engine. Nothing in `src/app/` has a case of its own except what `tests/lut_pane_test.cpp` drives for the LUTs pane; the golden render test and the LUT-pane test compile all of it through `main.cpp`.
+- **Test:** the unit tests in `tests/cases/` cover the engine. Nothing in `src/app/` has a case of its own except what `tests/lut_pane_test.cpp` drives for the LUTs pane; the golden render test and the LUT-pane test include all of it through `app/app_all.hpp`.
 
 ## Contents
 
-- **Foundations**: [`constants.hpp`](#constantshpp), [`workers.hpp`](#workershpp), [`editor_state.hpp`](#editor_statehpp), [`ui_state.hpp`](#ui_statehpp), [`canvas_view.hpp`](#canvas_viewhpp), [`render_update.hpp`](#render_updatehpp)
+- **Foundations**: [`app_all.hpp`](#app_allhpp), [`constants.hpp`](#constantshpp), [`workers.hpp`](#workershpp), [`editor_state.hpp`](#editor_statehpp), [`ui_state.hpp`](#ui_statehpp), [`canvas_view.hpp`](#canvas_viewhpp), [`render_update.hpp`](#render_updatehpp)
 - **Crop, geometry and rotation**: [`crop.hpp`](#crophpp), [`geometry_worker.hpp`](#geometry_workerhpp), [`crop_tool.hpp`](#crop_toolhpp), [`rotate.hpp`](#rotatehpp)
 - **Segmentation and saving**: [`segmentation.hpp`](#segmentationhpp), [`saved_edits.hpp`](#saved_editshpp)
-- **LUTs, Sync Settings and batch export**: [`lut_pane.hpp`](#lut_panehpp), [`sync.hpp`](#synchpp), [`export.hpp`](#exporthpp)
+- **LUTs, Sync Settings and batch export**: [`lut_pane.hpp`](#lut_panehpp), [`sync_busy.hpp`](#sync_busyhpp), [`sync.hpp`](#synchpp), [`export.hpp`](#exporthpp)
 - **Filmstrip and per-picture commands**: [`filmstrip.hpp`](#filmstriphpp), [`meta_commands.hpp`](#meta_commandshpp)
 - **Widgets and colour controls**: [`widgets.hpp`](#widgetshpp), [`color_ui.hpp`](#color_uihpp)
 - **Masks, presets, snapshots and virtual copies**: [`masks.hpp`](#maskshpp), [`presets.hpp`](#presetshpp), [`snapshots.hpp`](#snapshotshpp), [`virtual_copies.hpp`](#virtual_copieshpp), [`mask_list.hpp`](#mask_listhpp), [`mask_shapes.hpp`](#mask_shapeshpp), [`mask_polygon.hpp`](#mask_polygonhpp), [`mask_brush.hpp`](#mask_brushhpp), [`mask_overlays.hpp`](#mask_overlayshpp), [`mask_widgets.hpp`](#mask_widgetshpp), [`history_panel.hpp`](#history_panelhpp)
@@ -56,10 +56,55 @@ Each entry follows [headers.md](headers.md): a short description, a **Depends on
 
 ## Foundations
 
-### `constants.hpp`
-Every fixed number and color the UI uses, in one place: layout sizes (title bar, status bar, activity bar, sidebar and mask-panel widths), the zoom range, the crop / curve / histogram / mask-overlay sizes, the activity ids and row counts of the list panes, and the dark palette with its semantic names. Plus the `Activity` struct and the display color of each Color Mixer band. Nothing here changes at run time. The engine's own constants live next to their algorithms (`color_mix.hpp`, `histogram.hpp`, `mask_geom.hpp`, ...); this file holds only what the window needs. The activity ids that `main()`'s table and `state.activeActivity` use by name (`kInfoActivity`, `kAdjustActivity`, `kCurveActivity`, `kColorMixActivity`, `kColorGradingActivity`, `kMasksActivity`, `kCropActivity`, `kRotateActivity`, `kExportActivity`, and `kNoActivity`, the value while the sidebar is closed) are defined before `editor_state.hpp`; the tables below list only the ones added later (History, Presets, Snapshots, LUTs).
+### `app_all.hpp`
+The umbrella header: every app header the editor's `main()` uses, in the order `main.cpp` used to include them, and nothing else (no `main()`). It exists because the golden render test, the LUT pane test and both translation units of the ODR test used to `#include "main.cpp"` with `main` renamed by a macro (and a hand-kept list of standard headers pulled in first so the macro could not touch them); they now include this header instead. It includes `liteui.hpp`, then `canvas_view.hpp`, `constants.hpp`, `editor_state.hpp`, `saved_edits.hpp`, `startup_checks.hpp`, `widgets.hpp`, `workers.hpp`, then the eight `shell/` headers (activity bar, centre column, mask panel, shortcuts, sidebar, sidebar divider, status bar, title bar); the rest come in through those. It does **not** define `LITEUI_IMPLEMENTATION`: whoever includes it and wants LiteUI's implementation compiled in defines it before the first include of `liteui.hpp` (`main.cpp` and the first ODR unit do; the second ODR unit does not, see `LITEROOM_NO_LITEUI_IMPL` above).
 
-**Depends on:** engine: `color_mix.hpp`, `lut_library.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** every header it includes. **Test:** it is what `golden_render_test`, `lut_pane_test` and the ODR check include.
+
+### `constants.hpp`
+**A forwarding header.** It only includes `ui/activity.hpp`, `ui/layout.hpp`, `ui/pane_constants.hpp` and `ui/theme.hpp`, where its contents now live (one section each below). It stays until every file includes the one it needs, then it is deleted. Together they hold every fixed number and colour the UI uses: layout sizes, the zoom range, the crop / curve / histogram / mask-overlay sizes, the activity ids and row counts of the list panes, and the dark palette with its semantic names. Nothing here changes at run time. The engine's own constants live next to their algorithms (`color_mix.hpp`, `histogram.hpp`, `mask_geom.hpp`, ...); these files hold only what the window needs. All constants are `inline constexpr`.
+
+#### `ui/activity.hpp`
+The sidebar tabs: the `Activity` struct (one activity-bar button: id, title, glyph) and the `ActivityId` enum with the id of every pane, which `main()`'s `activities` table and `state.activeActivity` use by name. Includes only `<string>`.
+
+**Types**
+
+- `struct Activity`: A sidebar tab in the activity bar.
+
+  | Field | Type | Default | Meaning |
+  |---|---|---|---|
+  | `id` | `int` |  | one of the `ActivityId` values |
+  | `title` | `std::string` |  | the pane's name (shown above the histogram) |
+  | `icon` | `std::string` |  | single glyph |
+
+- `enum ActivityId : int` (unscoped, so the names are used bare):
+
+  | Name | Value | Meaning |
+  |---|---|---|
+  | `kNeverSeenActivity` | `-2` | sentinel for "no tab observed yet"; never a real state (the histogram and Curve canvases start their last-seen tab at it) |
+  | `kNoActivity` | `-1` | the value while the sidebar is closed |
+  | `kInfoActivity` | `0` | Info |
+  | `kAdjustActivity` | `1` | Adjust |
+  | `kCropActivity` | `2` | Crop |
+  | `kRotateActivity` | `3` | Rotate |
+  | `kCurveActivity` | `4` | Curve |
+  | `kColorMixActivity` | `5` | Color Mix |
+  | `kColorGradingActivity` | `6` | Color Grade |
+  | `kMasksActivity` | `7` | Masks |
+  | `kExportActivity` | `8` | Export |
+  | `kHistoryActivity` | `9` | History |
+  | `kPresetsActivity` | `10` | Presets |
+  | `kSnapshotsActivity` | `11` | Snapshots |
+  | `kLutsActivity` | `12` | LUTs |
+
+  The ids are not the order of the activity bar (that is the order of `main()`'s table).
+
+**Depends on:** nothing. **Test:** no case of its own in `tests/cases/`; it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
+
+#### `ui/layout.hpp`
+Plain numbers only: it includes nothing but `<cstddef>`, so any file can use it without pulling in the engine, the workers or LiteUI. Sizes of the panels, dividers, zoom range, tool handles and the pinned canvases.
+
+**Depends on:** nothing. **Test:** as above.
 
 **Constants**
 
@@ -139,33 +184,11 @@ Document size before any image has been opened, so there's a visible page to scr
 | `kPlaceholderW` | `float` | `800.0f` | Width of the stand-in page used for the document size before a picture is open (`docWidth()` fallback) |
 | `kPlaceholderH` | `float` | `600.0f` | Height of that stand-in page |
 
-Activity id of the History panel (see the activities list in main).
+Row count of the Presets list (the view tree is built once, like the mask and history lists).
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
-| `kHistoryActivity` | `int` | `9` | Activity id of the History pane (0..8 are the original panes) |
-
-Activity id of the Presets panel, and how many preset rows it can show (the view tree is built once, like the mask and history lists).
-
-| Name | Type | Value | Meaning |
-|---|---|---|---|
-| `kPresetsActivity` | `int` | `10` | Activity id of the Presets pane |
 | `kPresetRows` | `size_t` | `24` | Rows built in the Presets list (at most this many presets are listed) |
-
-Activity id of the Snapshots panel. It has kMaxSnapshots rows (sidecar.hpp); the view tree is built once, like the preset and history lists.
-
-| Name | Type | Value | Meaning |
-|---|---|---|---|
-| `kSnapshotsActivity` | `int` | `11` | Activity id of the Snapshots pane |
-
-Activity id of the LUTs panel. Like the preset list, its view tree is built once, with a row for every LUT the library can hold (kLutMaxFiles).
-
-| Name | Type | Value | Meaning |
-|---|---|---|---|
-| `kLutsActivity` | `int` | `12` | Activity id of the LUTs pane |
-| `kLutRows` | `size_t` | `kLutMaxFiles` | Rows built in the LUTs list (the library's file limit) |
-| `kLutRowH` | `float` | `kFilmThumbH + 12.0f` | a row with its preview of the picture |
-| `kLutRowNamesH` | `float` | `28.0f` | a row with no picture open: just the name |
 
 Masks, UI side: tint-bitmap sizes and overlay handle sizes. The engine constants live next to their algorithms: mask_geom.hpp (radii), mask_brush.hpp, mask_range.hpp, mask_object.hpp, seg_basic.hpp and mask.hpp (list limits).
 
@@ -176,6 +199,30 @@ Masks, UI side: tint-bitmap sizes and overlay handle sizes. The engine constants
 | `kMaskHitPx` | `float` | `12.0f` | overlay handle grab tolerance, px |
 | `kBrushTintEdge` | `int` | `512` | long side of the brush tint bitmap |
 | `kLumTintEdge` | `int` | `512` | long side of the on-canvas tint bitmap |
+
+#### `ui/pane_constants.hpp`
+Constants that need engine or worker headers: row counts and sizes of the list panes (they come from library limits) and the Color Mixer band colours (they follow the engine's band count). Kept apart from `ui/layout.hpp` so that layout stays free of those includes.
+
+**Depends on:** engine: `color_mix.hpp` (`kMixBandCount`), `lut_library.hpp` (`kLutMaxFiles`), `thumb_worker.hpp` (`kFilmThumbH`); LiteUI (`Color`). **Test:** as above.
+
+**Constants**
+
+Row counts and sizes of the LUTs list. Like the preset list, its view tree is built once, with a row for every LUT the library can hold (`kLutMaxFiles`).
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kLutRows` | `size_t` | `kLutMaxFiles` | Rows built in the LUTs list (the library's file limit) |
+| `kLutRowH` | `float` | `kFilmThumbH + 12.0f` | a row with its preview of the picture |
+| `kLutRowNamesH` | `float` | `28.0f` | a row with no picture open: just the name |
+
+**Functions**
+
+**`inline Color mixBandColor(size_t band)`**: **Input:** a Color Mixer band index `0..kMixBandCount-1` (`kMixBandCount` is in `color_mix.hpp`). **Returns:** the swatch shown on that band's tab and slider, in order red, orange, yellow, green, aqua, blue, purple, magenta. UI only; the math is in `color_mix.hpp`. No bounds check: an out-of-range band reads past the array.
+
+#### `ui/theme.hpp`
+The colour palette (dark, Lightroom-like). Includes only `liteui.hpp` for `Color`. The base swatches come first; the semantic `kColor*` names below them map onto the swatches and are what the rest of the code uses.
+
+**Depends on:** LiteUI (`Color`). **Test:** as above.
 
 Base swatches.
 
@@ -261,25 +308,10 @@ Status bar.
 | `kColorStatusHover` | `Color` | `kPanelBg` | Status-bar buttons on hover |
 | `kColorStatusError` | `Color` | `255, 214, 102, 255` | Status-bar text colour for an error message |
 
-**Types**
-
-- `struct Activity`: A sidebar tab in the activity bar.
-
-  | Field | Type | Default | Meaning |
-  |---|---|---|---|
-  | `id` | `int` |  |  |
-  | `title` | `std::string` |  |  |
-  | `icon` | `std::string` |  | single glyph |
-
-
-**Functions**
-
-**`static Color mixBandColor(size_t band)`**: **Input:** a Color Mixer band index `0..kMixBandCount-1` (`kMixBandCount` is in `color_mix.hpp`). **Returns:** the swatch shown on that band's tab and slider, in order red, orange, yellow, green, aqua, blue, purple, magenta. UI only; the math is in `color_mix.hpp`. No bounds check: an out-of-range band reads past the array.
-
 ### `workers.hpp`
 Every background worker of the editor, owned in one place. Before this, each worker was a `static` object defined in its own app header. A `static` in a header is one object **per translation unit**: the day a second `.cpp` included one of them it would have got its own copy, with its own thread, its own queue and its own "busy" answer. It only worked because `main.cpp` includes everything (one TU). Now there is exactly one `Workers`, created by `workers()`, and the job types and job functions (the part that is pure and testable) live in the engine's `workers/*.hpp` ([headers.md](headers.md#background-work)). It replaces `render_worker.hpp` and `decode.hpp` (both gone) and the worker objects that used to sit in `geometry_worker.hpp`, `segmentation.hpp`, `sync.hpp`, `export.hpp`, `lut_pane.hpp` and `filmstrip.hpp`; their UI-thread glue stays in those files. It is included before `editor_state.hpp` because `EditorState::showPreview()` asks the render worker.
 
-**Depends on:** engine: `decode_job.hpp`, `export_worker.hpp`, `geometry_job.hpp`, `lut_preview_worker.hpp`, `render_job.hpp`, `segment_job.hpp`, `sync_job.hpp`, `thumb_worker.hpp`, `image_meta.hpp` (`exifOrientationOf`). **Test:** no case of its own in `tests/cases/` (the jobs and `LatestWorker` are engine code); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`. **Thread model:** every worker is driven from the UI thread only (see each worker's header); the notify callback is the one thing that crosses threads.
+**Depends on:** engine: `decode_job.hpp`, `export_worker.hpp`, `geometry_job.hpp`, `lut_preview_worker.hpp`, `render_job.hpp`, `segment_job.hpp`, `sync_job.hpp`, `thumb_worker.hpp`, `image_meta.hpp` (`exifOrientationOf`). **Test:** no case of its own in `tests/cases/` (the jobs and `LatestWorker` are engine code); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`. **Thread model:** every worker is driven from the UI thread only (see each worker's header); the notify callback is the one thing that crosses threads.
 
 **Types**
 
@@ -316,7 +348,7 @@ Every background worker of the editor, owned in one place. Before this, each wor
 ### `editor_state.hpp`
 The editor's one big mutable model, `EditorState`, and its single instance `state` (declared at the end of the file), plus the small state structs it holds: the live crop selection (`CropUi`), the mask-overlay drag and caches (`MaskUi`), the filmstrip (`FilmEntry`, `FilmStrip`) and the Before / After mode (`CompareMode`). It also holds the status-bar message helpers and the one function that sets the zoom. Everything here is **UI thread only**; no worker may read or write it (see [threading.md](threading.md)). Edits themselves are not stored as loose fields: they live in `state.adjust` (an `AdjustmentSet`, so they are undoable). The picture goes through a chain of stages, each kept so that tools and drags don't have to recompute earlier ones: `original` (decoded) → `oriented` (rotated / flipped) → `rotated` (straightened) → `source` (committed crop applied; what adjustments are run on) → `image` (adjustments applied; what is drawn and exported). A 16-bit PNG also keeps a 16-bit twin of each stage.
 
-**Depends on:** `workers.hpp`, `masks.hpp` (defined later); engine: `color_tag.hpp`, `exif.hpp`, `geometry.hpp`, `histogram.hpp`, `image16.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `photo_meta.hpp`, `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`, `masks.hpp` (defined later); engine: `color_tag.hpp`, `exif.hpp`, `geometry.hpp`, `histogram.hpp`, `image16.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `photo_meta.hpp`, `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Reading guide for `EditorState`**
 - **Picture stages:** `original`, `oriented` (+`orientedFor`, `orientedPreview`), `rotated` (+`rotatedAngle`, `rotatedExpand`), `source` (+`sourceCrop`), `image`; the 16-bit twins `original16`, `oriented16`, `rotated16`, `source16`.
@@ -577,9 +609,9 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
 **`inline void applyZoomDev(float zoomDev)`**: Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives the logical scale everything else uses. Does not mark dirty.
 
 ### `ui_state.hpp`
-UI-only state, the part of the old pile of `g...` globals that is just "how the UI is currently showing things": which tab is selected, which list row was clicked, the Copy Settings clipboard, the name fields' text states and the curve editors' selected points. Kept separate from `EditorState` on purpose: nothing in it is an edit or part of the picture. One instance, `uiState`. UI thread only. It also owns the three **reset helpers** that keep a stored index from pointing at something that no longer exists (a new picture, undo, a different mask).
+UI-only state, the part of the old pile of `g...` globals that is just "how the UI is currently showing things": which tab is selected, which list row was clicked, the Copy Settings clipboard, the name fields' text states and the curve editors' selected points. Kept separate from `EditorState` on purpose: nothing in it is an edit or part of the picture. One instance, `uiState`. UI thread only. It also owns the four **reset helpers** (`dropCurveSelection`, `dropMaskCurveSelection`, `dropCurveSelections`, `resetForNewPicture`) that keep a stored index from pointing at something that no longer exists (a new picture, undo, a different mask).
 
-**Depends on:** engine: `color_grade.hpp`, `color_mix.hpp`, `curves.hpp`, `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** engine: `adjustments.hpp` (`AdjValues`), `color_grade.hpp`, `color_mix.hpp`, `curves.hpp`, `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Types**
 
@@ -693,12 +725,12 @@ UI-only state, the part of the old pile of `g...` globals that is just "how the 
 
 **State and tables**
 
-- `uiState`: `static UiState`
+- `uiState`: `inline UiState`
 
 ### `canvas_view.hpp`
 The canvas view: where the picture sits inside the canvas and how the user moves it. The picture is `state.docWidth() × docHeight()` image pixels shown at `state.zoom` logical units per pixel, with `kViewPad` of margin all round. On an axis where it fits it is centered; otherwise that axis scrolls. Zoom, scrolling, the two scrollbars and the canvas-to-picture coordinate conversion are all here. All positions are in logical units; the **device**-pixel zoom (`zoomDev`, 1.0 = 100%) is what the user sees, and `zoom = zoomDev / dpr`.
 
-**Depends on:** `render_update.hpp` (defined later), `crop.hpp` (defined later), `geometry_worker.hpp` (defined later), `saved_edits.hpp` (defined later). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp` (defined later), `crop.hpp` (defined later), `geometry_worker.hpp` (defined later), `saved_edits.hpp` (defined later). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -736,44 +768,51 @@ The canvas view: where the picture sits inside the canvas and how the user moves
 
 **Forward declarations** (defined in a later file; declared here because this code is written before it)
 
-- `static void syncSource(bool force)`
-- `static void updatePreviewFromAdjustments()`
-- `static bool geometryDirty()`: Defined after GeometryWorker (needs its type); forward-declared here because updateImageFromAdjustments (right below) is written once, in its natural place, even though it now has to decide between the synchronous pipeline and GeometryWorker before either exists yet in the file.
-- `static void submitGeometryJob()`
-- `static void announceColorTag()`
+- `inline void syncSource(bool force)`
+- `inline void updatePreviewFromAdjustments()`
+- `inline bool geometryDirty()`: Defined after GeometryWorker (needs its type); forward-declared here because updateImageFromAdjustments (right below) is written once, in its natural place, even though it now has to decide between the synchronous pipeline and GeometryWorker before either exists yet in the file.
+- `inline void submitGeometryJob()`
+- `inline void announceColorTag()`
 
-These five are declared `static` here, but `updatePreviewFromAdjustments` (`render_update.hpp`), `geometryDirty` and `submitGeometryJob` (`geometry_worker.hpp`) and `announceColorTag` (`saved_edits.hpp`) are defined `inline`. A `static` declaration followed by a definition without `static` keeps internal linkage, so until these four declarations say `inline` they remain a separate function in every translation unit, which is what the `static` to `inline` move is meant to end. `syncSource` is not affected: it is `static` both here and in `crop.hpp`.
+All five are declared `inline` here and defined `inline` in their own files (`syncSource` in `crop.hpp`, `updatePreviewFromAdjustments` in `render_update.hpp`, `geometryDirty` and `submitGeometryJob` in `geometry_worker.hpp`, `announceColorTag` in `saved_edits.hpp`), so each is one function however many translation units include the headers.
 
 **Functions**
 
-**`static ViewGeo viewGeo(bool clampScroll = true)`**: **Input:** `clampScroll` (default true). **Returns:** the `ViewGeo` for the current zoom and canvas size: `W`/`H` = picture size on screen, `cw`/`ch` = that plus `kViewPad` on every side, a bar is needed on an axis when the content is more than 0.5 larger than the canvas, `maxX`/`maxY` = the largest scroll offsets, and `baseX`/`baseY` = the picture origin at scroll 0 (centered when there is no bar on that axis, else `kViewPad`). With `clampScroll` it also pulls `state.view.scrollX/Y` back into `[0, max]`, because the picture can change size under the view (crop, rotate, new zoom). Pass `false` to read the geometry without moving the scroll.
+**`inline ViewGeo viewGeo(bool clampScroll = true)`**: **Input:** `clampScroll` (default true). **Returns:** the `ViewGeo` for the current zoom and canvas size: `W`/`H` = picture size on screen, `cw`/`ch` = that plus `kViewPad` on every side, a bar is needed on an axis when the content is more than 0.5 larger than the canvas, `maxX`/`maxY` = the largest scroll offsets, and `baseX`/`baseY` = the picture origin at scroll 0 (centered when there is no bar on that axis, else `kViewPad`). With `clampScroll` it also pulls `state.view.scrollX/Y` back into `[0, max]`, because the picture can change size under the view (crop, rotate, new zoom). Pass `false` to read the geometry without moving the scroll.
 
-**`static void viewOrigin(const ViewGeo &g, float &ox, float &oy)`**: **Inputs:** a `ViewGeo` and two out-references. **Result:** the picture's top-left corner in canvas coordinates, `base - scroll`, rounded to a whole **device** pixel so a 100% picture is drawn pixel-exact at any display scale.
+**`inline void viewOrigin(const ViewGeo &g, float &ox, float &oy)`**: **Inputs:** a `ViewGeo` and two out-references. **Result:** the picture's top-left corner in canvas coordinates, `base - scroll`, rounded to a whole **device** pixel so a 100% picture is drawn pixel-exact at any display scale.
 
-**`static void viewLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** canvas coordinates `(x, y)`. **Outputs:** `lx = x - originX`, `ly = y - originY`, the position relative to the picture's corner. This is what the crop, mask, picker and readout code take; divide by `state.zoom` to get image pixels.
+**`inline void viewLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** canvas coordinates `(x, y)`. **Outputs:** `lx = x - originX`, `ly = y - originY`, the position relative to the picture's corner. This is what the crop, mask, picker and readout code take; divide by `state.zoom` to get image pixels.
 
-**`static void changeView(float newDpr, float newZoomDev, float ax, float ay)`**: **Inputs:** the new display scale `newDpr` (clamped to at least 1), the new device zoom `newZoomDev` (clamped to `kZoomMin..kZoomMax` by `applyZoomDev`), and an anchor `(ax, ay)` in canvas coordinates. **Effect:** keeps the image point that was under the anchor under it after the change, re-clamps the scroll and marks the canvas dirty. With no picture it just applies the zoom.
+**`inline void changeView(float newDpr, float newZoomDev, float ax, float ay)`**: **Inputs:** the new display scale `newDpr` (clamped to at least 1), the new device zoom `newZoomDev` (clamped to `kZoomMin..kZoomMax` by `applyZoomDev`), and an anchor `(ax, ay)` in canvas coordinates. **Effect:** keeps the image point that was under the anchor under it after the change, re-clamps the scroll and marks the canvas dirty. With no picture it just applies the zoom.
 
-**`static void zoomAbout(float zoomDev, float ax, float ay)`**: Zooms to `zoomDev` about the canvas point `(ax, ay)` (used by the mouse wheel and pinch). Same as `changeView` with the current display scale.
+**`inline void zoomAbout(float zoomDev, float ax, float ay)`**: Zooms to `zoomDev` about the canvas point `(ax, ay)` (used by the mouse wheel and pinch). Same as `changeView` with the current display scale.
 
-**`static void setZoom(float zoomDev)`**: Zooms about the middle of the canvas (menus, buttons, shortcuts).
+**`inline void setZoom(float zoomDev)`**: Zooms about the middle of the canvas (menus, buttons, shortcuts).
 
-**`static void setDpr(float dpr)`**: The display scale changed (first known at startup, or the window moved to another monitor): keep the same device zoom, so 100% stays 100%.
+**`inline void setDpr(float dpr)`**: The display scale changed (first known at startup, or the window moved to another monitor): keep the same device zoom, so 100% stays 100%.
 
-**`static ViewThumb viewThumb(float track, float content, float scroll, float maxScroll)`**: **Inputs:** the track length, the content length, the scroll offset and the largest scroll offset along one axis. **Returns:** `{pos, len}` of the scrollbar thumb: `len = clamp(track² / content, kViewMinThumb, track)` and `pos` proportional to `scroll / maxScroll` over the free part of the track (0 when nothing scrolls).
+**`inline ViewThumb viewThumb(float track, float content, float scroll, float maxScroll)`**: **Inputs:** the track length, the content length, the scroll offset and the largest scroll offset along one axis. **Returns:** `{pos, len}` of the scrollbar thumb: `len = clamp(track² / content, kViewMinThumb, track)` and `pos` proportional to `scroll / maxScroll` over the free part of the track (0 when nothing scrolls).
 
-**`static bool viewBarPress(float x, float y)`**: A press at canvas `(x, y)`. If it lands on the vertical or horizontal scrollbar: on the thumb it starts a `VThumb` / `HThumb` drag (recording the pointer and the scroll at press); on the track it pages the view by one canvas height / width toward the click. **Returns** true if the press was on a bar (so the canvas must not treat it as a picture click). False when no picture is open.
+**`inline bool viewBarPress(float x, float y)`**: A press at canvas `(x, y)`. If it lands on the vertical or horizontal scrollbar: on the thumb it starts a `VThumb` / `HThumb` drag (recording the pointer and the scroll at press); on the track it pages the view by one canvas height / width toward the click. **Returns** true if the press was on a bar (so the canvas must not treat it as a picture click). False when no picture is open.
 
-**`static void viewPanBegin(float x, float y)`**: Starts a `Pan` drag at canvas `(x, y)`, recording the press point and the scroll at that moment. `viewDragTo` then moves the scroll opposite to the pointer.
+**`inline void viewPanBegin(float x, float y)`**: Starts a `Pan` drag at canvas `(x, y)`, recording the press point and the scroll at that moment. `viewDragTo` then moves the scroll opposite to the pointer.
 
-**`static void viewDragTo(float x, float y)`**: Continues the drag begun by `viewBarPress` / `viewPanBegin` to canvas `(x, y)`: `Pan` scrolls by the pointer's movement; a thumb drag scrolls in proportion to the thumb's free range. Re-clamps the scroll and marks the canvas dirty. Does nothing without a picture or without a drag.
+**`inline void viewDragTo(float x, float y)`**: Continues the drag begun by `viewBarPress` / `viewPanBegin` to canvas `(x, y)`: `Pan` scrolls by the pointer's movement; a thumb drag scrolls in proportion to the thumb's free range. Re-clamps the scroll and marks the canvas dirty. Does nothing without a picture or without a drag.
 
-**`static void paintViewBars(CanvasContext &ctx, const ViewGeo &g)`**: **Inputs:** the canvas context and the `ViewGeo` for this frame. Draws a track and a rounded thumb for each visible scrollbar, and the small corner square where both are visible.
+**`inline void paintViewBars(CanvasContext &ctx, const ViewGeo &g)`**: **Inputs:** the canvas context and the `ViewGeo` for this frame. Draws a track and a rounded thumb for each visible scrollbar, and the small corner square where both are visible.
 
 ### `render_update.hpp`
 Keeps `state.image` (what is drawn and exported) up to date with `state.adjust`. Two paths: a **deferred** one for large pictures (show a cheap preview at once, let `workers().render` produce the full-resolution result in the background; the job itself, `RenderJob` and `runRenderJob`, is the engine's [`render_job.hpp`](headers.md#render_jobhpp)) and a **synchronous** one for everything else. The worker announces a finished result by waking the event loop (`workers().setNotify` is wired to `LiteUI::wake` in `main()`), the loop polls the canvases, and `collectFullRender()` picks the result up from there. While no render is outstanding nothing runs, so an idle editor costs nothing.
 
-**Depends on:** `workers.hpp`, `crop.hpp` (defined later), `geometry_worker.hpp` (defined later); engine: `adjustment_set.hpp`, `latest_worker.hpp`, `raster_ops.hpp`, `render.hpp`, `render_core.hpp`, `render_job.hpp` (`RenderJob`), `thumb_worker.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`, `crop.hpp` (defined later), `geometry_worker.hpp` (defined later); engine: `latest_worker.hpp`, `raster_ops.hpp` (`isLargeImage`), `render.hpp` (`renderAdjusted`), `render_core.hpp` (`renderToDisplay`), `render_job.hpp` (`RenderJob`, `RenderWorker`). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
+
+**Forward declarations** (defined in a later file, which itself depends on this header, so they are declared here and not included)
+
+- `inline bool geometryDirty()`: `geometry_worker.hpp`
+- `inline void submitGeometryJob()`: `geometry_worker.hpp`
+- `inline void syncSource(bool force)`: `crop.hpp`
+- `inline void updatePreviewFromAdjustments()`: defined further down in this file
 
 **Functions**
 
@@ -802,21 +841,21 @@ Rebuilds `state.image` from the untouched `state.source` pixels with the current
 ### `crop.hpp`
 The crop selection helpers, all on `state.crop` (the live selection) and `state.source`: whether the tool is active, the aspect lock, fitting and resetting the selection, and `syncSource()`, which rebuilds the picture stages (`oriented` → `rotated` → `source`) whenever the committed orientation, angle or crop no longer matches what they were built with. The pointer handling is in `crop_tool.hpp`; the painting in `crop_overlay.hpp`.
 
-**Depends on:** engine: `geometry.hpp`, `raster_ops.hpp`, `wide_chain.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** engine: `geometry.hpp`, `raster_ops.hpp`, `wide_chain.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static bool cropToolActive()`**: True while the Crop pane (`activeActivity == kCropActivity`) is open and a picture is loaded (`state.image` is set). The selection is only shown and edited then.
+**`inline bool cropToolActive()`**: True while the Crop pane (`activeActivity == kCropActivity`) is open and a picture is loaded (`state.image` is set). The selection is only shown and edited then.
 
-**`static float cropAspect()`**: **Returns** the width / height ratio the selection is locked to, or 0 for free-form. A positive table ratio is returned as is; the "Original" entry (negative ratio) returns the aspect of the picture being cropped (`source` width / height, or 0 if there is none).
+**`inline float cropAspect()`**: **Returns** the width / height ratio the selection is locked to, or 0 for free-form. A positive table ratio is returned as is; the "Original" entry (negative ratio) returns the aspect of the picture being cropped (`source` width / height, or 0 if there is none).
 
-**`static void cropFitToAspect()`**: Does nothing for free-form or an empty selection. Otherwise shrinks the selection about its center so `w / h` equals the lock (the longer dimension is cut), so it always stays inside where it already was.
+**`inline void cropFitToAspect()`**: Does nothing for free-form or an empty selection. Otherwise shrinks the selection about its center so `w / h` equals the lock (the longer dimension is cut), so it always stays inside where it already was.
 
-**`static void resetCropSelection()`**: Sets the selection to the whole of `state.source` (0, 0, width, height), cancels any drag, then fits it to the aspect lock.
+**`inline void resetCropSelection()`**: Sets the selection to the whole of `state.source` (0, 0, width, height), cancels any drag, then fits it to the aspect lock.
 
-**`static void setCropAspect(size_t idx)`**: **Input:** an index into `kCropAspects`. Stores it in `state.crop.aspectIdx`, re-fits the selection to the new lock and repaints.
+**`inline void setCropAspect(size_t idx)`**: **Input:** an index into `kCropAspects`. Stores it in `state.crop.aspectIdx`, re-fits the selection to the new lock and repaints.
 
-**`static void syncSource(bool force)`**
+**`inline void syncSource(bool force)`**
 **Input:** `force`, true when a new picture is opened. Does nothing at all without `state.original`. Rebuilds the stages that no longer match `state.adjust`, in order:
 - **oriented** (rotate / flip) when the orientation changed or `force`: also its 16-bit twin and `orientedPreview` (a downsampled copy for live angle drags).
 - **rotated** (straighten) when the orientation or the angle changed, or the corner mode changed while the angle is not 0 (the corner mode only matters when there is an angle). Equal to `oriented` at angle 0.
@@ -827,7 +866,7 @@ Returns early without changing anything when nothing is out of date (and `force`
 ### `geometry_worker.hpp`
 The UI-thread glue of the geometry worker. The job (`GeometryJob`, `GeometryBundle`, `runGeometryJob`) is pure and lives in the engine's `workers/geometry_job.hpp` ([headers.md](headers.md#geometry_jobhpp)): it runs the whole orient → straighten → crop → render pipeline off the UI thread for a large photo, so tapping Rotate or Straighten's nudge buttons on a 24-megapixel picture doesn't freeze the window, and it always rebuilds the whole chain from `original` (that file says why). The worker object is `workers().geometry` ([workers.hpp](#workershpp)). What is left here reads and writes `state`: deciding whether a rebuild is needed, submitting it, and adopting the finished bundle as one atomic swap, plus the blocking `finishGeometryJob()` and `geometryBusy()`. The file includes `workers/geometry_job.hpp` itself.
 
-**Depends on:** `workers.hpp`, `crop.hpp`, `saved_edits.hpp` (defined later); engine: `geometry_job.hpp` (`GeometryJob`, `GeometryBundle`), `adjustment_set.hpp`, `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`, `crop.hpp`, `saved_edits.hpp` (defined later); engine: `geometry_job.hpp` (`GeometryJob`, `GeometryBundle`), `adjustment_set.hpp`, `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
@@ -846,55 +885,55 @@ The UI-thread glue of the geometry worker. The job (`GeometryJob`, `GeometryBund
 ### `crop_tool.hpp`
 The Crop tool's pointer logic and its two commands. Hit-testing which handle is under the pointer, dragging out / moving / resizing the selection (honoring the aspect lock and the image bounds), and Apply / Remove Crop, each one undo step. Coordinates passed to the handlers are canvas-local screen pixels; dividing by `state.zoom` gives image pixels.
 
-**Depends on:** `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static int cropHitTest(float px, float py)`**: **Inputs:** a point in image coordinates. **Returns:** `kEdge*` bits when the point is within `kCropHitPx / zoom` of a handle (one bit = an edge, two bits = a corner), `kEdgeMove` for the interior, or 0 for none. Edge tests need the point within the selection's span on the other axis (plus the tolerance).
+**`inline int cropHitTest(float px, float py)`**: **Inputs:** a point in image coordinates. **Returns:** `kEdge*` bits when the point is within `kCropHitPx / zoom` of a handle (one bit = an edge, two bits = a corner), `kEdgeMove` for the interior, or 0 for none. Edge tests need the point within the selection's span on the other axis (plus the tolerance).
 
-**`static void cropDragCorner(float ax, float ay, float px, float py)`**: Sets the selection to the rectangle spanned by a fixed corner `(ax, ay)` and the pointer `(px, py)`, honoring the aspect lock and the image bounds: with a lock, it grows to whichever dimension asks for more and is then clamped to the room left on that side. Used for both dragging out a new selection and dragging a corner handle.
+**`inline void cropDragCorner(float ax, float ay, float px, float py)`**: Sets the selection to the rectangle spanned by a fixed corner `(ax, ay)` and the pointer `(px, py)`, honoring the aspect lock and the image bounds: with a lock, it grows to whichever dimension asks for more and is then clamped to the room left on that side. Used for both dragging out a new selection and dragging a corner handle.
 
-**`static void cropResize(int mask, float px, float py)`**: **Inputs:** a `kEdge*` mask and the pointer. A corner mask drags the corner (via `cropDragCorner`, anchored at the opposite corner). A single edge moves that edge; with an aspect lock the perpendicular dimension follows about the selection's center, limited by the room on both sides. The size never drops below `min(kCropMinPx, W, H)`.
+**`inline void cropResize(int mask, float px, float py)`**: **Inputs:** a `kEdge*` mask and the pointer. A corner mask drags the corner (via `cropDragCorner`, anchored at the opposite corner). A single edge moves that edge; with an aspect lock the perpendicular dimension follows about the selection's center, limited by the room on both sides. The size never drops below `min(kCropMinPx, W, H)`.
 
-**`static void cropPress(float lx, float ly)`**: Pointer press at canvas-local `(lx, ly)`. Closes any open menu. When the tool is active: on the interior starts a `Move` (remembering the grab offset), on a handle starts a `Resize` with that mask, and on empty area starts a `New` selection anchored there. The old selection stays until the pointer actually moves, so a plain click doesn't wipe it out.
+**`inline void cropPress(float lx, float ly)`**: Pointer press at canvas-local `(lx, ly)`. Closes any open menu. When the tool is active: on the interior starts a `Move` (remembering the grab offset), on a handle starts a `Resize` with that mask, and on empty area starts a `New` selection anchored there. The old selection stays until the pointer actually moves, so a plain click doesn't wipe it out.
 
-**`static void cropDrag(float lx, float ly)`**: Pointer drag at `(lx, ly)`: clamps to the picture and continues the active drag: `New` → `cropDragCorner`, `Resize` → `cropResize`, `Move` → shifts the rectangle, clamped inside the picture. Repaints. No-op unless the tool is active and a drag is in progress.
+**`inline void cropDrag(float lx, float ly)`**: Pointer drag at `(lx, ly)`: clamps to the picture and continues the active drag: `New` → `cropDragCorner`, `Resize` → `cropResize`, `Move` → shifts the rectangle, clamped inside the picture. Repaints. No-op unless the tool is active and a drag is in progress.
 
-**`static void applyCrop()`**: Commits the selection as the crop, one undo step. Ignored while a geometry job is busy, with no picture, or when the rounded selection is smaller than 1×1 or covers everything. The selection is relative to the already cropped `source`, but the stored crop is relative to the untouched original, so the existing crop offset is added before `adjust.setCrop`. Then `updateImageFromAdjustments()` (whose `syncSource` rebuilds the source and the selection).
+**`inline void applyCrop()`**: Commits the selection as the crop, one undo step. Ignored while a geometry job is busy, with no picture, or when the rounded selection is smaller than 1×1 or covers everything. The selection is relative to the already cropped `source`, but the stored crop is relative to the untouched original, so the existing crop offset is added before `adjust.setCrop`. Then `updateImageFromAdjustments()` (whose `syncSource` rebuilds the source and the selection).
 
-**`static void removeCrop()`**: Drops the committed crop, restoring the full original (one undo step). Ignored while a geometry job is busy or when there is no crop.
+**`inline void removeCrop()`**: Drops the committed crop, restoring the full original (one undo step). Ignored while a geometry job is busy or when there is no crop.
 
 ### `rotate.hpp`
 Rotate / flip (the 90-degree steps) and the Straighten angle, each as an undo step, plus `undo()` and `redo()` for the whole editor. Rotate and flip go through the engine's `geoStep`, which remaps the crop rectangle so it stays on the same part of the picture. Straighten records the value and defers the resample to the canvas's per-frame dirty poll, so a drag costs one resample per frame.
 
-**Depends on:** `render_update.hpp`, `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `raster_ops.hpp`, `render.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `raster_ops.hpp`, `render.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void applyGeoOp(GeoOp op)`**: **Input:** a `GeoOp` (rotate left / right, flip horizontal / vertical). One undo step. Applies `geoStep` to a copy of the orientation, angle and crop using the size of `state.rotated` (what crops are measured against), stores the result with `adjust.setGeometry` and calls `updateImageFromAdjustments()`. Ignored without a picture or while a geometry job is busy.
+**`inline void applyGeoOp(GeoOp op)`**: **Input:** a `GeoOp` (rotate left / right, flip horizontal / vertical). One undo step. Applies `geoStep` to a copy of the orientation, angle and crop using the size of `state.rotated` (what crops are measured against), stores the result with `adjust.setGeometry` and calls `updateImageFromAdjustments()`. Ignored without a picture or while a geometry job is busy.
 
-**`static void resetOrientation()`**: Undoes every 90-degree turn and flip in one undo step: flips back if flipped, then rotates left until the turn count is 0, remapping the crop at each step so it stays on the same part of the picture. The straighten angle is kept. No-op if the orientation is already the identity.
+**`inline void resetOrientation()`**: Undoes every 90-degree turn and flip in one undo step: flips back if flipped, then rotates left until the turn count is 0, remapping the crop at each step so it stays on the same part of the picture. The straighten angle is kept. No-op if the orientation is already the identity.
 
-**`static void setAngleFromSlider(float deg)`**: Straighten slider, per drag event: records `snapAngle(deg)` with `coalesce = true` (one undo step per drag). The resample is deferred to the canvas's dirty poll, once per frame.
+**`inline void setAngleFromSlider(float deg)`**: Straighten slider, per drag event: records `snapAngle(deg)` with `coalesce = true` (one undo step per drag). The resample is deferred to the canvas's dirty poll, once per frame.
 
-**`static void setAngleDiscrete(float deg)`**: A discrete angle change (nudge button, reset): `snapAngle(deg)` with its own undo step, resampled at full resolution on the next frame (`markAdjustDirty`).
+**`inline void setAngleDiscrete(float deg)`**: A discrete angle change (nudge button, reset): `snapAngle(deg)` with its own undo step, resampled at full resolution on the next frame (`markAdjustDirty`).
 
-**`static void nudgeAngle(float delta)`**: Adds `delta` degrees to the current angle through `setAngleDiscrete`.
+**`inline void nudgeAngle(float delta)`**: Adds `delta` degrees to the current angle through `setAngleDiscrete`.
 
-**`static void setCornerMode(bool expand)`**: **Input:** `expand` (true = grow the canvas so the corners stay, false = crop to the largest inner rectangle). Stores it via `adjust.setExpand` and asks for a recompute. No-op without a picture.
+**`inline void setCornerMode(bool expand)`**: **Input:** `expand` (true = grow the canvas so the corners stay, false = crop to the largest inner rectangle). Stores it via `adjust.setExpand` and asks for a recompute. No-op without a picture.
 
-**`static void updateAnglePreview()`**: Interactive path for an angle drag on a large picture: turns the small `orientedPreview` by the current angle (`rotateArbitrary`), renders the adjustments over it into `state.previewImage`, and sets the preview document size (`previewDocW/H`) to `rotatedDims` of the full-resolution picture, so the preview is drawn stretched to the size the final result will have. The full-resolution turn runs once, when the drag ends.
+**`inline void updateAnglePreview()`**: Interactive path for an angle drag on a large picture: turns the small `orientedPreview` by the current angle (`rotateArbitrary`), renders the adjustments over it into `state.previewImage`, and sets the preview document size (`previewDocW/H`) to `rotatedDims` of the full-resolution picture, so the preview is drawn stretched to the size the final result will have. The full-resolution turn runs once, when the drag ends.
 
-**`static void undo()`**: Undoes one step of `state.adjust` (if there is one), drops the curve editors' selected points (the curves may be different ones now) and refreshes the picture.
+**`inline void undo()`**: Undoes one step of `state.adjust` (if there is one), drops the curve editors' selected points (the curves may be different ones now) and refreshes the picture.
 
-**`static void redo()`**: Redoes one step; same follow-up as `undo()`.
+**`inline void redo()`**: Redoes one step; same follow-up as `undo()`.
 
 ## Segmentation and saving
 
 ### `segmentation.hpp`
 The UI-thread glue of object segmentation, for the Masks pane's Object tool. The engine (MobileSAM through ONNX, with the colour-grow wand as the fallback) and the job (`SamEngine`, `SegmentRequest`, `SegmentResult`, `runSegmentJob`, `samModelDir`) are pure and live in the engine's `workers/segment_job.hpp` ([headers.md](headers.md#segment_jobhpp)). The worker object is `workers().segment` and the engine it borrows is `workers().sam`; the engine's label for the Object panel is `getSegInfo()` ([workers.hpp](#workershpp)). What is left here commits a finished segmentation into `state`, and ends with three forward declarations of filmstrip functions that the code after this file needs (see the note on that list).
 
-**Depends on:** `workers.hpp`, `filmstrip.hpp` (defined later); engine: `segment_job.hpp` (`SegmentWorker`), `adjustment_set.hpp`, `mask_object.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`, `filmstrip.hpp` (defined later); engine: `segment_job.hpp` (`SegmentWorker`), `adjustment_set.hpp`, `mask_object.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Forward declarations** (defined in a later file; declared here because this code is written before it)
 
@@ -906,14 +945,18 @@ These three are filmstrip functions (`filmstrip.hpp`) needed by `adoptDecoded()`
 
 **Functions**
 
-**`inline void adoptSegment(SegmentWorker::Result &&r)`**: **UI thread.** Takes a finished segmentation. **Prefetch results** just record `state.mask.encodedKey` (or show "Object selection unavailable: <error>"). Otherwise it clears the pending prompts, and on failure shows "Object selection failed". On success it stores the map and the prompts in the target mask part (an `ObjectShape`) with **one** undo step (`adjust.setMasks`), clears the status and asks for a recompute. A result whose mask or part is gone (deleted, undone away) or is no longer an object part is dropped silently.
+**`inline void adoptSegment(SegmentWorker::Result &&r)`**: **UI thread.** Takes a finished segmentation. **Prefetch results** just record `state.mask.encodedKey` and clear the status (or show "Object selection unavailable: <error>" as an error). Otherwise it clears the pending prompts, and on failure shows "Object selection failed" (with ": <error>" when the job gave a reason). On success it stores the map and the prompts in the target mask part (an `ObjectShape`) with **one** undo step (`adjust.setMasks`), clears the status and asks for a recompute. A result whose mask or part is gone (deleted, undone away) or is no longer an object part is dropped silently.
 
 **`inline void collectSegmentJob()`**: Non-blocking: adopts a finished segmentation if there is one. Polled once per frame from `flushPendingAdjust`.
 
 ### `saved_edits.hpp`
 Saving a picture's edits to its sidecar file, plus the per-picture facts the Info pane and the status bar show (camera data, colour-space tag). A photo's edits live in `photo.jpg.literoom.json` beside it. They are written (to a temp file, then renamed, so a crash can't leave half a file) after any change once no mouse drag is in progress (`autosaveSidecar`, polled every frame from `flushPendingAdjust`), when another picture replaces this one, and when the app closes; and read back when the picture is opened (`loadSidecar()`, which lives in `lut_pane.hpp` because it also restores the LUT reference). A missing file is normal. A damaged one, one from a newer version, or one written for a different-sized picture is ignored (the editor starts clean) and the status bar says so, but it is first copied to `<sidecar>.bak` so the next autosave can't destroy it. A file that exists but can't be opened or read at all sets `state.sidecarBlocked`, and then nothing writes that picture's sidecar until it is opened again (both in `loadSidecar()`). Opening a picture and touching nothing writes nothing. The undo history is not saved, but what is saved is the newest history step (`latestToJson`), so stepping back to "Original" and closing the app keeps the edits above it. The file format is in [sidecar-format.md](sidecar-format.md).
 
-**Depends on:** `filmstrip.hpp` (defined later); engine: `adjustment_set.hpp`, `color_tag.hpp`, `exif.hpp`, `file_utils.hpp`, `image_meta.hpp`, `sidecar.hpp`, `sidecar_file.hpp` (`sidecarFilePath`), `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `filmstrip.hpp` (defined later, see below); engine: `adjustment_set.hpp`, `color_tag.hpp`, `exif.hpp`, `file_utils.hpp`, `image_meta.hpp`, `sidecar.hpp`, `sidecar_file.hpp` (`sidecarFilePath`), `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
+
+**Forward declarations** (defined in a later file; `filmstrip.hpp` comes after this header because it uses `flushSidecar` / `pictureLabel`, so this one is declared here and not included)
+
+- `inline void filmMarkEdited(const std::string &path)`
 
 **Functions**
 
@@ -925,7 +968,7 @@ Saving a picture's edits to its sidecar file, plus the per-picture facts the Inf
 
 **`inline const color_tag::ColorTag &currentColorTag()`**: What the open file says its color space is, for the Info pane and the status bar: read once per opened picture, like currentPhotoInfo (a PNG's color chunks, or a JPEG's ICC profile). The editor converts nothing: it edits the file's numbers as they are and carries the tag into PNG exports.
 
-**`inline void announceColorTag()`**: The status-bar notice for the file just opened: what it says its color space is, for every file (sRGB, untagged, or something else). A picture tagged as something other than sRGB also gets the reminder that nothing is converted. Short on purpose: setStatus cuts a message at 110 characters, and "Color: <profile> (embedded profile, not sRGB)" is already about 50 to 90 of them, so the part that matters comes first and the rest is brief.
+**`inline void announceColorTag()`**: The status-bar notice for the file just opened: what it says its color space is, for every file (sRGB, untagged, or something else). A picture tagged as something other than sRGB also gets the reminder that nothing is converted. Short on purpose: setStatus cuts a message at 110 characters, and "Color: <profile> (embedded profile, not sRGB)" is already about 50 to 90 of them, so the part that matters comes first and the rest is brief. Says nothing when the tag has no text (the file could not be read).
 
 **`inline void saveSidecar()`**: Writes the sidecar for the open picture: `sidecarFileText(...)` of the file name, the original's size, `adjust.latestToJson()`, the rating / flag / label and the snapshots, to `<path>.tmp` and then renamed over the real file. `latestToJson()` saves the **newest** history step, not the current one, so stepping back to "Original" and closing the app keeps the edits above it. Does nothing without a picture. Marks edits, meta and snapshots as saved *before* writing, so a failing disk isn't retried every frame, only on the next edit. **With `state.sidecarBlocked` set it writes nothing** and shows "Not saved: its saved edits couldn't be read. Reopen the picture" as an error (the change still counts as seen, so it is not retried every frame), because the unreadable file's content is unknown and would be replaced by this picture's possibly empty edits. A write error shows "Couldn't save edits ..." in the status bar. When the edits (not just a rating) changed, calls `filmMarkEdited` so the filmstrip shows its "has edits" dot.
 
@@ -1010,14 +1053,21 @@ The UI side of the LUTs pane: the library's `.cube` files as a list, each with a
 - An **empty** file (`SidecarRead::Empty`) holds nothing to lose: "Ignored saved edits: the file is empty", not blocked.
 On success it adopts the edits, the rating / flag / label and the snapshots, says "Restored saved edits" unless the file only holds a rating, and calls `noteLutProblem()`.
 
-### `sync.hpp`
-The UI-thread glue of **Sync Settings** and **batch rating**: copying the open picture's look onto the pictures picked in the filmstrip (Ctrl+click, Shift+click), and the same worker's rating / flag / colour-label batches. The job (`SyncJob`, `SyncOutcome`, `SyncResult`, `syncOne`, `runSyncJob`, `writeTextAtomic`) is pure and lives in the engine's `workers/sync_job.hpp` ([headers.md](headers.md#sync_jobhpp)), which also explains how a sync works and how it fails: the other pictures' sidecars are rewritten directly by `sidecarSyncLook` / `sidecarPatchMeta`, each picture is guarded on its own, and a sidecar that can't be read (`readSidecarFile`: empty, too big, unreadable) is skipped and never treated as absent. The worker object is `workers().sync` ([workers.hpp](#workershpp)); it is a `LatestWorker` but is **never cancelled**: a second sync is refused while one runs, and opening pictures waits too, so nobody reads a sidecar that is about to be replaced. The open picture is never in the batch (its edits live in memory and autosave). What is left here touches `state` and the status bar.
+### `sync_busy.hpp`
+The one guard every command that touches sidecars calls first: is a sync (or batch rating) running? It is its own header so that `filmstrip.hpp`, `meta_commands.hpp` and `virtual_copies.hpp` can use it without including `sync.hpp`, which includes the filmstrip (that would be a cycle).
 
-**Depends on:** `workers.hpp`, `saved_edits.hpp`, `filmstrip.hpp` (defined later); engine: `sync_job.hpp` (`SyncJob`, `SyncOutcome`), `adjustment_set.hpp` (`currentPreset`), `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`inline bool syncBusy()`**: True while a sync is running, and then also shows "Wait for the sync to finish" in the status bar. Commands that touch sidecars (opening a picture, another sync) call this first.
+**`inline bool syncBusy()`**: True while a sync is running (`workers().sync.outstanding()`), and then also shows "Wait for the sync to finish" as an error in the status bar. Commands that touch sidecars (opening a picture, another sync, a batch rating, creating or deleting a virtual copy) call this first.
+
+### `sync.hpp`
+The UI-thread glue of **Sync Settings** and **batch rating**: copying the open picture's look onto the pictures picked in the filmstrip (Ctrl+click, Shift+click), and the same worker's rating / flag / colour-label batches. The job (`SyncJob`, `SyncOutcome`, `SyncResult`, `syncOne`, `runSyncJob`, `writeTextAtomic`) is pure and lives in the engine's `workers/sync_job.hpp` ([headers.md](headers.md#sync_jobhpp)), which also explains how a sync works and how it fails: the other pictures' sidecars are rewritten directly by `sidecarSyncLook` / `sidecarPatchMeta`, each picture is guarded on its own, and a sidecar that can't be read (`readSidecarFile`: empty, too big, unreadable) is skipped and never treated as absent. The worker object is `workers().sync` ([workers.hpp](#workershpp)); it is a `LatestWorker` but is **never cancelled**: a second sync is refused while one runs, and opening pictures waits too, so nobody reads a sidecar that is about to be replaced. The open picture is never in the batch (its edits live in memory and autosave). What is left here touches `state` and the status bar. `syncBusy()` used to live here; it is now in [`sync_busy.hpp`](#sync_busyhpp) so that files `sync.hpp` itself includes (the filmstrip) can use it.
+
+**Depends on:** `workers.hpp`, `saved_edits.hpp`, `filmstrip.hpp`, `sync_busy.hpp`; engine: `sync_job.hpp` (`SyncJob`, `SyncOutcome`), `adjustment_set.hpp` (`currentPreset`), `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
+
+**Functions**
 
 **`inline void collectSyncJob()`**: Polled once per frame from `flushPendingAdjust`. When a result is ready: for each success marks the strip (`filmApplyMeta` for a rating-only job, which sets no "has edits" dot; `filmMarkEdited` for a look sync) and counts failures, remembering the first as "<picture>: <reason>". Status: "Updated N selected photo(s)" or "Synced settings to N photo(s)", or the same with ", skipped M (<first error>)" as an error.
 
@@ -1069,7 +1119,7 @@ The UI-thread glue of **Sync Settings** and **batch rating**: copying the open p
 ### `filmstrip.hpp`
 The filmstrip: a row of thumbnails along the bottom of the window listing the pictures of the open picture's folder, with a filter bar on top. Holds the strip's logic (listing a folder into a `FilmStrip`, the filter, selection, scrolling, keeping the strip in step with the open picture, opening a picture by index), the thumbnail bookkeeping (queueing `workers().thumb`, taking its results in, one GPU texture per thumbnail) and the painting. The data types (`FilmEntry`, `FilmStrip`) are in `editor_state.hpp`; the thumbnail maker and worker are the engine's `workers/thumb_worker.hpp`. UI thread only, except the worker. Files shown are the folder's JPEG / PNG pictures plus their virtual copies (`photo.jpg|vc2`), at most `kFilmMaxFiles`. The `// BEGIN filmstrip` / `// END filmstrip` fence is kept around the whole file.
 
-**Depends on:** `workers.hpp`, `sync.hpp`, `meta_commands.hpp` (defined later); engine: `file_utils.hpp`, `image_meta.hpp`, `photo_meta.hpp`, `thumb_worker.hpp`, `virtual_copy.hpp`. **Test:** the thumbnail maker and worker are tested in the engine (`tests/cases/thumb_worker.inc`). This file's own code has no case of its own; it is compiled into `golden_render_test` and `lut_pane_test`.
+**Depends on:** `workers.hpp`, `sync_busy.hpp`, `meta_commands.hpp` (defined later); engine: `file_utils.hpp`, `image_meta.hpp`, `photo_meta.hpp`, `thumb_worker.hpp`, `virtual_copy.hpp`. **Test:** the thumbnail maker and worker are tested in the engine (`tests/cases/thumb_worker.inc`). This file's own code has no case of its own; it is compiled into `golden_render_test` and `lut_pane_test`.
 
 **Constants**
 
@@ -1182,21 +1232,21 @@ Five stars ("at least N", click the lit one again to switch it off), Pick and Re
 ### `meta_commands.hpp`
 Four groups of commands that don't belong to one pane. **Rating, flag and colour label** (`setPhotoMeta`, `applyMetaPatch`, `ratePhoto`, `flagPhoto`, `labelPhoto`): not edits, so they make no undo step and no History label and never touch `adjust.version()`. The open picture's value lives in `state.meta`, is mirrored into the strip's entry and is saved in the sidecar's `meta` object (`autosaveSidecar` / `flushSidecar` look at `state.metaDirty`). A command changes the open picture at once; if other pictures are selected in the filmstrip it changes them too, on the Sync Settings worker (their sidecars are patched in the background and the strip updates when the batch finishes). The open picture is never in that batch, so it can't race with autosave. "Choose the value it already has to clear it" is decided from the open picture, and the result (set or clear) is applied to every selected picture alike. **Opening** (`adoptDecoded`, `collectDecodeJob`, `openImage`): `adoptDecoded` is the one place where a freshly decoded picture replaces the open one. **Single-picture export** (`exportImage`). **`toggleSidebar`**.
 
-**Depends on:** `workers.hpp`, `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`, `segmentation.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp`, `filmstrip.hpp`; engine: `adjustment_set.hpp`, `color_tag.hpp`, `export_worker.hpp`, `file_utils.hpp`, `image16.hpp`, `image_codec.hpp`, `photo_meta.hpp`, `raster_ops.hpp`, `render_core.hpp`, `thumb_worker.hpp`, `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `workers.hpp`, `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp` (`syncBusy`, through `sync_busy.hpp`), `filmstrip.hpp`; engine: `color_tag.hpp`, `decode_job.hpp` (`DecodeWorker`), `export_worker.hpp` (`saveJpegFile`), `file_utils.hpp`, `geometry.hpp` (`Dims`), `image16_convert.hpp` (`toImageBuffer`, `exportPngOptions`), `photo_meta.hpp`, `raster_ops.hpp`, `render_core.hpp` (`renderToImage16`), `sync_job.hpp` (`SyncJob`), `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void setPhotoMeta(const PhotoMeta &in, const std::string &message)`**: **Inputs:** the wanted `PhotoMeta` and the status message. Sanitizes it (`photoMetaSanitized`); returns at once if it equals `state.meta`. Otherwise stores it, sets `metaDirty` (so the sidecar is written), mirrors it into the open picture's strip entry, re-filters if a filter is on (the open picture stays in the strip; others may come or go) and shows the message.
+**`inline void setPhotoMeta(const PhotoMeta &in, const std::string &message)`**: **Inputs:** the wanted `PhotoMeta` and the status message. Sanitizes it (`photoMetaSanitized`); returns at once if it equals `state.meta`. Otherwise stores it, sets `metaDirty` (so the sidecar is written), mirrors it into the open picture's strip entry, re-filters if a filter is on (the open picture stays in the strip; others may come or go) and shows the message.
 
-**`static std::vector<std::string> metaBatchTargets()`**: **Returns** the selected pictures other than the open one that the strip shows (never one the filter hides): the pictures a batch rating applies to.
+**`inline std::vector<std::string> metaBatchTargets()`**: **Returns** the selected pictures other than the open one that the strip shows (never one the filter hides): the pictures a batch rating applies to.
 
-**`static void applyMetaPatch(const MetaPatch &patch, const std::string &message)`**: **Inputs:** a `MetaPatch` (the fields to change) and the message. With no picture open it says "Open a picture first". If other pictures are selected and a sync is already running it does nothing at all (one batch at a time). Otherwise it applies the patch to the open picture now (`setPhotoMeta`) and, if there are others, submits a `metaOnly` `SyncJob` for them and shows "<message> — updating N selected photo(s)...".
+**`inline void applyMetaPatch(const MetaPatch &patch, const std::string &message)`**: **Inputs:** a `MetaPatch` (the fields to change) and the message. With no picture open it says "Open a picture first". If other pictures are selected and a sync is already running it does nothing at all (one batch at a time). Otherwise it applies the patch to the open picture now (`setPhotoMeta`) and, if there are others, submits a `metaOnly` `SyncJob` for them and shows "<message> — updating N selected photo(s)...".
 
-**`static void ratePhoto(int n)`**: **Input:** 0..5 (clamped to `kMaxRating`). Choosing the rating the open picture already has clears it (0). Message: "Rating: ★★★" or "Rating cleared".
+**`inline void ratePhoto(int n)`**: **Input:** 0..5 (clamped to `kMaxRating`). Choosing the rating the open picture already has clears it (0). Message: "Rating: ★★★" or "Rating cleared".
 
-**`static void flagPhoto(PhotoFlag flag)`**: **Input:** `PhotoFlag::Pick`, `Reject` or `None`. Pick and Reject toggle (choosing the current flag clears it); `None` clears. Messages: "Flagged as pick", "Flagged as rejected", "Flag cleared".
+**`inline void flagPhoto(PhotoFlag flag)`**: **Input:** `PhotoFlag::Pick`, `Reject` or `None`. Pick and Reject toggle (choosing the current flag clears it); `None` clears. Messages: "Flagged as pick", "Flagged as rejected", "Flag cleared".
 
-**`static void labelPhoto(int c)`**: **Input:** 1..`kLabelCount` toggles that colour (choosing the current one clears it); 0 clears. Messages: "Label: <colour>" or "Label cleared".
+**`inline void labelPhoto(int c)`**: **Input:** 1..`kLabelCount` toggles that colour (choosing the current one clears it); 0 clears. Messages: "Label: <colour>" or "Label cleared".
 
 **`inline void adoptDecoded(DecodeWorker::Result &&r)`**
 **Input:** a finished decode (`DecodeWorker::Result`). The one place a newly decoded picture replaces the open one (also reused by a virtual copy of the open picture, with the open pixels copied).
@@ -1205,18 +1255,18 @@ Four groups of commands that don't belong to one pane. **Rating, flag and colour
 
 **`inline void collectDecodeJob()`**: Non-blocking: adopts a finished decode if there is one. Polled once per frame from `flushPendingAdjust`.
 
-**`static void openImage()`**: File > Open: shows the multi-select picker ("Open Images", JPEG / PNG, with "All Files" as an alternative). Does nothing while a sync runs or on cancel. With several files it drops anything that isn't `.jpg` / `.jpeg` / `.png` ("No JPEG or PNG pictures selected" if nothing is left) and sorts them in natural name order. The strip becomes exactly what was picked (`filmAdoptFiles`), thumbnails are queued and the first picture is opened through the normal background decode (`filmOpenIndex(0)`).
+**`inline void openImage()`**: File > Open: shows the multi-select picker ("Open Images", JPEG / PNG, with "All Files" as an alternative). Does nothing while a sync runs or on cancel. With several files it drops anything that isn't `.jpg` / `.jpeg` / `.png` ("No JPEG or PNG pictures selected" if nothing is left) and sorts them in natural name order. The strip becomes exactly what was picked (`filmAdoptFiles`), thumbnails are queued and the first picture is opened through the normal background decode (`filmOpenIndex(0)`).
 
-**`static void exportImage()`**: File > Export...: writes the picture as you see it (every edit, crop and rotation applied) to one file. Does nothing without a picture. First waits for any geometry job and render in flight (`finishGeometryJob`, `finishFullRender`) so a stale frame is never exported. Both can throw (`finishFullRender` and `finishGeometryJob` throw `std::runtime_error` when the job was cancelled, and rethrow a failed job's exception) and `exportImage` does not catch, so the exception leaves the command and nothing is exported. Suggests `<name>-edit.jpg` / `.png` (a virtual copy adds `-copyN`); the Export pane's format only decides what the save dialog offers first, the **file name decides the format** (a name with no usable extension gets the pane's format). The output size follows Resize / Long edge (`fitLongEdge`, never enlarged); a picture JPEG can't hold (`kJpegMaxSide`) gets a message telling the user to turn on Resize or export as PNG. **16-bit PNG** re-renders the current source from its 16-bit twin (`renderToImage16`) with the same edits, rounded to 16 bits once at the end, then scales it the same way. A JPEG is written by `saveJpegFile` (quality, keep metadata, remove GPS, EXIF copied from the source file; defined in `workers/export_worker.hpp`, shared with batch export); an 8-bit PNG by `encodePng`. A PNG carries its source's colour tags (the encoder's own are dropped with `color_tag::dropEncoderColor` first, then `color_tag::carryColorToPng` copies the source's), and the status says so ("[sRGB kept]"); a non-sRGB PNG source exported to JPEG says the profile was not carried. Status: "Exported <file> [16-bit] [...] (W × H)" or "Export failed: <reason>".
+**`inline void exportImage()`**: File > Export...: writes the picture as you see it (every edit, crop and rotation applied) to one file. Does nothing without a picture. First waits for any geometry job and render in flight (`finishGeometryJob`, `finishFullRender`) so a stale frame is never exported. Both can throw (`finishFullRender` and `finishGeometryJob` throw `std::runtime_error` when the job was cancelled, and rethrow a failed job's exception) and `exportImage` does not catch, so the exception leaves the command and nothing is exported. Suggests `<name>-edit.jpg` / `.png` (a virtual copy adds `-copyN`); the Export pane's format only decides what the save dialog offers first, the **file name decides the format** (a name with no usable extension gets the pane's format). The output size follows Resize / Long edge (`fitLongEdge`, never enlarged); a picture JPEG can't hold (`kJpegMaxSide`) gets a message telling the user to turn on Resize or export as PNG. **16-bit PNG** re-renders the current source from its 16-bit twin (`renderToImage16`) with the same edits, rounded to 16 bits once at the end, then scales it the same way. A JPEG is written by `saveJpegFile` (quality, keep metadata, remove GPS, EXIF copied from the source file; defined in `workers/export_worker.hpp`, shared with batch export); an 8-bit PNG by `encodePng`. A PNG carries its source's colour tags (the encoder's own are dropped with `color_tag::dropEncoderColor` first, then `color_tag::carryColorToPng` copies the source's), and the status says so ("[sRGB kept]"); a non-sRGB PNG source exported to JPEG says the profile was not carried. Status: "Exported <file> [16-bit] [...] (W × H)" or "Export failed: <reason>".
 
-**`static void toggleSidebar()`**: Opens the sidebar on the Info pane (`kInfoActivity`) if it is closed (`kNoActivity`), closes it if it is open, and repaints (the crop overlay shows only while the Crop pane is open).
+**`inline void toggleSidebar()`**: Opens the sidebar on the Info pane (`kInfoActivity`) if it is closed (`kNoActivity`), closes it if it is open, and repaints (the crop overlay shows only while the Crop pane is open).
 
 ## Widgets and colour controls
 
 ### `widgets.hpp`
 Small reusable building blocks for the window: the slider row (`SliderSpec` + `buildSliderRow`, and `buildAdjustmentSlider` for one `AdjustmentSpec`), the titlebar and sidebar buttons, the dropdown menu button, the pointer helpers (`closeMenus`, `swallowPress`, `bindDrag`, `applyClickCursors`) and the registry that hands keys to a focused name field (`gTextFields`). Nothing here knows about a particular pane. The pointer-event rules these helpers work around are in `liteui.hpp` ("Pointer events"): a press runs the `onPointerDown` of every view in its chain, deepest first, until one calls `stopPropagation()`.
 
-**Depends on:** `render_update.hpp`; engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`; engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -1265,38 +1315,38 @@ What a slider row needs to know: its label, range, how to read/write the value, 
 
 **State and tables**
 
-- `gTextFields`: `static std::vector<TextFieldKeys>`. Every registered name field (see `registerTextField`); only ever appended to.
+- `gTextFields`: `inline std::vector<TextFieldKeys>`. Every registered name field (see `registerTextField`); only ever appended to.
 
 **Functions**
 
-**`static void closeMenus()`**: Closes the open titlebar dropdown (`state.openMenu = -1`). Presses that call `stopPropagation()` never reach the workspace's own "close the menu" handler, so they call this themselves.
+**`inline void closeMenus()`**: Closes the open titlebar dropdown (`state.openMenu = -1`). Presses that call `stopPropagation()` never reach the workspace's own "close the menu" handler, so they call this themselves.
 
-**`static void swallowPress(View &v)`**: Makes a press on `v` belong to it alone (it stops propagation). Used on titlebar widgets: without it the press would bubble to the titlebar's `onPointerDown`, which closes menus and calls `requestMove()` (a window drag that swallows the release, so the click never arrives).
+**`inline void swallowPress(View &v)`**: Makes a press on `v` belong to it alone (it stops propagation). Used on titlebar widgets: without it the press would bubble to the titlebar's `onPointerDown`, which closes menus and calls `requestMove()` (a window drag that swallows the release, so the click never arrives).
 
-**`static void registerTextField(const std::shared_ptr<TextInputState> &st, const View &flattened)`**: Registers a name field's key handler. Call right after `parent.addChild(std::move(textInput))`, with that input's shared state and the view it flattened into (`parent.children.back()`). The registry is only ever appended to.
+**`inline void registerTextField(const std::shared_ptr<TextInputState> &st, const View &flattened)`**: Registers a name field's key handler. Call right after `parent.addChild(std::move(textInput))`, with that input's shared state and the view it flattened into (`parent.children.back()`). The registry is only ever appended to.
 
-**`static bool forwardKeyToTextField(const KeyEvent &e)`**: **Returns** true if a registered field has focus and took the key: it runs that field's own `onKeyDown`. Called by the global shortcut for the plain keys (Left, Right, Delete, Enter) so they reach a focused text field instead of being swallowed by the shortcut.
+**`inline bool forwardKeyToTextField(const KeyEvent &e)`**: **Returns** true if a registered field has focus and took the key: it runs that field's own `onKeyDown`. Called by the global shortcut for the plain keys (Left, Right, Delete, Enter) so they reach a focused text field instead of being swallowed by the shortcut.
 
-**`static void bindDrag(View &v, std::function<void(float, float)> press, std::function<void(float, float)> drag, std::function<void()> end, std::function<void(float, float)> rightPress = nullptr, Cursor hover = Cursor::Inherit, Cursor dragging = Cursor::Inherit)`**: A left-button drag gesture on one view, built on pointer events. **Inputs:** `press(x, y)`, `drag(x, y)` and `end()` callbacks (the points are view-local); optional `rightPress(x, y)`; optional `hover` and `dragging` cursors. The press captures the pointer, so `drag` and the release keep arriving even when the pointer leaves the view. The gesture belongs to **one pointer** (`owner`): touch can put several fingers on the same view and only the first drives the drag; the others are ignored until it ends (for the mouse the owner is always pointer 1). The press stops propagation and closes any open menu. `end()` runs on release **and** on pointer cancel (focus loss, the OS taking the pointer). With a `hover` cursor the view shows it, or `dragging` (default: the same) while a drag is in progress.
+**`inline void bindDrag(View &v, std::function<void(float, float)> press, std::function<void(float, float)> drag, std::function<void()> end, std::function<void(float, float)> rightPress = nullptr, Cursor hover = Cursor::Inherit, Cursor dragging = Cursor::Inherit)`**: A left-button drag gesture on one view, built on pointer events. **Inputs:** `press(x, y)`, `drag(x, y)` and `end()` callbacks (the points are view-local); optional `rightPress(x, y)`; optional `hover` and `dragging` cursors. The press captures the pointer, so `drag` and the release keep arriving even when the pointer leaves the view. The gesture belongs to **one pointer** (`owner`): touch can put several fingers on the same view and only the first drives the drag; the others are ignored until it ends (for the mouse the owner is always pointer 1). The press stops propagation and closes any open menu. `end()` runs on release **and** on pointer cancel (focus loss, the OS taking the pointer). With a `hover` cursor the view shows it, or `dragging` (default: the same) while a drag is in progress.
 
-**`static void applyClickCursors(View &v)`**: Gives every view that has an `onClick` the hand cursor, unless it already chose one (the cursor style is inherited, so its label gets it too). Recurses over the tree; run once on the finished tree from `main()`.
+**`inline void applyClickCursors(View &v)`**: Gives every view that has an `onClick` the hand cursor, unless it already chose one (the cursor style is inherited, so its label gets it too). Recurses over the tree; run once on the finished tree from `main()`.
 
-**`static View menuButton(const std::string &label, int id, std::vector<MenuItem> items)`**: **Inputs:** the label, a menu id (the index in the title bar) and the `MenuItem`s. A titlebar button ("File", "View", ...) that opens a dropdown below it when clicked. Only one menu is open at a time (`state.openMenu`); picking an item runs its action and closes the menu.
+**`inline View menuButton(const std::string &label, int id, std::vector<MenuItem> items)`**: **Inputs:** the label, a menu id (the index in the title bar) and the `MenuItem`s. A titlebar button ("File", "View", ...) that opens a dropdown below it when clicked. Only one menu is open at a time (`state.openMenu`); picking an item runs its action and closes the menu.
 
-**`static View winButton(const std::string &glyph, Color hoverBg, std::function<void()> onClick)`**: One of the three window-control buttons (minimize / maximize / close): a glyph, the background shown on hover and the click action.
+**`inline View winButton(const std::string &glyph, Color hoverBg, std::function<void()> onClick)`**: One of the three window-control buttons (minimize / maximize / close): a glyph, the background shown on hover and the click action.
 
-**`static View titlebarIconBtn(const std::string &glyph, std::function<void()> onClick, std::function<bool()> enabled =`**: A small square titlebar icon button (undo / redo, ...). `enabled` is optional: pass it to dim the glyph when the action isn't currently available. The click is always safe to wire up as a no-op in that case (`undo()` / `redo()` check before doing anything).
+**`inline View titlebarIconBtn(const std::string &glyph, std::function<void()> onClick, std::function<bool()> enabled = {})`**: A small square titlebar icon button (undo / redo, ...). `enabled` is optional: pass it to dim the glyph when the action isn't currently available. The click is always safe to wire up as a no-op in that case (`undo()` / `redo()` check before doing anything).
 
-**`static View sidebarButton(const std::string &label, std::function<void()> onClick, std::function<bool()> selected =`**: A full-width sidebar button. `selected` (optional) draws it highlighted: used for the aspect-ratio presets, which behave like radio buttons. `primary` gives it the accent fill for the pane's main action.
+**`inline View sidebarButton(const std::string &label, std::function<void()> onClick, std::function<bool()> selected = {}, bool primary = false, std::function<bool()> enabled = {})`**: A full-width sidebar button. `selected` (optional) draws it highlighted: used for the aspect-ratio presets, which behave like radio buttons. `primary` gives it the accent fill for the pane's main action. `enabled` (optional) dims it: while it returns false the click is ignored, the text is muted and a primary button loses its accent fill (the action functions also re-check, so shortcuts are covered).
 
-**`static View buildSliderRow(const SliderSpec &spec)`**: A single Lightroom-style slider row: a label with the live value, then a draggable track. Reads and writes go through the spec's `get` / `set` rather than binding a raw `float&`: that is what lets `AdjustmentSet` coalesce a whole drag into one undo step instead of one per frame.
+**`inline View buildSliderRow(const SliderSpec &spec)`**: A single Lightroom-style slider row: a label with the live value, then a draggable track. Reads and writes go through the spec's `get` / `set` rather than binding a raw `float&`: that is what lets `AdjustmentSet` coalesce a whole drag into one undo step instead of one per frame.
 
-**`static View buildAdjustmentSlider(const AdjustmentSpec &spec)`**: One Adjust-pane slider for one `AdjustmentSpec` (the engine's table `kAdjustmentSpecs`): adding a new adjustment to that table needs no new UI code at all.
+**`inline View buildAdjustmentSlider(const AdjustmentSpec &spec)`**: One Adjust-pane slider for one `AdjustmentSpec` (the engine's table `kAdjustmentSpecs`): adding a new adjustment to that table needs no new UI code at all.
 
 ### `color_ui.hpp`
 The building blocks of the **Color Mix** and **Color Grade** panes. Colour Mix: one slider for a band's Hue / Saturation / Luminance (`buildMixSlider`) and the reset. Colour Grade: the three-way mode (Midtones large, Shadows and Highlights below) and the single-range modes (Shadows / Midtones / Highlights / Global), built from hue-saturation wheels (`buildGradeWheel`), eye toggles, luminance sliders and Blending / Balance. A wheel is a pre-rendered disc bitmap (`gradeWheelImage`) plus a vector puck: angle = hue (0 at 3 o'clock, counter-clockwise), radius = saturation. The panes themselves, which assemble these, are in `panes/mix_pane.hpp` and `panes/grade_pane.hpp`; the selected tab (`uiState.mix.chan`, `uiState.grade.mode`, `uiState.grade.active`) is in `ui_state.hpp`; the maths is the engine's `color_mix.hpp` / `color_grade.hpp`.
 
-**Depends on:** `render_update.hpp`, `widgets.hpp`; engine: `adjustment_set.hpp`, `color_grade.hpp`, `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `widgets.hpp`; engine: `adjustment_set.hpp`, `color_grade.hpp`, `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -1317,48 +1367,48 @@ Wheel brightness is cosmetic (Lightroom dims the shadow wheel).
 
 **Functions**
 
-**`static View buildMixSlider(MixChan chan, size_t band)`**: **Inputs:** the mixer channel (Hue / Saturation / Luminance) and the band index. One Colour Mixer slider tinted in the band's own colour (`mixBandColor`). Same undo / preview behaviour as every Adjust slider (an edit coalesced into one undo step per drag).
+**`inline View buildMixSlider(MixChan chan, size_t band)`**: **Inputs:** the mixer channel (Hue / Saturation / Luminance) and the band index. One Colour Mixer slider tinted in the band's own colour (`mixBandColor`). Same undo / preview behaviour as every Adjust slider (an edit coalesced into one undo step per drag).
 
-**`static void resetColorMix()`**: Zeroes all 24 mixer sliders (8 bands × Hue, Saturation, Luminance) in one undo step.
+**`inline void resetColorMix()`**: Zeroes all 24 mixer sliders (8 bands × Hue, Saturation, Luminance) in one undo step.
 
-**`static const char *gradeRangeName(int r)`**: **Input:** a range index 0..3. **Returns** "Shadows", "Midtones", "Highlights" or "Global". No bounds check.
+**`inline const char *gradeRangeName(int r)`**: **Input:** a range index 0..3. **Returns** "Shadows", "Midtones", "Highlights" or "Global". No bounds check.
 
-**`static Color gradeHsv(float h, float s, float v, uint8_t a = 255)`**: **Inputs:** hue (degrees), saturation 0..1, value 0..1 and an optional alpha (default 255). **Returns** the colour, with hue from `gradeHueToRgb` and saturation as a blend towards white, then scaled by the value. Used for the puck and the wheel's tints.
+**`inline Color gradeHsv(float h, float s, float v, uint8_t a = 255)`**: **Inputs:** hue (degrees), saturation 0..1, value 0..1 and an optional alpha (default 255). **Returns** the colour, with hue from `gradeHueToRgb` and saturation as a blend towards white, then scaled by the value. Used for the puck and the wheel's tints.
 
-**`static size_t gradeHash(float v)`**: Hash of a float (`std::hash<float>`), for the wheel-image cache key.
+**`inline size_t gradeHash(float v)`**: Hash of a float (`std::hash<float>`), for the wheel-image cache key.
 
-**`static size_t gradeMix(size_t a, size_t b)`**: Combines two hashes into one (the usual `a ^ (b + 0x9e3779b97f4a7c15 + (a << 6) + (a >> 2))` mix), for the wheel-image cache key.
+**`inline size_t gradeMix(size_t a, size_t b)`**: Combines two hashes into one (the usual `a ^ (b + 0x9e3779b97f4a7c15 + (a << 6) + (a >> 2))` mix), for the wheel-image cache key.
 
-**`static const CanvasImage &gradeWheelImage(int d, float brightness)`**: **Inputs:** the diameter in **device** pixels and a brightness. **Returns** a reference to the pre-rendered hue / saturation disc for that pair: angle = hue (0 at 3 o'clock, counter-clockwise), radius = saturation, white in the centre. Cached per (diameter, brightness) in a map so the image address stays stable (LiteUI caches the converted surface per image). Brightness is cosmetic: `kGradeWheelBrightness` dims the Shadows wheel as Lightroom does.
+**`inline const CanvasImage &gradeWheelImage(int d, float brightness)`**: **Inputs:** the diameter in **device** pixels and a brightness. **Returns** a reference to the pre-rendered hue / saturation disc for that pair: angle = hue (0 at 3 o'clock, counter-clockwise), radius = saturation, white in the centre. Cached per (diameter, brightness) in a map so the image address stays stable (LiteUI caches the converted surface per image). Brightness is cosmetic: `kGradeWheelBrightness` dims the Shadows wheel as Lightroom does.
 
-**`static void gradeEdit(const std::function<void(ColorGrade &)> &fn, int key)`**: **Inputs:** a function that edits a `ColorGrade`, and an edit key. Applies the function to a copy of the current grade and commits it through `adjust.setGrade`. Edits with the same non-negative key are coalesced into one undo step (see `AdjustmentSet::setGrade`); the wheel drag uses the range index, the sliders `keyBase + range`, and discrete actions such as the right-click reset use -1 for a step of their own.
+**`inline void gradeEdit(const std::function<void(ColorGrade &)> &fn, int key)`**: **Inputs:** a function that edits a `ColorGrade`, and an edit key. Applies the function to a copy of the current grade and commits it through `adjust.setGrade`. Edits with the same non-negative key are coalesced into one undo step (see `AdjustmentSet::setGrade`); the wheel drag uses the range index, the sliders `keyBase + range`, and discrete actions such as the right-click reset use -1 for a step of their own.
 
-**`static void gradeEndDrag()`**: Ends a wheel or slider drag: leaves the low-resolution drag preview and asks for one full-resolution render (`adjust.endGradeEdit()` closes the coalesced edit).
+**`inline void gradeEndDrag()`**: Ends a wheel or slider drag: leaves the low-resolution drag preview and asks for one full-resolution render (`adjust.endGradeEdit()` closes the coalesced edit).
 
-**`static View buildGradeWheelSlider(const std::string &name, int range, float GradeWheel::*field, float lo, float hi, int keyBase, float trackW, bool isSigned)`**: **Inputs:** the label, the wheel (range), a pointer-to-member selecting its field (hue, saturation or luminance), the range lo / hi, an edit key base, the track width and whether the value prints with a sign. A slider bound to one field of one wheel: writes the rounded value through `gradeEdit`, makes that wheel the active one (`uiState.grade.active`) and ends the edit on release.
+**`inline View buildGradeWheelSlider(const std::string &name, int range, float GradeWheel::*field, float lo, float hi, int keyBase, float trackW, bool isSigned)`**: **Inputs:** the label, the wheel (range), a pointer-to-member selecting its field (hue, saturation or luminance), the range lo / hi, an edit key base, the track width and whether the value prints with a sign. A slider bound to one field of one wheel: writes the rounded value through `gradeEdit`, makes that wheel the active one (`uiState.grade.active`) and ends the edit on release.
 
-**`static View buildGradeWheel(int range, int diameter, float pad)`**: **Inputs:** the range, the disc diameter and the padding. One hue / saturation wheel (a canvas): click or drag sets hue from the angle and saturation from the radius (rounded; the hue is kept while the pointer sits on the centre); the drag enters the preview path. **Right-click** resets hue and saturation of that wheel but keeps its luminance. It paints the disc (dimmed to 30% while the wheel's preview eye is off), a spoke from the centre to the puck, and the puck.
+**`inline View buildGradeWheel(int range, int diameter, float pad)`**: **Inputs:** the range, the disc diameter and the padding. One hue / saturation wheel (a canvas): click or drag sets hue from the angle and saturation from the radius (rounded; the hue is kept while the pointer sits on the centre); the drag enters the preview path. **Right-click** resets hue and saturation of that wheel but keeps its luminance. It paints the disc (dimmed to 30% while the wheel's preview eye is off), a spoke from the centre to the puck, and the puck.
 
-**`static View buildGradeEye(int range)`**: **Input:** the range. The eye icon that toggles that wheel's preview (`visible`), one undo step.
+**`inline View buildGradeEye(int range)`**: **Input:** the range. The eye icon that toggles that wheel's preview (`visible`), one undo step.
 
-**`static View buildGradeWheelBlock(int range, int diameter, float pad)`**: **Inputs:** range, diameter, padding. The wheel, its eye row and its luminance slider as one column.
+**`inline View buildGradeWheelBlock(int range, int diameter, float pad)`**: **Inputs:** range, diameter, padding. The wheel, its eye row and its luminance slider as one column.
 
-**`static View buildGradeThreeWay()`**: 3-way mode: the big Midtones wheel on top (`kGradeMainWheel`), Shadows and Highlights below it (`kGradeSmallWheel`).
+**`inline View buildGradeThreeWay()`**: 3-way mode: the big Midtones wheel on top (`kGradeMainWheel`), Shadows and Highlights below it (`kGradeSmallWheel`).
 
-**`static View buildGradeSingle(int range)`**: **Input:** the range. Single-range mode: one large wheel (`kGradeSingleWheel`) with Hue / Saturation / Luminance sliders.
+**`inline View buildGradeSingle(int range)`**: **Input:** the range. Single-range mode: one large wheel (`kGradeSingleWheel`) with Hue / Saturation / Luminance sliders.
 
-**`static void resetColorGrade()`**: Resets every wheel, Blending and Balance in one undo step.
+**`inline void resetColorGrade()`**: Resets every wheel, Blending and Balance in one undo step.
 
 ## Masks, presets, snapshots and virtual copies
 
 ### `masks.hpp`
-The base of the **Masks pane** (activity 7), which edits `state.adjust.masks()`: the overlay colour, which mask and which part is selected, the in-view form of a shape, the one function every mask edit goes through (`maskEdit`) and the mask name field. Sliders go through `buildSliderRow` like everywhere else; the shape can also be dragged on the canvas (press inside = move, press a square handle = resize). Masks are *stored* against the original picture; the canvas works on the **in-view** form (`shapeInView`, `editShapeInView`) so that outlines, hit tests and drags match what is on screen after crop / rotate / straighten. **Undo keys:** the undo key of a mask edit is `(mask × kMaxMaskParts + part) × kMaskCtlStride + control`, so repeated edits of the same control of the same mask (and part) fold into one undo step. Every control id of one mask must be different and below `kMaskCtlStride`, or two controls would fold into one step (a `static_assert` in the file checks it). The rest of the Masks code is in `mask_list.hpp`, `mask_shapes.hpp`, `mask_polygon.hpp`, `mask_brush.hpp`, `mask_overlays.hpp`, `mask_widgets.hpp`, `mask_effects.hpp` and `mask_curve.hpp`; the pane is `panes/masks_pane.hpp`.
+The base of the **Masks pane** (activity 7), which edits `state.adjust.masks()`: the overlay colour, which mask and which part is selected, the in-view form of a shape, the one function every mask edit goes through (`maskEdit`) and the mask name field. Sliders go through `buildSliderRow` like everywhere else; the shape can also be dragged on the canvas (press inside = move, press a square handle = resize). Masks are *stored* against the original picture; the canvas works on the **in-view** form (`shapeInView`, `editShapeInView`) so that outlines, hit tests and drags match what is on screen after crop / rotate / straighten. **Undo keys:** the undo key of a mask edit is `(mask × kMaxMaskParts + part) × kMaskCtlStride + control`, so repeated edits of the same control of the same mask (and part) fold into one undo step. Every control id of one mask must be different and below `kMaskCtlStride`, or two controls would fold into one step. The compile-time check lives in `mask_effects.hpp` (see there), because that is the file that knows every id. The rest of the Masks code is in `mask_list.hpp`, `mask_shapes.hpp`, `mask_polygon.hpp`, `mask_brush.hpp`, `mask_overlays.hpp`, `mask_widgets.hpp`, `mask_effects.hpp` and `mask_curve.hpp`; the pane is `panes/masks_pane.hpp`.
 
-**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_polygon.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_polygon.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
-The Masks pane (activity 7) edits `state.adjust.masks()`. Sliders go through buildSliderRow like everywhere else; the shape can also be dragged on the canvas (press inside = move, press a square handle = resize). Undo key of a mask edit: (mask * kMaxMaskParts + part) * kMaskCtlStride + control. Every control id of one mask must be different and below kMaskCtlStride, or two controls would fold into one undo step (a static_assert below checks it).
+The Masks pane (activity 7) edits `state.adjust.masks()`. Sliders go through buildSliderRow like everywhere else; the shape can also be dragged on the canvas (press inside = move, press a square handle = resize). Undo key of a mask edit: (mask * kMaxMaskParts + part) * kMaskCtlStride + control. Every control id of one mask must be different and below kMaskCtlStride, or two controls would fold into one undo step (a static_assert in `mask_effects.hpp` checks it).
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
@@ -1397,171 +1447,167 @@ The Masks pane (activity 7) edits `state.adjust.masks()`. Sliders go through bui
 
 **State and tables**
 
-- `kMaskTintPalette[]`: `constexpr MaskTintRgb`, initially `{{255, 40, 40, "Red"}, {60, 220, 90, "Green"}, {70, 140, 255, "Blue"}…`
-- `kMaskTintCount`: `constexpr int`, initially `static_cast<int>(sizeof(kMaskTintPalette) / sizeof(kMaskTintPalette[0…`. Number of palette entries.
+- `kMaskTintPalette[]`: `inline constexpr MaskTintRgb`, initially `{{255, 40, 40, "Red"}, {60, 220, 90, "Green"}, {70, 140, 255, "Blue"}…`
+- `kMaskTintCount`: `inline constexpr int`, initially `static_cast<int>(sizeof(kMaskTintPalette) / sizeof(kMaskTintPalette[0…`. Number of palette entries.
 
 **Functions**
 
-**`static const MaskTintRgb &maskTint()`**: **Returns** the palette entry chosen by `state.maskTintColor`, clamped to the palette.
+**`inline const MaskTintRgb &maskTint()`**: **Returns** the palette entry chosen by `state.maskTintColor`, clamped to the palette.
 
-**`static Color maskTintColor(uint8_t alpha)`**: **Input:** an alpha. **Returns** the overlay colour with that alpha.
+**`inline Color maskTintColor(uint8_t alpha)`**: **Input:** an alpha. **Returns** the overlay colour with that alpha.
 
-**`static void setMaskTintColor(int idx)`**: **Input:** a palette index (clamped). Picks the overlay colour and drops the cached tint bitmaps (brush, luminosity, combined), which carry the old colour; they are rebuilt on the next paint. Session-only: the choice is not saved.
+**`inline void setMaskTintColor(int idx)`**: **Input:** a palette index (clamped). Picks the overlay colour and drops the cached tint bitmaps (brush, luminosity, combined), which carry the old colour; they are rebuilt on the next paint. Session-only: the choice is not saved.
 
-**`static bool maskToolActive()`**: True while the Masks pane (activity 7) is open and a picture is loaded: the canvas then draws the mask overlay and handles its pointer events.
+**`inline bool maskToolActive()`**: True while the Masks pane (activity 7) is open and a picture is loaded: the canvas then draws the mask overlay and handles its pointer events.
 
-**`static float maskChipW(int n)`**: **Input:** n. **Returns** the width of one of n equal chips / tabs sharing a row of the mask panel: `(panel width − padding − scrollbar − 4 × (n−1)) / n`, at least 20.
+**`inline float maskChipW(int n)`**: **Input:** n. **Returns** the width of one of n equal chips / tabs sharing a row of the mask panel: `(panel width − padding − scrollbar − 4 × (n−1)) / n`, at least 20.
 
-**`static int selMask()`**: **Returns** the selected mask's index, or -1. Clamps `state.maskSel` into `[-1, count-1]` here, so no place that can shrink the list (undo, redo, open, delete) needs to fix it up.
+**`inline int selMask()`**: **Returns** the selected mask's index, or -1. Clamps `state.maskSel` into `[-1, count-1]` here, so no place that can shrink the list (undo, redo, open, delete) needs to fix it up.
 
-**`static void selectMask(int i, bool force = false)`**: **Inputs:** a mask index (-1 = none) and `force`. Selects it. The Curve tab's selected point belongs to the mask it was picked on, so it is dropped when another mask is selected. `force` is for when the list changed under the selection so the same index may now be a different mask (delete); a plain click on the mask that is already selected keeps its point.
+**`inline void selectMask(int i, bool force = false)`**: **Inputs:** a mask index (-1 = none) and `force`. Selects it. The Curve tab's selected point belongs to the mask it was picked on, so it is dropped when another mask is selected. `force` is for when the list changed under the selection so the same index may now be a different mask (delete); a plain click on the mask that is already selected keeps its point.
 
-**`static const Mask *selectedMask()`**: **Returns** a pointer to the selected mask in `adjust.masks()`, or null.
+**`inline const Mask *selectedMask()`**: **Returns** a pointer to the selected mask in `adjust.masks()`, or null.
 
-**`static int selPart()`**: **Returns** the index of the selected mask's part that the canvas and the shape sliders work on (a mask can hold several parts; see `MaskComposite`). Clamped on read like `selMask()`, so undo / delete / open never need to fix it up. 0 with no mask.
+**`inline int selPart()`**: **Returns** the index of the selected mask's part that the canvas and the shape sliders work on (a mask can hold several parts; see `MaskComposite`). Clamped on read like `selMask()`, so undo / delete / open never need to fix it up. 0 with no mask.
 
-**`static const MaskPart *selectedPart()`**: **Returns** the selected part of the selected mask, or null.
+**`inline const MaskPart *selectedPart()`**: **Returns** the selected part of the selected mask, or null.
 
-**`static MaskType selectedPartType()`**: **Returns** the `MaskType` of the selected part, or `MaskType::Count` when there is none.
+**`inline MaskType selectedPartType()`**: **Returns** the `MaskType` of the selected part, or `MaskType::Count` when there is none.
 
-**`static bool selectedIsBrush()`**: True when the SELECTED PART is a brush.
+**`inline bool selectedIsBrush()`**: True when the SELECTED PART is a brush.
 
-**`static bool selectedIsPolygon()`**: True when the SELECTED PART is a polygon / lasso.
+**`inline bool selectedIsPolygon()`**: True when the SELECTED PART is a polygon / lasso.
 
-**`static bool &tintFlag()`**: **Returns** a reference to the "Show mask tint" switch for the selected mask: a mask that is a single brush keeps its own switch (`mask.brushTint`, on by default) because it has no outline; everything else shares `state.maskShowTint`.
+**`inline bool &tintFlag()`**: **Returns** a reference to the "Show mask tint" switch for the selected mask: a mask that is a single brush keeps its own switch (`mask.brushTint`, on by default) because it has no outline; everything else shares `state.maskShowTint`.
 
-**`template <class Shape> static std::optional<Shape> shapeInView(const MaskPart &p, const GeoFrame &f)`**: **Inputs:** a part and the `GeoFrame` of the picture being shown. **Returns** the part's shape of type `Shape` converted to the picture as it is shown (`toSource(f)`), or `std::nullopt` if the part is a different shape. Everything on the canvas (outlines, hit tests, drags) works on this form.
+**`template <class Shape> inline std::optional<Shape> shapeInView(const MaskPart &p, const GeoFrame &f)`**: **Inputs:** a part and the `GeoFrame` of the picture being shown. **Returns** the part's shape of type `Shape` converted to the picture as it is shown (`toSource(f)`), or `std::nullopt` if the part is a different shape. Everything on the canvas (outlines, hit tests, drags) works on this form.
 
-**`static std::optional<RadialShape> radialInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<RadialShape>`.
+**`inline std::optional<RadialShape> radialInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<RadialShape>`.
 
-**`static std::optional<LinearShape> linearInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<LinearShape>`.
+**`inline std::optional<LinearShape> linearInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<LinearShape>`.
 
-**`static std::optional<BrushShape> brushInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<BrushShape>`.
+**`inline std::optional<BrushShape> brushInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<BrushShape>`.
 
-**`static std::optional<RectShape> rectInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<RectShape>`.
+**`inline std::optional<RectShape> rectInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<RectShape>`.
 
-**`static std::optional<PolygonShape> polygonInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<PolygonShape>`.
+**`inline std::optional<PolygonShape> polygonInView(const MaskPart &p, const GeoFrame &f)`**: `shapeInView<PolygonShape>`.
 
-**`template <class Shape> static void editShapeInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(Shape &)> &fn)`**: **Inputs:** a mask, a part index, the frame and an edit function. Edits part `part` on its in-view form and stores the result back, changing only the fields the function changed (`applySourceEdit`). Does nothing for a bad part index or a part of another shape type.
+**`template <class Shape> inline void editShapeInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(Shape &)> &fn)`**: **Inputs:** a mask, a part index, the frame and an edit function. Edits part `part` on its in-view form and stores the result back, changing only the fields the function changed (`applySourceEdit`). Does nothing for a bad part index or a part of another shape type.
 
-**`static void editRadialInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(RadialShape &)> &fn)`**: `editShapeInView<RadialShape>`.
+**`inline void editRadialInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(RadialShape &)> &fn)`**: `editShapeInView<RadialShape>`.
 
-**`static void editLinearInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(LinearShape &)> &fn)`**: `editShapeInView<LinearShape>`.
+**`inline void editLinearInView(Mask &m, size_t part, const GeoFrame &f, const std::function<void(LinearShape &)> &fn)`**: `editShapeInView<LinearShape>`.
 
-**`static void maskEdit(int idx, const std::function<void(Mask &)> &fn, int control)`**: **Inputs:** a mask index, an edit function and a control id. Edits mask `idx` in a copy of the list and commits it with `adjust.setMasks`. `control >= 0` names the control being dragged: repeated edits of the same control of the same mask (and, for the selected mask, the same part) fold into one undo step; the undo key is `(idx × kMaxMaskParts + part) × kMaskCtlStride + control`. `-1` = a discrete change with its own step. It does **not** recompute the picture: slider and canvas drags do that through the usual `markAdjustDirty` path; discrete actions call `maskEditDiscrete`.
+**`inline void maskEdit(int idx, const std::function<void(Mask &)> &fn, int control)`**: **Inputs:** a mask index, an edit function and a control id. Edits mask `idx` in a copy of the list and commits it with `adjust.setMasks`. `control >= 0` names the control being dragged: repeated edits of the same control of the same mask (and, for the selected mask, the same part) fold into one undo step; the undo key is `(idx × kMaxMaskParts + part) × kMaskCtlStride + control`. `-1` = a discrete change with its own step. It does **not** recompute the picture: slider and canvas drags do that through the usual `markAdjustDirty` path; discrete actions call `maskEditDiscrete`.
 
-**`static void maskEditDiscrete(const std::function<void(Mask &)> &fn)`**: A one-off change to the selected mask (toggle, reset): its own undo step and an immediate recompute (`updateImageFromAdjustments`). No-op with no mask selected.
+**`inline void maskEditDiscrete(const std::function<void(Mask &)> &fn)`**: A one-off change to the selected mask (toggle, reset): its own undo step and an immediate recompute (`updateImageFromAdjustments`). No-op with no mask selected.
 
-**`static bool typingInTextField()`**: True while a name field (mask, preset or snapshot) has keyboard focus. The global shortcuts that would also fire on plain keys (Y, J, Left, Right, Delete, ...) must stand down, or typing a name would toggle views and Delete would delete the mask.
+**`inline bool typingInTextField()`**: True while a name field (mask, preset or snapshot) has keyboard focus. The global shortcuts that would also fire on plain keys (Y, J, Left, Right, Delete, ...) must stand down, or typing a name would toggle views and Delete would delete the mask.
 
-**`static void syncMaskNameField()`**: Makes the mask name field show the selected mask's name (text, cursor at the end, scroll reset). Cheap; polled from the field's display lambda, so it also catches undo / redo and selection changes. No-op if the field doesn't exist yet or already shows it.
+**`inline void syncMaskNameField()`**: Makes the mask name field show the selected mask's name (text, cursor at the end, scroll reset). Cheap; polled from the field's display lambda, so it also catches undo / redo and selection changes. No-op if the field doesn't exist yet or already shows it.
 
-**`static void renameSelectedMask(const std::string &typed)`**: **Input:** the typed text. Sanitizes it (`sanitizeMaskName`: the cap or a stripped character may change what was typed, and then the field is rewritten) and commits it with `maskEdit(..., kMaskCtlName)`, so typing folds into one undo step.
+**`inline void renameSelectedMask(const std::string &typed)`**: **Input:** the typed text. Sanitizes it (`sanitizeMaskName`: the cap or a stripped character may change what was typed, and then the field is rewritten) and commits it with `maskEdit(..., kMaskCtlName)`, so typing folds into one undo step.
 
 ### `presets.hpp`
 The **Presets pane's** logic and **Copy / Paste Settings**. A preset is a saved look (sliders, curves, Colour Mixer, Colour Grading; see the engine's `io/preset.hpp`). Presets live as small files in `presetDir()`; the list (`uiState.presets.list`) is a cache of what is there, re-read when the pane is opened and after every save or delete (never per frame). Applying a preset is one undo step and does not touch crop, rotation or masks. Copy / Paste uses the same payload (the look only), kept in memory in `uiState.clipboard.settings` instead of a file. The pane itself is `panes/presets_pane.hpp`.
 
-**Depends on:** `saved_edits.hpp`; engine: `adjustment_set.hpp`, `file_utils.hpp`, `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `saved_edits.hpp`; engine: `adjustment_set.hpp`, `file_utils.hpp`, `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void refreshPresets(const std::string &select = std::string())`**: **Input:** an optional preset name to select. Re-reads the presets folder into `uiState.presets.list`, at most `kPresetRows` entries, skipping damaged files (not fatal). The selection is reset to -1, or to the entry with the given name.
+**`inline void refreshPresets(const std::string &select = std::string())`**: **Input:** an optional preset name to select. Re-reads the presets folder into `uiState.presets.list`, at most `kPresetRows` entries, skipping damaged files (not fatal). The selection is reset to -1, or to the entry with the given name.
 
-**`static void applyPresetEntry(size_t i)`**: **Input:** a list index. Replaces the look with preset i: one undo step, "Preset: <name>" in History. Crop, rotation and masks are not touched. Ignored while dragging, with no picture or for a bad index. Remembers the row as the selection. If the picture already has that look it says "Already looks like \"<name>\""; otherwise drops the curve editor's selected point (the preset replaced the curves), recomputes and says "Applied preset: <name>".
+**`inline void applyPresetEntry(size_t i)`**: **Input:** a list index. Replaces the look with preset i: one undo step, "Preset: <name>" in History. Crop, rotation and masks are not touched. Ignored while dragging, with no picture or for a bad index. Remembers the row as the selection. If the picture already has that look it says "Already looks like \"<name>\""; otherwise drops the curve editor's selected point (the preset replaced the curves), recomputes and says "Applied preset: <name>".
 
-**`static void saveCurrentPreset()`**: Saves the current look under the name typed in the field (`sanitizePresetName`). With an empty name: "Type a name for the preset first". On success re-reads the list selecting the new one, clears the field and says "Saved preset: <name>"; on failure "Couldn't save preset: <reason>".
+**`inline void saveCurrentPreset()`**: Saves the current look under the name typed in the field (`sanitizePresetName`). With an empty name: "Type a name for the preset first". On success re-reads the list selecting the new one, clears the field and says "Saved preset: <name>"; on failure "Couldn't save preset: <reason>".
 
-**`static void deleteSelectedPreset()`**: Deletes the selected preset's file, re-reads the list and says "Deleted preset: <name>" (or "Couldn't delete <file>"). No-op with no valid selection.
+**`inline void deleteSelectedPreset()`**: Deletes the selected preset's file, re-reads the list and says "Deleted preset: <name>" (or "Couldn't delete <file>"). No-op with no valid selection.
 
-**`static void filterPresetNameField(const std::string &typed)`**: **Input:** the typed text. Keeps the name field to printable ASCII (the `TextInput` is ASCII-only) and to `kPresetNameMax` characters, rewriting the field if it changed. Trimming happens on save, so typing spaces between words still works.
+**`inline void filterPresetNameField(const std::string &typed)`**: **Input:** the typed text. Keeps the name field to printable ASCII (the `TextInput` is ASCII-only) and to `kPresetNameMax` characters, rewriting the field if it changed. Trimming happens on save, so typing spaces between words still works.
 
-**`static void copySettings()`**: Copies the open picture's look (the same payload as a preset) into `uiState.clipboard.settings`, remembering the picture's label in `settingsFrom`, and says "Copied settings from <picture>". Ignored with no picture.
+**`inline void copySettings()`**: Copies the open picture's look (the same payload as a preset) into `uiState.clipboard.settings`, remembering the picture's label in `settingsFrom`, and says "Copied settings from <picture>". Ignored with no picture.
 
-**`static void pasteSettings()`**: Pastes the copied look onto the open picture: one undo step. Ignored while dragging or with no picture; "Copy settings from a photo first" when nothing was copied. "Already has these settings" if nothing would change; otherwise drops the curve editor's selected point, recomputes and says "Pasted settings from <picture>".
+**`inline void pasteSettings()`**: Pastes the copied look onto the open picture: one undo step. Ignored while dragging or with no picture; "Copy settings from a photo first" when nothing was copied. "Already has these settings" if nothing would change; otherwise drops the curve editor's selected point, recomputes and says "Pasted settings from <picture>".
 
 ### `snapshots.hpp`
 The **Snapshots pane's** logic. A snapshot is a named, complete copy of the picture's edits: sliders, curves, Colour Mixer, Colour Grading, crop, rotation, straighten **and masks** (`NamedSnapshot` in `io/sidecar.hpp`). They live in `state.snapshots`, are saved in the picture's sidecar with everything else (`snapshotsDirty` makes autosave write when only the list changed), and are not edits themselves: adding or deleting one is not an undo step. Restoring one **is**: one step, "Snapshot: <name>". The pane is `panes/snapshots_pane.hpp`.
 
-**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `sidecar.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `sidecar.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static std::string nextSnapshotName()`**: **Returns** "Snapshot 1", "Snapshot 2", ...: the first one no snapshot already uses (plain "Snapshot" if every number up to `kMaxSnapshots + 1` is taken).
+**`inline std::string nextSnapshotName()`**: **Returns** "Snapshot 1", "Snapshot 2", ...: the first one no snapshot already uses (plain "Snapshot" if every number up to `kMaxSnapshots + 1` is taken).
 
-**`static void filterSnapshotNameField(const std::string &typed)`**: **Input:** the typed text. Keeps the snapshot name field to printable ASCII and to the name cap. Trimming happens on save, so typing spaces between words still works.
+**`inline void filterSnapshotNameField(const std::string &typed)`**: **Input:** the typed text. Keeps the snapshot name field to printable ASCII and to the name cap. Trimming happens on save, so typing spaces between words still works.
 
-**`static void addSnapshot()`**: Saves the picture's current edits (`adjust.currentEdits()`) as a snapshot named like the field (`sanitizeSnapshotName`) or `nextSnapshotName()` when it is blank. Ignored with no picture. Refuses with a message when the picture already holds `kMaxSnapshots` ("delete one first") or when the sidecar's snapshot JSON would exceed `kSnapshotsMaxBytes` (every snapshot repeats every mask, object bitmaps included, so the list is bounded in bytes as well as in count: "Too many masks to keep another snapshot"). Not an undo step; marks `snapshotsDirty` so the sidecar is written.
+**`inline void addSnapshot()`**: Saves the picture's current edits (`adjust.currentEdits()`) as a snapshot named like the field (`sanitizeSnapshotName`) or `nextSnapshotName()` when it is blank. Ignored with no picture. Refuses with a message when the picture already holds `kMaxSnapshots` ("delete one first") or when the sidecar's snapshot JSON would exceed `kSnapshotsMaxBytes` (every snapshot repeats every mask, object bitmaps included, so the list is bounded in bytes as well as in count: "Too many masks to keep another snapshot"). Not an undo step; marks `snapshotsDirty` so the sidecar is written.
 
-**`static void applySnapshotEntry(size_t i)`**: **Input:** a snapshot index. Puts the picture back as snapshot i describes it: **one undo step**. Geometry and masks come back too, so the picture is refreshed exactly as after an undo (and both curve editors' selected points are dropped).
+**`inline void applySnapshotEntry(size_t i)`**: **Input:** a snapshot index. Puts the picture back as snapshot i describes it: **one undo step**. Geometry and masks come back too, so the picture is refreshed exactly as after an undo (and both curve editors' selected points are dropped). Ignored while dragging, with no picture or for a bad index; remembers the row as the selection. If `adjust.restoreEdits` reports no change it says "Already looks like \"<n>\"" and adds no undo step; otherwise it says "Restored snapshot: <n>".
 
-**`static void deleteSelectedSnapshot()`**: Deletes the selected snapshot (`uiState.snapshots.sel`), clears the selection, marks `snapshotsDirty` and says "Deleted snapshot: <name>". Not an undo step. No-op with no valid selection.
+**`inline void deleteSelectedSnapshot()`**: Deletes the selected snapshot (`uiState.snapshots.sel`), clears the selection, marks `snapshotsDirty` and says "Deleted snapshot: <name>". Not an undo step. No-op with no valid selection.
 
 ### `virtual_copies.hpp`
 **Virtual copies**, then the **Object mask** commands and adding / deleting masks (the file keeps the order the code had in `main.cpp`, so it holds two topics). A virtual copy is another set of edits for the same picture file: its own sidecar (`photo.jpg.vc2.literoom.json`), its own filmstrip cell right after the picture's, its own rating, flag, label and snapshots (see the engine's `virtual_copy.hpp`). Opening one of the open picture's copies reuses the pixels (see `filmOpenIndex`), so switching is instant. The object-mask part is the UI side of the segmenter in `segmentation.hpp`: clicks become prompts, a request goes to `workers().segment`, and `adoptSegment` stores the result.
 
-**Depends on:** `render_update.hpp`, `segmentation.hpp`, `saved_edits.hpp`, `sync.hpp`, `filmstrip.hpp`, `masks.hpp`; engine: `adjustment_set.hpp`, `file_utils.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`, `photo_meta.hpp`, `sidecar.hpp`, `thumb_worker.hpp`, `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
-
-**Forward declarations**
-
-- `static void objectPrefetch()`: redeclared just before `addMask`, after its own definition earlier in this file, so it declares nothing new.
+**Depends on:** `render_update.hpp`, `saved_edits.hpp`, `sync_busy.hpp`, `filmstrip.hpp`, `masks.hpp`; engine: `adjustment_set.hpp`, `file_utils.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`, `photo_meta.hpp`, `segment_job.hpp` (`SegmentRequest`), `sidecar.hpp`, `sync_job.hpp` (`writeTextAtomic`), `thumb_worker.hpp`, `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void filmInsertEntry(size_t at, FilmEntry e)`**: **Inputs:** an index and a `FilmEntry`. Puts the entry at `at` in the strip and keeps every stored index right: `current`, `target` and `anchor` shift up when they were at or after `at`, the name index is rebuilt and the view is re-filtered.
+**`inline void filmInsertEntry(size_t at, FilmEntry e)`**: **Inputs:** an index and a `FilmEntry`. Puts the entry at `at` in the strip and keeps every stored index right: `current`, `target` and `anchor` shift up when they were at or after `at`, the name index is rebuilt and the view is re-filtered.
 
-**`static void filmRemoveEntry(size_t at)`**: **Input:** an index. Takes the entry out of the strip. `current` / `target` / `anchor` that pointed at it become -1 (the caller then opens something else); later ones shift down. Rebuilds the name index and the view.
+**`inline void filmRemoveEntry(size_t at)`**: **Input:** an index. Takes the entry out of the strip. `current` / `target` / `anchor` that pointed at it become -1 (the caller then opens something else); later ones shift down. Rebuilds the name index and the view.
 
-**`static void createVirtualCopy()`**: A new virtual copy of the open picture, starting from its current edits (snapshots and the rating are not copied), opened at once. Ignored without a picture, while dragging or while a sync runs. Finds the picture's last cell (itself and its copies) in the strip, and the first free copy number (`vcFreeId`); at `kMaxVirtualCopies` it says so. Flushes the open picture's sidecar, writes the copy's sidecar (`sidecarFileText` of the current edits, no meta) atomically, inserts a cell right after the last one (with a thumbnail made from the current image), opens it and says "Created virtual copy N".
+**`inline void createVirtualCopy()`**: A new virtual copy of the open picture, starting from its current edits (snapshots and the rating are not copied), opened at once. Ignored without a picture, while dragging or while a sync runs. Finds the picture's last cell (itself and its copies) in the strip, and the first free copy number (`vcFreeId`); at `kMaxVirtualCopies` it says so, and a picture with no cell in the strip gets "This picture is not in the filmstrip". Flushes the open picture's sidecar, writes the copy's sidecar (`sidecarFileText` of the current edits, no meta) atomically, inserts a cell right after the last one (with a thumbnail made from the current image), opens it and says "Created virtual copy N".
 
-**`static void deleteVirtualCopy()`**: Deletes the open virtual copy's edits file (the picture and its other copies are untouched) and goes back to the original. **Asks to be chosen twice:** the first time it only remembers the picture (`uiState.vcDeleteArmed`) and says "Choose Delete Virtual Copy again to delete copy N and its edits". Refuses on the original ("Only a virtual copy can be deleted"). After removing the file it marks everything saved, so nothing is written back when the editor moves on, removes the strip cell and opens the original.
+**`inline void deleteVirtualCopy()`**: Deletes the open virtual copy's edits file (the picture and its other copies are untouched) and goes back to the original. Ignored without a picture, while dragging or while a sync runs. **Asks to be chosen twice:** the first time it only remembers the picture (`uiState.vcDeleteArmed`) and says "Choose Delete Virtual Copy again to delete copy N and its edits". Refuses on the original ("Only a virtual copy can be deleted"). After removing the file it marks everything saved, so nothing is written back when the editor moves on, removes the strip cell and opens the original.
 
-**`static void setSelectedObjectMap(std::shared_ptr<const ObjectMap> m)`**: **Input:** an `ObjectMap`. Sets it as the map of the selected object part (one undo step, `maskEditDiscrete`) and turns the mask tint on. Used by the test-map button.
+**`inline void setSelectedObjectMap(std::shared_ptr<const ObjectMap> m)`**: **Input:** an `ObjectMap`. Sets it as the map of the selected object part (one undo step, `maskEditDiscrete`) and turns the mask tint on. Used by the test-map button.
 
-**`static std::shared_ptr<const ObjectMap> makeTestObjectMap()`**: **Returns** the "Set test map" button's selection (not the segmenter): a map at most `kObjectMapEdge` on the long side where a pixel is on (255) if its luminance (54 R + 183 G + 19 B) is above the picture's mean, else off. Null without a picture.
+**`inline std::shared_ptr<const ObjectMap> makeTestObjectMap()`**: **Returns** the "Set test map" button's selection (not the segmenter): a map at most `kObjectMapEdge` on the long side where a pixel is on (255) if its luminance (54 R + 183 G + 19 B) is above the picture's mean, else off. Null without a picture.
 
-**`static bool selectedIsObject()`**: True when the selected part is an Object part.
+**`inline bool selectedIsObject()`**: True when the selected part is an Object part.
 
-**`static std::vector<ObjectPrompt> objectCurrentPrompts(int mask, int part)`**: **Inputs:** a mask and part index. **Returns** the prompts a new click builds on: those still being segmented for this part (`state.mask.objPending`) if it is for the same mask and part, else the committed prompts of that part. Original-picture fractions. Empty for a bad index or a non-object part.
+**`inline std::vector<ObjectPrompt> objectCurrentPrompts(int mask, int part)`**: **Inputs:** a mask and part index. **Returns** the prompts a new click builds on: those still being segmented for this part (`state.mask.objPending`) if it is for the same mask and part, else the committed prompts of that part. Original-picture fractions. Empty for a bad index or a non-object part.
 
-**`static void clearSelectedObject()`**: Clears the selected object part: invalidates the segmenter, drops pending prompts, and (one undo step) removes the part's map and prompts.
+**`inline void clearSelectedObject()`**: Clears the selected object part: invalidates the segmenter, drops pending prompts, and (one undo step) removes the part's map and prompts.
 
-**`static void objectPrefetch()`**: Warms the segmentation model for the open picture: submits a `prefetch` request (encode only) unless there is no picture, a request is already running, or this picture (`imageSerial`) is already encoded. Says "Preparing object selection...".
+**`inline void objectPrefetch()`**: Warms the segmentation model for the open picture: submits a `prefetch` request (encode only) unless there is no picture, a request is already running, or this picture (`imageSerial`) is already encoded. Says "Preparing object selection...".
 
-**`static void objectPress(float lx, float ly, bool rightClick)`**: A click on the picture with an object part selected. **Inputs:** the canvas-local position and whether it was a right click. Left click adds a point (foreground, or background if "Click adds Background" is on); right click adds the opposite kind; **clicking an existing dot removes it** (within `kMaskHitPx / zoom`). A click is converted view → original through the `GeoFrame` and ignored if it falls outside the picture (straighten's empty corners); prompts are stored as fractions of the original. If the last dot was removed the selection is cleared. Otherwise a `SegmentRequest` with all the prompts is submitted and the prompts are shown as pending. Status: "Selecting object..." or "Analyzing image (first selection takes a moment)..." when the model hasn't encoded this picture yet.
+**`inline void objectPress(float lx, float ly, bool rightClick)`**: A click on the picture with an object part selected. **Inputs:** the canvas-local position and whether it was a right click. Left click adds a point (foreground, or background if "Click adds Background" is on); right click adds the opposite kind; **clicking an existing dot removes it** (within `kMaskHitPx / zoom`). A click is converted view → original through the `GeoFrame` and ignored if it falls outside the picture (straighten's empty corners); prompts are stored as fractions of the original. If the last dot was removed the selection is cleared. Otherwise a `SegmentRequest` with all the prompts is submitted and the prompts are shown as pending. Status: "Selecting object..." or "Analyzing image (first selection takes a moment)..." when the model hasn't encoded this picture yet.
 
-**`static std::optional<MaskShape> newMaskShape(MaskType t)`**: **Input:** a `MaskType`. **Returns** the starting shape of that kind: radial, linear and rectangle centred on the picture as shown now (`fromSource` with the current `GeoFrame`); an empty brush (the first drag paints); a luminosity range (not spatial); an empty object; a colour range (nothing selected until a colour is clicked); an empty polygon (clicks place the vertices). `std::nullopt` for an unknown type.
+**`inline std::optional<MaskShape> newMaskShape(MaskType t)`**: **Input:** a `MaskType`. **Returns** the starting shape of that kind: radial, linear and rectangle centred on the picture as shown now (`fromSource` with the current `GeoFrame`); an empty brush (the first drag paints); a luminosity range (not spatial); an empty object; a colour range (nothing selected until a colour is clicked); an empty polygon (clicks place the vertices). `std::nullopt` for an unknown type.
 
-**`static void addMask(MaskType t)`**: **Input:** the type. Adds a new mask with one `Add` part of that shape: one undo step, selected at once, part 0. Refuses at `kMaxMasks` ("Mask limit reached (N)"). A new mask has no sliders moved, so no pixels change (overlay repaint only). For an Object mask it also starts `objectPrefetch()`.
+**`inline void addMask(MaskType t)`**: **Input:** the type. Adds a new mask with one `Add` part of that shape: one undo step, selected at once, part 0. Refuses at `kMaxMasks` ("Mask limit reached (N)"). A new mask has no sliders moved, so no pixels change (overlay repaint only). For an Object mask it also starts `objectPrefetch()`.
 
-**`static void deleteSelectedMask()`**: Removes the selected mask (one undo step), selects the one that slid into its index (or the last, with `force` so the curve selection is dropped), resets the part to 0 and recomputes the picture.
+**`inline void deleteSelectedMask()`**: Removes the selected mask (one undo step), selects the one that slid into its index (or the last, with `force` so the curve selection is dropped), resets the part to 0 and recomputes the picture.
 
 ### `mask_list.hpp`
 Operations on the mask list and on a mask's parts: duplicate, reorder, Copy / Paste Effects, add / change / remove a part, and `maskEndDrag`. Masks apply in list order (later ones on top, and a luminosity range sees the result of the masks before it), so order matters. A mask can hold several **parts** combined with `Add`, `Subtract` and so on (`MaskComposite`); the first part has no operation. Every function here is one undo step and recomputes the picture, through `maskEditDiscrete` or `setMasks`.
 
-**Depends on:** `render_update.hpp`, `masks.hpp`, `virtual_copies.hpp`; engine: `adjustment_set.hpp`, `mask.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `masks.hpp`, `virtual_copies.hpp`; engine: `adjustment_set.hpp`, `mask.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void duplicateSelectedMask()`**: Inserts a copy of the selected mask (shapes and effects) right after it and selects the copy; a non-blank name gets " copy" appended. One undo step. Refuses at `kMaxMasks` ("Mask limit reached (N)"). No-op with no selection.
+**`inline void duplicateSelectedMask()`**: Inserts a copy of the selected mask (shapes and effects) right after it and selects the copy; a non-blank name gets " copy" appended (and is sanitized again, so the name cap holds). The selected part is reset to 0. One undo step. Refuses at `kMaxMasks` ("Mask limit reached (N)"). No-op with no selection.
 
-**`static void moveSelectedMask(int dir)`**: **Input:** -1 (up) or +1 (down). Swaps the selected mask with its neighbour, keeps it selected, one undo step, recomputes. No-op at the ends or with no selection.
+**`inline void moveSelectedMask(int dir)`**: **Input:** -1 (up) or +1 (down). Swaps the selected mask with its neighbour, keeps it selected, one undo step, recomputes. No-op at the ends or with no selection.
 
-**`static void copyMaskEffects()`**: Copies the selected mask's effects (Amount, Adjust values, Colour Mix, Colour Grading, curves; **not** its shape) into `uiState.clipboard.maskEffects` and says "Mask effects copied".
+**`inline void copyMaskEffects()`**: Copies the selected mask's effects (Amount, Adjust values, Colour Mix, Colour Grading, curves; **not** its shape) into `uiState.clipboard.maskEffects` and says "Mask effects copied".
 
-**`static void pasteMaskEffects()`**: Pastes them onto the selected mask (one undo step, immediate recompute). "Copy a mask's effects first" when nothing was copied. The shape is untouched.
+**`inline void pasteMaskEffects()`**: Pastes them onto the selected mask (one undo step, immediate recompute). "Copy a mask's effects first" when nothing was copied. The shape is untouched.
 
-**`static void addPart(MaskType t)`**: **Input:** a `MaskType`. Adds a part of that kind to the selected mask (joined with `Add`; change it with `setPartOp`) and selects it. The combined result is what matters from here on, so the tint is switched on.
+**`inline void addPart(MaskType t)`**: **Input:** a `MaskType`. Adds a part of that kind to the selected mask (joined with `Add`; change it with `setPartOp`) and selects it. The combined result is what matters from here on, so the tint is switched on. Refuses at `kMaxMaskParts` ("Part limit reached (N)"). Adding an Object part also starts `objectPrefetch()`, so the segmentation model is warm for the first click.
 
-**`static void setPartOp(MaskOp op)`**: **Input:** a `MaskOp`. Sets how the selected part joins the ones before it. The first part has none, so it is ignored there.
+**`inline void setPartOp(MaskOp op)`**: **Input:** a `MaskOp`. Sets how the selected part joins the ones before it. The first part has none, so it is ignored there.
 
-**`static void removeSelectedPart()`**: Removes the selected part (a mask always keeps at least one), then selects the one before it (`selPart` clamps).
+**`inline void removeSelectedPart()`**: Removes the selected part (a mask always keeps at least one), then selects the one before it (`selPart` clamps).
 
-**`static void maskEndDrag()`**: A drag on the canvas or a mask slider ended: clears the drag, ends the coalesced mask edit (`adjust.endMaskEdit()`), leaves the low-resolution preview and asks for one full-resolution render (the same job as `gradeEndDrag`).
+**`inline void maskEndDrag()`**: A drag on the canvas or a mask slider ended: clears the drag, ends the coalesced mask edit (`adjust.endMaskEdit()`), leaves the low-resolution preview and asks for one full-resolution render (the same job as `gradeEndDrag`).
 
 ### `mask_shapes.hpp`
 Geometry of the radial, linear and rectangle masks **on the canvas**, in document pixels (the picture as it is shown). Converts a shape's stored fractions into pixels (`MaskGeom`, `LinGeom`) and answers "what is under this point?" for the body and for the drag handles. Handles are only hit-tested for the selected mask (`handles = true`) and win over the body. The tolerance is `kMaskHitPx / zoom`, so handles feel the same size at every zoom.
 
-**Depends on:** engine: `mask_geom.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** engine: `mask_geom.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Types**
 
@@ -1598,22 +1644,22 @@ Geometry of the radial, linear and rectangle masks **on the canvas**, in documen
 
 **Functions**
 
-**`static MaskGeom radialGeom(const RadialShape &r)`**: **Input:** a `RadialShape` (fractions). **Returns** its geometry in document pixels: centre `(cx × W, cy × H)`, half-axes `rx` and `ry` in units of the shorter side `S`, the angle in radians (clockwise) and its cosine / sine.
+**`inline MaskGeom radialGeom(const RadialShape &r)`**: **Input:** a `RadialShape` (fractions). **Returns** its geometry in document pixels: centre `(cx × W, cy × H)`, half-axes `rx` and `ry` in units of the shorter side `S`, the angle in radians (clockwise) and its cosine / sine.
 
-**`static int maskHit(const RadialShape &r, float px, float py, bool handles)`**: **Inputs:** a radial shape, a point in document pixels, and whether handles count. **Returns** `kMaskHitX` or `kMaskHitY` (the four handles on the rotated axes at the ellipse outline), `kMaskHitBody` (inside the ellipse) or `kMaskHitNone`. Handles win over the body.
+**`inline int maskHit(const RadialShape &r, float px, float py, bool handles)`**: **Inputs:** a radial shape, a point in document pixels, and whether handles count. **Returns** `kMaskHitX` or `kMaskHitY` (the four handles on the rotated axes at the ellipse outline), `kMaskHitBody` (inside the ellipse) or `kMaskHitNone`. Handles win over the body.
 
-**`static LinGeom linearGeom(const LinearShape &l)`**: **Input:** a `LinearShape`. **Returns** its geometry: centre, unit direction `(ux, uy)` from the angle, the half-length `len` (at least `kMaskMinRadius`) × `S`, and `S`.
+**`inline LinGeom linearGeom(const LinearShape &l)`**: **Input:** a `LinearShape`. **Returns** its geometry: centre, unit direction `(ux, uy)` from the angle, the half-length `len` (at least `kMaskMinRadius`) × `S`, and `S`.
 
-**`static int linearHit(const LinearShape &l, float px, float py, bool handles)`**: **Inputs:** as `maskHit`. **Returns** `kMaskHitLinEnd` / `kMaskHitLinStart` (handles where the axis crosses the two lines; selected mask only), `kMaskHitBody` (the band between the lines) or `kMaskHitNone`.
+**`inline int linearHit(const LinearShape &l, float px, float py, bool handles)`**: **Inputs:** as `maskHit`. **Returns** `kMaskHitLinEnd` / `kMaskHitLinStart` (handles where the axis crosses the two lines; selected mask only), `kMaskHitBody` (the band between the lines) or `kMaskHitNone`.
 
-**`static MaskGeom rectGeom(const RectShape &r)`**: **Input:** a `RectShape`. Same layout as the radial mask: a centre, half-sizes along the rotated axes and four handles on the axes (here at the middle of each side).
+**`inline MaskGeom rectGeom(const RectShape &r)`**: **Input:** a `RectShape`. Same layout as the radial mask: a centre, half-sizes along the rotated axes (each at least `kMaskMinRadius` × `S`, as in `linearGeom`; `radialGeom` does not clamp) and four handles on the axes (here at the middle of each side).
 
-**`static int rectHit(const RectShape &r, float px, float py, bool handles)`**: **Inputs:** as `maskHit`. **Returns** `kMaskHitX` / `kMaskHitY` for the side handles (selected part only), `kMaskHitBody` inside the rectangle, or `kMaskHitNone`.
+**`inline int rectHit(const RectShape &r, float px, float py, bool handles)`**: **Inputs:** as `maskHit`. **Returns** `kMaskHitX` / `kMaskHitY` for the side handles (selected part only), `kMaskHitBody` inside the rectangle, or `kMaskHitNone`.
 
 ### `mask_polygon.hpp`
 The **Polygon / lasso** mask tool on the canvas. With a polygon part selected every press edits its outline (like a brush; pick another part from the list): click on empty space adds a vertex (on a closed outline: into the nearest side), and dragging before release places it; press on a vertex drags it, right-click on it removes it; press on a side inserts a vertex there and drags it; press inside moves the whole polygon. With **Freehand lasso** on, a press starts a new outline and the drag draws it, simplified while you draw. The outline is always closed once it has three points. Coordinates: vertices are stored as fractions of the picture (allowed from `kPolyClampLo` to `kPolyClampHi`, so a vertex may sit a little outside it) and measured on the canvas in document pixels. Each edit is one undo step per control (`kMaskCtlPolyVertex`, `kMaskCtlPolyMove`, `kMaskCtlPolyLasso`), closed by `maskEndDrag`.
 
-**Depends on:** `render_update.hpp`, `masks.hpp`; engine: `geometry.hpp`, `mask_polygon.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `masks.hpp`; engine: `geometry.hpp`, `mask_polygon.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -1627,46 +1673,46 @@ With a polygon part selected every press edits its outline (like a brush, pick a
 
 **Functions**
 
-**`static float polyClampCoord(float v)`**: Clamps a fraction to `[kPolyClampLo, kPolyClampHi]`.
+**`inline float polyClampCoord(float v)`**: Clamps a fraction to `[kPolyClampLo, kPolyClampHi]`.
 
-**`static std::vector<PolyPt> polyDocPts(const PolygonShape &view)`**: **Input:** the polygon in view form (fractions). **Returns** its vertices in document pixels (what the pointer is measured in).
+**`inline std::vector<PolyPt> polyDocPts(const PolygonShape &view)`**: **Input:** the polygon in view form (fractions). **Returns** its vertices in document pixels (what the pointer is measured in).
 
-**`static int polyVertexAt(const std::vector<PolyPt> &dp, float px, float py)`**: **Inputs:** the vertices in document pixels and a point. **Returns** the index of the closest vertex within the grab tolerance `kMaskHitPx / zoom`, or -1.
+**`inline int polyVertexAt(const std::vector<PolyPt> &dp, float px, float py)`**: **Inputs:** the vertices in document pixels and a point. **Returns** the index of the closest vertex within the grab tolerance `kMaskHitPx / zoom`, or -1.
 
-**`static bool polygonBodyHit(const PolygonShape &view, float px, float py)`**: What picks an **unselected** polygon: a vertex, or a point inside a closed outline.
+**`inline bool polygonBodyHit(const PolygonShape &view, float px, float py)`**: What picks an **unselected** polygon: a vertex, or a point inside a closed outline.
 
-**`static void polygonEditPts(int mask, size_t part, int control, const std::function<void(std::vector<PolyPt> &)> &fn)`**: **Inputs:** mask index, part, an undo control id and an edit function over the vertex list. Edits the part's vertices in view form through `maskEdit` (so it folds into one undo step per control).
+**`inline void polygonEditPts(int mask, size_t part, int control, const std::function<void(std::vector<PolyPt> &)> &fn)`**: **Inputs:** mask index, part, an undo control id and an edit function over the vertex list. Edits the part's vertices in view form through `maskEdit` (so it folds into one undo step per control).
 
-**`static void polygonDirty()`**: After a polygon change during a press / drag: enters the preview path, asks for the deferred recompute and repaints.
+**`inline void polygonDirty()`**: After a polygon change during a press / drag: enters the preview path, asks for the deferred recompute and repaints.
 
-**`static void polygonBegin(float px, float py)`**: A press at document pixel `(px, py)` with a polygon part selected. In lasso mode: clears the raw path, starts the outline with this single point (control `kMaskCtlPolyLasso`) and begins a `Lasso` drag. Otherwise, in this order: on a **vertex** → begins a `PolyVertex` drag of it; on a **side** of a closed outline (within tolerance) → inserts a vertex there and drags it; **inside** a closed outline → begins a `PolyMove` drag of the whole polygon; **outside** a closed outline → inserts a vertex into the nearest side (the outline grows towards the pointer); with fewer than 3 points → appends a vertex. Refuses at `kPolyMaxPoints` ("Polygon point limit reached (N)").
+**`inline void polygonBegin(float px, float py)`**: A press at document pixel `(px, py)` with a polygon part selected. In lasso mode: clears the raw path, starts the outline with this single point (control `kMaskCtlPolyLasso`) and begins a `Lasso` drag. Otherwise, in this order: on a **vertex** → begins a `PolyVertex` drag of it; on a **side** of a closed outline (within tolerance) → inserts a vertex there and drags it; **inside** a closed outline → begins a `PolyMove` drag of the whole polygon; **outside** a closed outline → inserts a vertex into the nearest side (the outline grows towards the pointer); with fewer than 3 points → appends a vertex. Refuses at `kPolyMaxPoints` ("Polygon point limit reached (N)").
 
-**`static void polygonDragTo(float px, float py, MaskUi::Drag d)`**: Continues a polygon drag to `(px, py)`. `PolyVertex`: moves the dragged vertex (clamped). `PolyMove`: shifts every vertex by the pointer's movement, clamped so the whole outline stays within `kPolyClampLo..kPolyClampHi`; the remembered last point advances by what was really applied, so a clamped edge builds up no debt. `Lasso`: appends the point to the raw path if it moved at least `kLassoTolPx / zoom`, simplifies the path (`polySimplify`, doubling the tolerance until it fits `kPolyMaxPoints`) and stores the result as the vertices. Then `polygonDirty()`.
+**`inline void polygonDragTo(float px, float py, MaskUi::Drag d)`**: Continues a polygon drag to `(px, py)`. `PolyVertex`: moves the dragged vertex (clamped). `PolyMove`: shifts every vertex by the pointer's movement, clamped so the whole outline stays within `kPolyClampLo..kPolyClampHi`; the remembered last point advances by what was really applied, so a clamped edge builds up no debt. `Lasso`: ignores the point (repaint only) if it moved less than `kLassoTolPx / zoom` from the last raw point; otherwise appends it to the raw path (kept to `kPolyMaxPoints × 8` raw points), simplifies the path (`polySimplify`, doubling the tolerance until it fits `kPolyMaxPoints`) and stores the result as the vertices. Then `polygonDirty()`.
 
-**`static void polygonRightPress(float lx, float ly)`**: Right-click on a vertex of the selected polygon removes it (one undo step). Ignored unless the mask tool is active, the selected part is a polygon and a vertex is under the pointer.
+**`inline void polygonRightPress(float lx, float ly)`**: Right-click on a vertex of the selected polygon removes it (one undo step). Ignored unless the mask tool is active, the selected part is a polygon and a vertex is under the pointer.
 
 ### `mask_brush.hpp`
 The Masks pane's **pointer entry points** (`maskPress`, `maskDrag`) and the **brush** and **colour range** tools, plus the painting of the radial, linear, rectangle and polygon overlays. `maskPress` is the one function every press on the canvas goes through while the mask tool is active; it decides what the press means from the selected part's shape and what is under the pointer. With a brush part selected every press paints (pick another part from the list, or its pin if it is a brush): a stroke is recorded in document pixels of the picture on screen and stored through the `GeoFrame`, and the whole stroke is one undo step (control `kMaskCtlBrush`, closed by `maskEndDrag`). A brush mask has no body to grab; its **pin** (where its first stroke began) is what an unselected brush is picked by. Overlay painting for brush, luminosity and combined masks is in `mask_overlays.hpp`.
 
-**Depends on:** `render_update.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_shapes.hpp`, `mask_polygon.hpp`, `mask_overlays.hpp` (defined later); engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`, `render_core.hpp`, `render_params.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_shapes.hpp`, `mask_polygon.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`, `render_core.hpp`, `render_params.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Forward declarations** (defined in a later file; declared here because this code is written before it)
 
-- `static std::shared_ptr<CanvasImage> lumTintBase()`: defined with the luminosity overlay below
+- `inline std::shared_ptr<CanvasImage> lumTintBase()`: defined in `mask_overlays.hpp`. That header includes this one, so the function is declared here instead of being included (which would be a cycle). `mask_brush.hpp` no longer depends on `mask_overlays.hpp`.
 
 **Functions**
 
-**`static bool brushPinHit(const BrushShape &b, float px, float py)`**: **Inputs:** a brush in view form, a point in document pixels. True if the point is within `kMaskHitPx / zoom` of the brush's pin, the first point of its first stroke. False for a brush with no stroke.
+**`inline bool brushPinHit(const BrushShape &b, float px, float py)`**: **Inputs:** a brush in view form, a point in document pixels. True if the point is within `kMaskHitPx / zoom` of the brush's pin, the first point of its first stroke. False for a brush with no stroke.
 
-**`static void brushBegin(float px, float py)`**: A press that starts a stroke at document pixel `(px, py)`. Builds a `BrushStroke` from the Brush tool's current settings (`brushErase`, `brushSize` converted to the stored form, `brushFeather`, `brushDensity`, `brushFlow`) with its first point stored through the `GeoFrame`, and appends it to the selected brush part with `maskEdit(..., kMaskCtlBrush)`. Refuses at `kBrushMaxStrokes` ("Brush stroke limit reached (N)"). Otherwise begins a `Paint` drag and remembers the point.
+**`inline void brushBegin(float px, float py)`**: A press that starts a stroke at document pixel `(px, py)`. Builds a `BrushStroke` from the Brush tool's current settings (`brushErase`, `brushSize` converted to the stored form, `brushFeather`, `brushDensity`, `brushFlow`) with its first point stored through the `GeoFrame`, and appends it to the selected brush part with `maskEdit(..., kMaskCtlBrush)`. Refuses at `kBrushMaxStrokes` ("Brush stroke limit reached (N)"). Otherwise begins a `Paint` drag, remembers the point (`lastX/Y`, `curX/Y`), enters the preview path and asks for the deferred recompute.
 
-**`static void brushDragTo(float px, float py)`**: Extends the current stroke to `(px, py)`. A point is only recorded when the pointer has moved at least `max(radius × kBrushPointGap, 0.5 / zoom)` from the last one and the stroke has fewer than `kBrushMaxPoints`; each point goes through `maskEdit(..., kMaskCtlBrush)`, so the whole stroke stays one undo step. Enters the preview path and repaints; the cursor position is always updated for the cursor ring.
+**`inline void brushDragTo(float px, float py)`**: Extends the current stroke to `(px, py)`. A point is only recorded when the pointer has moved at least `max(radius × kBrushPointGap, 0.5 / zoom)` from the last one and the stroke has fewer than `kBrushMaxPoints`; each point goes through `maskEdit(..., kMaskCtlBrush)`, so the whole stroke stays one undo step. Enters the preview path and repaints; the cursor position is always updated for the cursor ring.
 
-**`static std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx, float fy)`**: **Inputs:** the mask index and a point as fractions of the picture on screen. **Returns** the colour there as it stands just **before** mask `sel` (the same pixels `ColorRangeEval` sees): renders the picture through the masks before `sel`, without Vignette / Grain (they run after the masks), and averages a 5×5 patch so one noisy pixel doesn't pick the colour. Components are 0..1. `std::nullopt` with no luminosity base image or a bad index.
+**`inline std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx, float fy)`**: **Inputs:** the mask index and a point as fractions of the picture on screen. **Returns** the colour there as it stands just **before** mask `sel` (the same pixels `ColorRangeEval` sees): renders the picture through the masks before `sel`, without Vignette / Grain (they run after the masks), and averages a 5×5 patch so one noisy pixel doesn't pick the colour. Components are 0..1. `std::nullopt` with no luminosity base image or a bad index.
 
-**`static void colorRangePress(float px, float py)`**: A press with a Colour Range part selected: samples the colour under the pointer (`samplePreMaskColor`) and stores it in the part (`set = true`, `r`, `g`, `b`) as one undo step. Every press samples a new colour (like a brush, no handles).
+**`inline void colorRangePress(float px, float py)`**: A press with a Colour Range part selected: samples the colour under the pointer (`samplePreMaskColor`) and stores it in the part (`set = true`, `r`, `g`, `b`) as one undo step. Every press samples a new colour (like a brush, no handles).
 
-**`static void maskPress(float lx, float ly)`**
+**`inline void maskPress(float lx, float ly)`**
 **Inputs:** canvas-local press position. Does nothing unless the mask tool is active. Decides, in this order:
 - **Brush part selected:** a press on another brush's pin selects that brush (last mask and part first); otherwise `brushBegin`.
 - **Object part selected:** `objectPress` (every press is a prompt).
@@ -1674,125 +1720,125 @@ The Masks pane's **pointer entry points** (`maskPress`, `maskDrag`) and the **br
 - **Colour Range part selected:** `colorRangePress`.
 - Otherwise it hit-tests shapes: first the **selected part** (with handles), then the selected mask's **other parts** (last first), then the **other masks** topmost first. On a hit it selects that mask and part and starts a drag: `ResizeX` / `ResizeY` for a side handle, `LinEnd` / `LinStart` for a linear line, `Move` for the body (remembering the grab offset). An unselected brush or polygon is only picked, not edited.
 
-**`static void maskDrag(float lx, float ly)`**: **Inputs:** the canvas-local pointer position during a drag. `Paint` → `brushDragTo`; `PolyVertex` / `PolyMove` / `Lasso` → `polygonDragTo`. For a radial, rectangle or linear shape it edits the selected part in view form through `maskEdit` with the control id of the drag: `Move` sets the centre (pointer minus grab offset, clamped 0..1); `ResizeX` / `ResizeY` set a half-axis from the pointer's distance along the rotated axis (clamped to `kMaskMinRadius..kMaskMaxRadius`); `LinEnd` / `LinStart` set the half-length and also turn the axis so the handle stays under the pointer (the start handle's pull is negated). Then enters the preview path, asks for the deferred recompute and repaints.
+**`inline void maskDrag(float lx, float ly)`**: **Inputs:** the canvas-local pointer position during a drag. `Paint` → `brushDragTo`; `PolyVertex` / `PolyMove` / `Lasso` → `polygonDragTo`. For a radial, rectangle or linear shape it edits the selected part in view form through `maskEdit` with the control id of the drag: `Move` sets the centre (pointer minus grab offset, clamped 0..1); `ResizeX` / `ResizeY` set a half-axis from the pointer's distance along the rotated axis (clamped to `kMaskMinRadius..kMaskMaxRadius`); `LinEnd` / `LinStart` set the half-length and also turn the axis so the handle stays under the pointer (the start handle's pull is negated). Then enters the preview path, asks for the deferred recompute and repaints.
 
-**`static void paintRadialTint(CanvasContext &ctx, const RadialShape &r, bool invert)`**: Paints the red (overlay-coloured) tint showing a radial mask's weight (1 = solid, 0 = clear) over the picture; `invert` shows the inverse.
+**`inline void paintRadialTint(CanvasContext &ctx, const RadialShape &r, bool invert)`**: Paints the red (overlay-coloured) tint showing a radial mask's weight (1 = solid, 0 = clear) over the picture; `invert` shows the inverse.
 
-**`static void paintRadialOutline(CanvasContext &ctx, const RadialShape &r, bool selected)`**: Paints the outline of one radial mask; the selected one also gets its feather ring and its four handles.
+**`inline void paintRadialOutline(CanvasContext &ctx, const RadialShape &r, bool selected)`**: Paints the outline of one radial mask; the selected one also gets its feather ring and its four handles.
 
-**`static void paintRectOutline(CanvasContext &ctx, const RectShape &r, bool selected)`**: Paints the outline of one rectangle mask; the selected one also gets its feather rectangle, handles (middle of each side) and a ring at the centre.
+**`inline void paintRectOutline(CanvasContext &ctx, const RectShape &r, bool selected)`**: Paints the outline of one rectangle mask; the selected one also gets its feather rectangle, handles (middle of each side) and a ring at the centre.
 
-**`static void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view, bool selected)`**: Paints the outline of one polygon mask. The outline is closed once it has three points; the selected one also shows a square handle on every vertex (the first one filled, so the start of a lasso is easy to see).
+**`inline void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view, bool selected)`**: Paints the outline of one polygon mask. The outline is closed once it has three points; the selected one also shows a square handle on every vertex (the first one filled, so the start of a lasso is easy to see).
 
-**`static void paintLinearTint(CanvasContext &ctx, const LinearShape &l, bool invert)`**: Paints the tint of a linear mask: a gradient along the axis from the weight-1 line to the weight-0 line, with stops sampled from the same smoothstep the renderer uses (the gradient itself is piecewise linear).
+**`inline void paintLinearTint(CanvasContext &ctx, const LinearShape &l, bool invert)`**: Paints the tint of a linear mask: a gradient along the axis from the weight-1 line to the weight-0 line, with stops sampled from the same smoothstep the renderer uses (the gradient itself is piecewise linear).
 
-**`static void paintLinearOutline(CanvasContext &ctx, const LinearShape &l, bool selected)`**: Paints the outline of one linear mask: the two lines of the ramp; the selected one also gets the centre line, the axis with an arrowhead and its handles.
+**`inline void paintLinearOutline(CanvasContext &ctx, const LinearShape &l, bool selected)`**: Paints the outline of one linear mask: the two lines of the ramp; the selected one also gets the centre line, the axis with an arrowhead and its handles.
 
 ### `mask_overlays.hpp`
 Painting of the mask **overlays** that need bitmaps or that tie the others together: the brush tint, pin and cursor ring, the luminosity / colour-range / combined tint bitmaps, the object prompt dots, the outline of any part, and `paintMaskOverlay`, which the canvas calls to draw everything for the Masks pane. The tint bitmaps are built from the **same** engine functions the renderer uses (`BrushShape::prepare`, `LuminosityShape::prepare`, `MaskComposite`), run on a small copy of the picture, so what is tinted is exactly what gets adjusted. They are cached (in `state.mask.tint`, `lumTint`, `compTint`) and rebuilt when the shape, the picture's pixels or the mask's place in the list change. The gradient and outline painters of radial, linear, rectangle and polygon masks are in `mask_brush.hpp`.
 
-**Depends on:** `masks.hpp`, `mask_brush.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_object.hpp`, `mask_range.hpp`, `render_core.hpp`, `render_params.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `masks.hpp`, `mask_brush.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_object.hpp`, `mask_range.hpp`, `render_core.hpp`, `render_params.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b, bool invert)`**: **Inputs:** a brush in view form and `invert`. **Returns** the red coverage bitmap: the brush rasterized at a small size through the same `BrushShape::prepare` the renderer uses. Cached until the strokes or the picture's size change (the shape is compared, which is cheap next to rasterizing it).
+**`inline std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b, bool invert)`**: **Inputs:** a brush in view form and `invert`. **Returns** the red coverage bitmap: the brush rasterized at a small size through the same `BrushShape::prepare` the renderer uses. Cached until the strokes or the picture's size change (the shape is compared, which is cheap next to rasterizing it).
 
-**`static void paintBrushTint(CanvasContext &ctx, const BrushShape &b, bool invert)`**: Draws the brush's tint over the whole picture. Nothing for a brush with no strokes unless `invert`.
+**`inline void paintBrushTint(CanvasContext &ctx, const BrushShape &b, bool invert)`**: Draws the brush's tint over the whole picture. Nothing for a brush with no strokes unless `invert`.
 
-**`static void paintBrushPin(CanvasContext &ctx, const BrushShape &b, bool selected)`**: Draws the pin that marks where a brush mask's first stroke began (all a brush has for an outline); the selected one solid.
+**`inline void paintBrushPin(CanvasContext &ctx, const BrushShape &b, bool selected)`**: Draws the pin that marks where a brush mask's first stroke began (all a brush has for an outline); the selected one solid.
 
-**`static void paintBrushCursor(CanvasContext &ctx)`**: Draws the brush's footprint at the pointer while painting: the rim, and where the feather begins.
+**`inline void paintBrushCursor(CanvasContext &ctx)`**: Draws the brush's footprint at the pointer while painting: the rim, and where the feather begins.
 
-**`static bool sameOwner(const std::weak_ptr<CanvasImage> &a, const std::shared_ptr<CanvasImage> &b)`**: **Inputs:** a `weak_ptr` and a `shared_ptr` to a `CanvasImage`. True if both own the same object (compares owners without locking), used to tell whether a cached bitmap was built for the current picture.
+**`inline bool sameOwner(const std::weak_ptr<CanvasImage> &a, const std::shared_ptr<CanvasImage> &b)`**: **Inputs:** a `weak_ptr` and a `shared_ptr` to a `CanvasImage`. True if both own the same object (compares owners without locking), used to tell whether a cached bitmap was built for the current picture.
 
-**`static std::shared_ptr<CanvasImage> lumTintBase()`**: The small picture the tints are computed on: `state.source` box-downsampled by an integer factor to at most `kLumTintEdge` on its long side (the source itself when already that small). Cached.
+**`inline std::shared_ptr<CanvasImage> lumTintBase()`**: The small picture the tints are computed on: `state.source` box-downsampled by an integer factor to at most `kLumTintEdge` on its long side (the source itself when already that small). Cached.
 
-**`static std::shared_ptr<CanvasImage> luminosityTintImage(const LuminosityShape &s, bool invert, int sel)`**: **Inputs:** the luminosity shape, `invert` and the mask's index. **Returns** what the mask selects, as a red bitmap. The weights come from the same `LuminosityShape::prepare` the renderer uses, run over the small picture as it stands just before this mask: the global adjustments plus the masks listed above it, but not this mask's own edits (which cannot change what it selects). Cached until the shape, the picture's pixels or the mask's place in the list change.
+**`inline std::shared_ptr<CanvasImage> luminosityTintImage(const LuminosityShape &s, bool invert, int sel)`**: **Inputs:** the luminosity shape, `invert` and the mask's index. **Returns** what the mask selects, as a red bitmap. The weights come from the same `LuminosityShape::prepare` the renderer uses, run over the small picture as it stands just before this mask: the global adjustments plus the masks listed above it, but not this mask's own edits (which cannot change what it selects). Cached until the shape, the picture's pixels or the mask's place in the list change.
 
-**`static void paintLuminosityTint(CanvasContext &ctx, const LuminosityShape &s, bool invert, int sel)`**: Draws `luminosityTintImage` over the whole picture.
+**`inline void paintLuminosityTint(CanvasContext &ctx, const LuminosityShape &s, bool invert, int sel)`**: Draws `luminosityTintImage` over the whole picture.
 
-**`static std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel)`**: **Inputs:** a mask and its index. **Returns** the red bitmap of a selected mask with several parts (or an Object / Colour Range / Rectangle part): the whole combination evaluated by the same `MaskComposite` the renderer uses, on a small picture. If any part is a luminosity range or colour range the picture is the one just before this mask; otherwise the weights need no pixels and the bitmap is sized from the document. Cached on the parts in their in-view form, so a rotate / crop / edit rebuilds it.
+**`inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel)`**: **Inputs:** a mask and its index. **Returns** the red bitmap of a selected mask with several parts (or an Object / Colour Range / Rectangle part): the whole combination evaluated by the same `MaskComposite` the renderer uses, on a small picture. If any part is a luminosity range or colour range the picture is the one just before this mask; otherwise the weights need no pixels and the bitmap is sized from the document. Cached on the parts in their in-view form, so a rotate / crop / edit rebuilds it.
 
-**`static void paintCompositeTint(CanvasContext &ctx, const Mask &m, int sel)`**: Draws `compositeTintImage` over the whole picture.
+**`inline void paintCompositeTint(CanvasContext &ctx, const Mask &m, int sel)`**: Draws `compositeTintImage` over the whole picture.
 
-**`static void paintSelectedObjectPrompts(CanvasContext &ctx)`**: Draws the selected object part's click points as dots (green = foreground, blue = background, white ring), taking the pending prompts while a segmentation is running, else the stored ones, converted to the picture as shown.
+**`inline void paintSelectedObjectPrompts(CanvasContext &ctx)`**: Draws the selected object part's click points as dots (green = foreground, blue = background, white ring), taking the pending prompts while a segmentation is running, else the stored ones, converted to the picture as shown.
 
-**`static void paintPartOutline(CanvasContext &ctx, const MaskPart &p, const GeoFrame &frame, bool selected)`**: **Inputs:** a part, the frame and whether it is selected. Draws the part's outline, handles or pin by its shape type; nothing for a luminosity range (its tint is the whole overlay).
+**`inline void paintPartOutline(CanvasContext &ctx, const MaskPart &p, const GeoFrame &frame, bool selected)`**: **Inputs:** a part, the frame and whether it is selected. Draws the part's outline, handles or pin by its shape type; nothing for a luminosity range (its tint is the whole overlay).
 
-**`static void paintMaskOverlay(CanvasContext &ctx)`**: The canvas calls this when the mask tool is active. Draws the **unselected** masks' outlines first (faint), then the **selected** one on top. A multi-part mask: the combined tint (if the tint is on), the other parts' outlines, the selected part's outline with handles, the object prompts and the brush cursor while painting. A single-part mask draws by shape: radial / linear: tint + outline with handles; brush: tint (own switch `brushTint`) + pin + cursor; luminosity and colour range: the tint only (no outline); object: tint + prompts; rectangle and polygon: combined tint + outline.
+**`inline void paintMaskOverlay(CanvasContext &ctx)`**: The canvas calls this when the mask tool is active. Draws the **unselected** masks' outlines first (faint), then the **selected** one on top. A multi-part mask: the combined tint (if the tint is on), the other parts' outlines, the selected part's outline with handles, the object prompts and the brush cursor while painting. A single-part mask draws by shape: radial / linear: tint + outline with handles; brush: tint (own switch `brushTint`) + pin + cursor; luminosity and colour range: the tint only (no outline); object: tint + prompts; rectangle and polygon: combined tint + outline.
 
 ### `mask_widgets.hpp`
 The row widgets of the Masks pane and, because they were written here, of the Presets, LUTs and Snapshots panes: the mask list row (`buildMaskRow`, `maskLabel`) and the three other list rows (`buildPresetRow`, `buildLutRow`, `buildSnapshotRow`). All use the same technique: the view tree is built **once** with a fixed number of slots (`kMaxMasks`, `kPresetRows`, `kLutRows`, `kMaxSnapshots`), and each row shows itself only for an index that currently exists, via polled `display` / label lambdas, so lists never rebuild views.
 
-**Depends on:** `lut_pane.hpp`, `masks.hpp`, `presets.hpp`, `snapshots.hpp`; engine: `file_utils.hpp`, `lut3d.hpp`, `mask.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `lut_pane.hpp`, `masks.hpp`, `presets.hpp`, `snapshots.hpp`; engine: `file_utils.hpp`, `lut3d.hpp`, `mask.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static std::string maskLabel(const Mask &m)`**: **Input:** a mask. **Returns** what it is called in the list: "Empty" for a mask with no parts; its custom name if it has one; otherwise its first part's kind, then the next one, then how many more ("Radial + Brush +1").
+**`inline std::string maskLabel(const Mask &m)`**: **Input:** a mask. **Returns** what it is called in the list: "Empty" for a mask with no parts; its custom name if it has one; otherwise its first part's kind, then the next one, then how many more ("Radial + Brush +1").
 
-**`static View buildMaskRow(size_t i)`**: **Input:** a slot index. One row of the mask list: "1   Radial" (plus "(inverted)" and "(off)" where they apply), highlighted when selected. There are `kMaxMasks` of these, shown only for the masks that exist. Click selects the mask (`selectMask`); choosing a different mask also resets the selected part to 0.
+**`inline View buildMaskRow(size_t i)`**: **Input:** a slot index. One row of the mask list: "1   Radial" (plus "(inverted)" and "(off)" where they apply), highlighted when selected. There are `kMaxMasks` of these, shown only for the masks that exist. Click selects the mask (`selectMask`); choosing a different mask also resets the selected part to 0.
 
-**`static View buildPresetRow(size_t i)`**: **Input:** a slot index. One row of the Presets list. Click applies the preset (undoable). Shown only while the Presets pane is open and the row exists.
+**`inline View buildPresetRow(size_t i)`**: **Input:** a slot index. One row of the Presets list. Click applies the preset (undoable). Shown only while the Presets pane is open and the row exists.
 
-**`static View buildLutRow(size_t i)`**: **Input:** a slot index. One row of the LUTs list: the open picture under that LUT (the preview), the LUT's name and a line about the file (`lutRowDetail`). Click applies it (undoable). With no picture open a row is just the name.
+**`inline View buildLutRow(size_t i)`**: **Input:** a slot index. One row of the LUTs list: the open picture under that LUT (the preview), the LUT's name and a line about the file (`lutRowDetail`). Click applies it (undoable). With no picture open a row is just the name.
 
-**`static View buildSnapshotRow(size_t i)`**: **Input:** a slot index. One row of the Snapshots list. Click restores the snapshot (undoable).
+**`inline View buildSnapshotRow(size_t i)`**: **Input:** a slot index. One row of the Snapshots list. Click restores the snapshot (undoable).
 
 ### `history_panel.hpp`
 The **History** panel (activity `kHistoryActivity`), and, because the code was written right after it, the row and slider builders of the Masks pane: part rows and the shape / adjustment slider specs. History: row r shows step `n − 1 − r`: newest at the top, the untouched picture at the bottom; there are `kMaxUndoSteps + 1` rows built once and shown only for steps that exist (the view tree is built once, like the mask list). Clicking a row jumps to that step (`jumpToHistory`), one history move that can be undone / redone like any other.
 
-**Depends on:** `render_update.hpp`, `widgets.hpp`, `masks.hpp`; engine: `adjustments.hpp`, `geometry.hpp`, `mask.hpp`, `mask_geom.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `widgets.hpp`, `masks.hpp`; engine: `adjustments.hpp`, `geometry.hpp`, `mask.hpp`, `mask_geom.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static size_t historyStepForRow(size_t r)`**: **Input:** a row index. **Returns** the history step it shows (`n − 1 − r`), or `n` ("no such step") for a row past the end.
+**`inline size_t historyStepForRow(size_t r)`**: **Input:** a row index. **Returns** the history step it shows (`n − 1 − r`), or `n` ("no such step") for a row past the end.
 
-**`static void jumpToHistory(size_t step)`**: **Input:** a history step. Moves the editor to that step (`adjust.goToHistory`), drops the curve editors' selected points and refreshes the picture, the same follow-up as undo / redo. Ignored while dragging, for a step that doesn't exist, or for the current step.
+**`inline void jumpToHistory(size_t step)`**: **Input:** a history step. Moves the editor to that step (`adjust.goToHistory`), drops the curve editors' selected points and refreshes the picture, the same follow-up as undo / redo. Ignored while dragging, for a step that doesn't exist, or for the current step.
 
-**`static View buildHistoryRow(size_t r)`**: **Input:** a row index. One History row (a 26 px button): shown only while the History pane is open and the step exists; the current step is highlighted with a border; the label is `adjust.historyLabel(step)`. Click = `jumpToHistory`.
+**`inline View buildHistoryRow(size_t r)`**: **Input:** a row index. One History row (a 26 px button): shown only while the History pane is open and the step exists; the current step is highlighted with a border; the label is `adjust.historyLabel(step)`. Click = `jumpToHistory`.
 
-**`static View buildPartRow(size_t j)`**: **Input:** a part index. One row of the selected mask's part list: "1 Radial", "2 Subtract: Brush". Shown only while the mask has more than one part (a one-part mask looks exactly as it always did).
+**`inline View buildPartRow(size_t j)`**: **Input:** a part index. One row of the selected mask's part list: "1 Radial", "2 Subtract: Brush". Shown only while the mask has more than one part (a one-part mask looks exactly as it always did).
 
-**`template <class Shape> static SliderSpec maskShapeSlider(const char *name, float lo, float hi, std::function<float(const Shape &)> get, std::function<void(Shape &, float)> set, int control)`**: **Inputs:** label, range, a getter and a setter on the shape itself, and the undo-coalescing control id. **Returns** a `SliderSpec` for the selected part's shape of type `Shape`.
+**`template <class Shape> inline SliderSpec maskShapeSlider(const char *name, float lo, float hi, std::function<float(const Shape &)> get, std::function<void(Shape &, float)> set, int control)`**: **Inputs:** label, range, a getter and a setter on the shape itself, and the undo-coalescing control id. **Returns** a `SliderSpec` for the selected part's shape of type `Shape`.
 
-**`static SliderSpec maskRadialSlider(const char *name, float lo, float hi, std::function<float(const RadialShape &)> get, std::function<void(RadialShape &, float)> set, int control)`**: `maskShapeSlider<RadialShape>`.
+**`inline SliderSpec maskRadialSlider(const char *name, float lo, float hi, std::function<float(const RadialShape &)> get, std::function<void(RadialShape &, float)> set, int control)`**: `maskShapeSlider<RadialShape>`.
 
-**`static SliderSpec maskLinearSlider(const char *name, float lo, float hi, std::function<float(const LinearShape &)> get, std::function<void(LinearShape &, float)> set, int control)`**: `maskShapeSlider<LinearShape>`.
+**`inline SliderSpec maskLinearSlider(const char *name, float lo, float hi, std::function<float(const LinearShape &)> get, std::function<void(LinearShape &, float)> set, int control)`**: `maskShapeSlider<LinearShape>`.
 
-**`static View buildMaskAdjustmentSlider(const AdjustmentSpec &spec)`**: The mask's own copy of one Adjust slider (Exposure, Contrast, ...): one per `kAdjustmentSpecs` entry, so a new global adjustment appears here too.
+**`inline View buildMaskAdjustmentSlider(const AdjustmentSpec &spec)`**: The mask's own copy of one Adjust slider (Exposure, Contrast, ...): one per `kAdjustmentSpecs` entry, so a new global adjustment appears here too.
 
 ## Canvas painting, picture tools and the curve editors
 
 ### `crop_overlay.hpp`
 Paints the crop selection over the picture while the Crop pane is open: the dimmed area outside the selection, the rule-of-thirds guides, the border and the eight drag handles. Drawn in image coordinates (the canvas is already scaled by `state.zoom`), so line widths are divided by the zoom to stay one screen pixel. The pointer logic is `crop_tool.hpp`.
 
-**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void paintCropOverlay(CanvasContext &ctx)`**: **Input:** the canvas context (image coordinates). Fills the four rectangles around the selection with black at alpha 120, draws the thirds guides (white, alpha 110), the border (white, 1.5 screen px) and handles of size `kCropHandlePx`: the corners always, and the side midpoints only when the selection is more than four handle-widths across on that axis.
+**`inline void paintCropOverlay(CanvasContext &ctx)`**: **Input:** the canvas context (image coordinates). Fills the four rectangles around the selection with black at alpha 120, draws the thirds guides (white, alpha 110), the border (white, 1.5 screen px) and handles of size `kCropHandlePx`: the corners always, and the side midpoints only when the selection is more than four handle-widths across on that axis.
 
 ### `compare.hpp`
 **Before / After.** "Before" is `state.source`: the picture with its crop and rotation but none of the slider, curve, colour or mask edits. Keeping the geometry means the canvas doesn't change size, so the comparison is pixel for pixel. Two modes in `state.compare`: `Before` (the whole picture shows the original) and `Split` (a draggable vertical line: Before on the left, After on the right). The `// BEGIN compare` / `// END compare` fence is kept around the whole file.
 
-**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void toggleBefore()`**: View > Before: switches `state.compare` between `Before` and `Off` and repaints. No-op without a picture.
+**`inline void toggleBefore()`**: View > Before: switches `state.compare` between `Before` and `Off` and repaints. No-op without a picture.
 
-**`static void toggleSplit()`**: View > Split: switches `state.compare` between `Split` and `Off`. No-op without a picture.
+**`inline void toggleSplit()`**: View > Split: switches `state.compare` between `Split` and `Off`. No-op without a picture.
 
-**`static void splitFromX(float localX)`**: **Input:** an x in canvas-local pixels. Dragging in the canvas moves the split line: `splitPos = x / (docWidth × zoom)`, clamped to 0.02..0.98.
+**`inline void splitFromX(float localX)`**: **Input:** an x in canvas-local pixels. Dragging in the canvas moves the split line: `splitPos = x / (docWidth × zoom)`, clamped to 0.02..0.98.
 
-**`static void paintCompareLabel(CanvasContext &ctx, const std::string &text, float x, float y, bool alignRight)`**: **Inputs:** the text, a position and `alignRight`. A small dark pill (alpha 160, 22 px high) with white semi-bold text, its left (or, with `alignRight`, right) edge at `x`.
+**`inline void paintCompareLabel(CanvasContext &ctx, const std::string &text, float x, float y, bool alignRight)`**: **Inputs:** the text, a position and `alignRight`. A small dark pill (alpha 160, 22 px high) with white semi-bold text, its left (or, with `alignRight`, right) edge at `x`.
 
-**`static void paintCompareOverlay(CanvasContext &ctx)`**: Screen-space decoration over the canvas while a compare mode is on: the "Before" / "After" labels and, in Split, the split line.
+**`inline void paintCompareOverlay(CanvasContext &ctx)`**: Screen-space decoration over the canvas while a compare mode is on: the "Before" / "After" labels and, in Split, the split line.
 
 ### `canvas_paint.hpp`
 Painting the main canvas: `paintCanvas`, the one painter of the whole picture area. Background, the picture (edited, original or mid-drag preview, per the compare mode), the clipping warning, the crop or mask overlay, the compare labels and the scrollbars. Also the GPU-texture bookkeeping: the canvas draws up to three pictures (the edited image, the original `source` for Before and Split, and the mid-drag preview), and `drawImage` keeps **one** cached GPU texture per canvas, so alternating between them re-uploaded the whole picture every time. Each now has a `CanvasTexture` of its own, made lazily here the first time it is painted and replaced when the picture is.
 
-**Depends on:** `canvas_view.hpp`, `crop.hpp`, `masks.hpp`, `mask_overlays.hpp`, `crop_overlay.hpp`, `compare.hpp`, `auto_tone_hist.hpp` (defined later); engine: `histogram.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `canvas_view.hpp`, `crop.hpp`, `masks.hpp`, `mask_overlays.hpp`, `crop_overlay.hpp`, `compare.hpp`, `auto_tone_hist.hpp` (defined later); engine: `histogram.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Types**
 
@@ -1806,37 +1852,37 @@ Painting the main canvas: `paintCanvas`, the one painter of the whole picture ar
 
 **State and tables**
 
-- `gImageTex`, `gSourceTex`, `gPreviewTex`: `static PictureTex`. The three picture-texture slots: the edited image, the original (`source`, for Before and Split) and the mid-drag preview. Mutated during paint, on the UI thread (not part of `uiState`, which holds no GPU objects).
+- `gImageTex`, `gSourceTex`, `gPreviewTex`: `inline PictureTex`. The three picture-texture slots: the edited image, the original (`source`, for Before and Split) and the mid-drag preview. Mutated during paint, on the UI thread (not part of `uiState`, which holds no GPU objects).
 
 **Forward declarations** (defined in a later file; declared here because this code is written before it)
 
-- `static void computeHistogram()`: Red/blue clipping warning over the edited picture. The overlay image is in document space (stretched to docW x docH like the preview), so it lines up at any zoom. computeHistogram builds it.
+- `inline void computeHistogram()`: Red/blue clipping warning over the edited picture. The overlay image is in document space (stretched to docW x docH like the preview), so it lines up at any zoom. computeHistogram builds it.
 
 **Functions**
 
-**`static void paintClipOverlay(CanvasContext &ctx, float docW, float docH)`**: Draws the clipping warning bitmap (`state.clipOverlay`) over the picture when either clipping switch is on, recomputing the histogram first if it is stale. Nothing when both are off.
+**`inline void paintClipOverlay(CanvasContext &ctx, float docW, float docH)`**: Draws the clipping warning bitmap (`state.clipOverlay`) over the picture when either clipping switch is on, recomputing the histogram first if it is stale. Nothing when both are off.
 
-**`static const std::shared_ptr<CanvasTexture> & pictureTexture(PictureTex &slot, const std::shared_ptr<CanvasImage> &img)`**: **Inputs:** a `PictureTex` slot and the image. **Returns** the GPU texture for it, creating it on first use and replacing it when the picture changed. The image and the source are built once and replaced, never edited in place (the editor's rule, see architecture.md), so the texture can **share** their pixels: `wrap()` costs no extra memory. Null if there is no picture or it can't be wrapped; the caller then falls back to `drawImage`.
+**`inline const std::shared_ptr<CanvasTexture> & pictureTexture(PictureTex &slot, const std::shared_ptr<CanvasImage> &img)`**: **Inputs:** a `PictureTex` slot and the image. **Returns** the GPU texture for it, creating it on first use and replacing it when the picture changed. The image and the source are built once and replaced, never edited in place (the editor's rule, see architecture.md), so the texture can **share** their pixels: `wrap()` costs no extra memory. Null if there is no picture or it can't be wrapped; the caller then falls back to `drawImage`.
 
-**`static const std::shared_ptr<CanvasTexture> & previewTexture(const std::shared_ptr<CanvasImage> &img)`**: **Input:** the preview image. **Returns** a texture for the drag preview. The preview is a **new** small image (about 1 MP) every frame, so wrapping each would still create and delete a GPU texture per frame. One texture of the preview's size is kept instead and each new preview is copied into it (a few MB), which uploads as a sub-image into the same GPU texture.
+**`inline const std::shared_ptr<CanvasTexture> & previewTexture(const std::shared_ptr<CanvasImage> &img)`**: **Input:** the preview image. **Returns** a texture for the drag preview. The preview is a **new** small image (about 1 MP) every frame, so wrapping each would still create and delete a GPU texture per frame. One texture of the preview's size is kept instead and each new preview is copied into it (a few MB), which uploads as a sub-image into the same GPU texture.
 
-**`static void paintCanvas(CanvasContext &ctx)`**: The canvas painter. With no picture it clears the three textures and fills the placeholder background. Otherwise: viewport background, the picture's rectangle (white, or the empty-corner colour when straighten has expanded the canvas), clip to the picture, translate to its origin, scale by `state.zoom`. The **edited** picture is the mid-drag / awaiting-render preview stretched to the document size when `state.showPreview()`, else `state.image`; the **original** is `state.source` (the edited picture if there is none). Then by `state.compare`: `Before` draws the original; `Split` draws the original left of `splitPos` and the edited picture right of it, each under its own clip; `Off` draws the edited picture, the clipping overlay, and the crop overlay (Crop pane) or the mask overlay (Masks pane). Back in screen space: the compare labels and line, a one-device-pixel hairline just outside the picture, and the scrollbars (`paintViewBars`). Profiled with `LITEUI_PROF_*`.
+**`inline void paintCanvas(CanvasContext &ctx)`**: The canvas painter. With no picture it clears the three textures and fills the placeholder background. Otherwise: viewport background, the picture's rectangle (white, or the empty-corner colour when straighten has expanded the canvas), clip to the picture, translate to its origin, scale by `state.zoom`. The **edited** picture is the mid-drag / awaiting-render preview stretched to the document size when `state.showPreview()`, else `state.image`; the **original** is `state.source` (the edited picture if there is none). Then by `state.compare`: `Before` draws the original; `Split` draws the original left of `splitPos` and the edited picture right of it, each under its own clip; `Off` draws the edited picture, the clipping overlay, and the crop overlay (Crop pane) or the mask overlay (Masks pane). Back in screen space: the compare labels and line, a one-device-pixel hairline just outside the picture, and the scrollbars (`paintViewBars`). Profiled with `LITEUI_PROF_*`.
 
 ### `readout.hpp`
 The RGB readout under the cursor (shown in the status bar): samples the picture the canvas is showing at the pointer and stores it in `state.hoverValid` / `hoverR` / `hoverG` / `hoverB`. Both functions return true only when the readout changed, so LiteUI repaints only then (a change marks the canvas dirty).
 
-**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static bool hoverClear()`**: Clears the readout. **Returns** true if it was showing something.
+**`inline bool hoverClear()`**: Clears the readout. **Returns** true if it was showing something.
 
-**`static bool hoverSample(float lx, float ly)`**: **Inputs:** the pointer in canvas-local pixels. Samples the picture the canvas is showing: the original in Before (or the left half of Split), else the edited image or the mid-drag preview. Leaves the readout alone during a drag; clears it when the pointer is off the picture or on a transparent pixel (straighten's empty corner). **Returns** true only when the stored values changed.
+**`inline bool hoverSample(float lx, float ly)`**: **Inputs:** the pointer in canvas-local pixels. Samples the picture the canvas is showing: the original in Before (or the left half of Split), else the edited image or the mid-drag preview. Leaves the readout alone during a drag; clears it when the pointer is off the picture or on a transparent pixel (straighten's empty corner). **Returns** true only when the stored values changed.
 
 ### `wb_picker.hpp`
 The **white-balance picker**, armed from the Adjust pane's button or the **W** key. The maths is the engine's `solveWhiteBalance` (`color_pass.hpp`); this is only the UI side: reading the spot under the click and reporting the result. The click is sampled from `state.source` (what the adjustments run on) through the current tone tables, before any white balance, so the result is the same whatever the white balance currently is.
 
-**Depends on:** `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `color_pass.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `color_pass.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -1848,92 +1894,92 @@ Armed from the Adjust pane's button or the W key. Its math is solveWhiteBalance 
 
 **Functions**
 
-**`static bool wbPickerActive()`**: True while the picker is armed and still makes sense. It only works in the Adjust pane (activity 1) on a shown picture, outside Before / After; once any of those stops being true it disarms itself, so it can never wake up later.
+**`inline bool wbPickerActive()`**: True while the picker is armed and still makes sense. It only works in the Adjust pane (activity 1) on a shown picture, outside Before / After; once any of those stops being true it disarms itself, so it can never wake up later.
 
-**`static void toggleWbPicker()`**: Arms or disarms the picker (the button, the W key). Ignored while dragging. Disarming clears the status. Arming needs a picture; inside Before / After it refuses ("Leave Before / After to pick a white balance"). Arming opens the Adjust pane (activity 1) and says "White balance: click a neutral gray in the picture (Esc cancels)".
+**`inline void toggleWbPicker()`**: Arms or disarms the picker (the button, the W key). Ignored while dragging. Disarming clears the status. Arming needs a picture; inside Before / After it refuses ("Leave Before / After to pick a white balance"). Arming opens the Adjust pane (activity 1) and says "White balance: click a neutral gray in the picture (Esc cancels)".
 
-**`static bool wbSampleSpot(float lx, float ly, float out[3])`**: **Inputs:** a canvas-local point and an out-array of 3 floats. **Returns** true and the average colour of the square patch (radius `kWbPatchRadius`, so 5×5 pixels) around the point in `state.source`, run through the current tone tables (`buildChannelLuts`), skipping transparent pixels. False if the point is outside the picture or the patch has no visible pixel (straighten's empty corners).
+**`inline bool wbSampleSpot(float lx, float ly, float out[3])`**: **Inputs:** a canvas-local point and an out-array of 3 floats. **Returns** true and the average colour of the square patch (radius `kWbPatchRadius`, so 5×5 pixels) around the point in `state.source`, run through the current tone tables (`buildChannelLuts`), skipping transparent pixels. False if the point is outside the picture or the patch has no visible pixel (straighten's empty corners).
 
-**`static bool wbPress(float lx, float ly)`**: A click while the picker is armed. **Returns** true if it consumed the press (so the crop and mask tools never see it). While a geometry job runs: "Wait for the changes to finish applying". A click outside the picture does nothing and keeps the picker armed. `solveWhiteBalance` then decides: a **clipped** spot ("That spot is clipped (pure white): pick a gray that is not blown out") and a spot **too dark** ("...too dark to read a color: pick a brighter gray") keep the picker armed so you can try again. A usable pick disarms the picker and sets Temperature and Tint with `adjust.setWhiteBalance` (one undo step): "White balance: Temperature +N, Tint +M", with "(that spot cannot be made fully gray)" when the solution was limited; "White balance is already set for that spot" if nothing changes.
+**`inline bool wbPress(float lx, float ly)`**: A click while the picker is armed. **Returns** true if it consumed the press (so the crop and mask tools never see it). While a geometry job runs: "Wait for the changes to finish applying". A click outside the picture does nothing and keeps the picker armed. `solveWhiteBalance` then decides: a **clipped** spot ("That spot is clipped (pure white): pick a gray that is not blown out") and a spot **too dark** ("...too dark to read a color: pick a brighter gray") keep the picker armed so you can try again. A usable pick disarms the picker and sets Temperature and Tint with `adjust.setWhiteBalance` (one undo step): "White balance: Temperature +N, Tint +M", with "(that spot cannot be made fully gray)" when the solution was limited; "White balance is already set for that spot" if nothing changes.
 
 ### `auto_tone_hist.hpp`
 Three related things the canvases poll or paint together. **Auto Tone** (the Adjust pane's button, the **A** key and Image > Auto Tone): the maths is `solveAutoTone` (`core/auto_tone.hpp`), the edit is `AdjustmentSet::setAutoTone` (Exposure, Contrast, Whites and Blacks in one undo step); this is only the UI side, measuring the picture and reporting the result. It is measured on `source`, the picture the adjustments run on, **not** on the shown picture: the shown one already has the tone sliders applied, so its histogram would change every time Auto Tone ran; reading `source` makes the answer the same whatever the sliders say, so pressing it twice is a no-op. **`flushPendingAdjust`**: the per-frame poll that collects every background job and runs the deferred recompute. **The histogram / scopes** pinned canvas: computing the data from the picture on screen and painting the histogram bars, the waveform or vectorscope, and the clipping triangles. The counting and the overlay maths are the engine's `histogram.hpp` and `scopes.hpp`.
 
-**Depends on:** `render_update.hpp`, `geometry_worker.hpp`, `rotate.hpp`, `segmentation.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp`, `export.hpp`, `meta_commands.hpp`; engine: `adjustment_set.hpp`, `auto_tone.hpp`, `histogram.hpp`, `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `geometry_worker.hpp`, `rotate.hpp`, `segmentation.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp`, `export.hpp`, `meta_commands.hpp`; engine: `adjustment_set.hpp`, `auto_tone.hpp`, `histogram.hpp`, `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Forward declarations** (defined in a later file; declared here because this code is written before it)
 
-- `static void refreshHistogramIfStale()`: Brings the shown image (and, if stale, the histogram) up to date. Several canvases poll this; only the first poll of a frame does any work.
+- `inline void refreshHistogramIfStale()`: Brings the shown image (and, if stale, the histogram) up to date. Several canvases poll this; only the first poll of a frame does any work.
 
 **Functions**
 
-**`static void autoTone()`**: Ignored while dragging or without a source. While a geometry job runs: "Wait for the changes to finish applying". Counts the histogram of `state.source`, runs `solveAutoTone` on the luma counts and reports: "nothing to measure in this picture" (no pixels), "this picture has almost no tonal range to adjust" (flat), "the tone is already set for this picture" (no change), otherwise sets the four values (one undo step), recomputes, and says "Auto Tone: Exposure +N, Contrast +N, Whites +N, Blacks +N", with "(the slider ranges are not enough to go further)" when the solution was limited.
+**`inline void autoTone()`**: Ignored while dragging or without a source. While a geometry job runs: "Wait for the changes to finish applying". Counts the histogram of `state.source`, runs `solveAutoTone` on the luma counts and reports: "nothing to measure in this picture" (no pixels), "this picture has almost no tonal range to adjust" (flat), "the tone is already set for this picture" (no change), otherwise sets the four values (one undo step), recomputes, and says "Auto Tone: Exposure +N, Contrast +N, Whites +N, Blacks +N", with "(the slider ranges are not enough to go further)" when the solution was limited.
 
-**`static void flushPendingAdjust()`**: **The per-frame poll.** Idempotent: the main canvas and the histogram canvas both call it from their dirty polls, and whichever is polled first (the sidebar, so usually the histogram) does the work, so the histogram never lags a frame behind the picture. In order it collects every finished background job (`collectFullRender`, `collectGeometryJob`, `collectDecodeJob`, `collectSegmentJob`, `collectSyncJob`, `collectExportJob`), takes in LUT previews and starts a new batch if needed (`pollLutPreviews`), and autosaves the sidecar once the mouse is released (`autosaveSidecar`). Then, if `adjustDirty` is set, it clears it and runs the deferred, expensive part of a slider drag exactly once per pending change: `updateAnglePreview()` for a mid-drag angle change, `updatePreviewFromAdjustments()` for any other mid-drag change (both cheap, on the small preview), else `updateImageFromAdjustments()` (full resolution).
+**`inline void flushPendingAdjust()`**: **The per-frame poll.** Idempotent: the main canvas and the histogram canvas both call it from their dirty polls, and whichever is polled first (the sidebar, so usually the histogram) does the work, so the histogram never lags a frame behind the picture. In order it collects every finished background job (`collectFullRender`, `collectGeometryJob`, `collectDecodeJob`, `collectSegmentJob`, `collectSyncJob`, `collectExportJob`), takes in LUT previews and starts a new batch if needed (`pollLutPreviews`), and autosaves the sidecar once the mouse is released (`autosaveSidecar`). Then, if `adjustDirty` is set, it clears it and runs the deferred, expensive part of a slider drag exactly once per pending change: `updateAnglePreview()` for a mid-drag angle change, `updatePreviewFromAdjustments()` for any other mid-drag change (both cheap, on the small preview), else `updateImageFromAdjustments()` (full resolution).
 
-**`static void computeHistogram()`**: Rebuilds the R / G / B / luma histograms (`histR` ... `histL`), the shadow and highlight clip counts, the clipping overlay (with the current switches and per-channel mode) and the scope picture (`scopes::render` for `state.scopeKind`) from the image currently on screen (the mid-drag preview, or the full-resolution result). Clears `histStale` and bumps `histVersion`, which is what the histogram canvas's dirty poll watches.
+**`inline void computeHistogram()`**: Rebuilds the R / G / B / luma histograms (`histR` ... `histL`), the shadow and highlight clip counts, the clipping overlay (with the current switches and per-channel mode) and the scope picture (`scopes::render` for `state.scopeKind`) from the image currently on screen (the mid-drag preview, or the full-resolution result). Clears `histStale` and bumps `histVersion`, which is what the histogram canvas's dirty poll watches.
 
-**`static void paintHistogramBars(CanvasContext &ctx, float W, float H)`**: **Inputs:** the context and the canvas size. Luma as grey bars, R / G / B as thin coloured outlines on top. Bar heights use square-root scaling and are normalized to the tallest bin among 1..254, so a pile of clipped pixels in bin 0 / 255 doesn't flatten the rest of the graph.
+**`inline void paintHistogramBars(CanvasContext &ctx, float W, float H)`**: **Inputs:** the context and the canvas size. Luma as grey bars, R / G / B as thin coloured outlines on top. Bar heights use square-root scaling and are normalized to the tallest bin among 1..254, so a pile of clipped pixels in bin 0 / 255 doesn't flatten the rest of the graph.
 
-**`static void paintClipTriangles(CanvasContext &ctx, float W)`**: The two clipping triangles in the top corners of the pinned canvas: left = shadows, right = highlights, lit when that overlay is on. They stay in every view (histogram, waveform, vectorscope): clipping is a property of the picture, not of the way it is plotted.
+**`inline void paintClipTriangles(CanvasContext &ctx, float W)`**: The two clipping triangles in the top corners of the pinned canvas: left = shadows, right = highlights, lit when that overlay is on. They stay in every view (histogram, waveform, vectorscope): clipping is a property of the picture, not of the way it is plotted.
 
-**`static void paintScope(CanvasContext &ctx, float W, float H)`**: Waveform or vectorscope: the picture `scopes::render` made, stretched over the canvas (the waveform fills it, the vectorscope is a centred square), plus a faint graticule and the view's name in the bottom-left corner.
+**`inline void paintScope(CanvasContext &ctx, float W, float H)`**: Waveform or vectorscope: the picture `scopes::render` made, stretched over the canvas (the waveform fills it, the vectorscope is a centred square), plus a faint graticule and the view's name in the bottom-left corner.
 
-**`static void paintHistogram(CanvasContext &ctx)`**: The pinned canvas's painter: records the canvas width in `uiState.hist.canvasW` (for the corner hit-test), then draws the histogram, or the waveform / vectorscope picked with a click (`cycleScope`), always with the clipping triangles on top.
+**`inline void paintHistogram(CanvasContext &ctx)`**: The pinned canvas's painter: records the canvas width in `uiState.hist.canvasW` (for the corner hit-test), then draws the histogram, or the waveform / vectorscope picked with a click (`cycleScope`), always with the clipping triangles on top.
 
-**`static void refreshHistogramIfStale()`**: Runs `flushPendingAdjust()`, then `computeHistogram()` if the histogram is stale. Several canvases poll this; only the first poll of a frame does any work.
+**`inline void refreshHistogramIfStale()`**: Runs `flushPendingAdjust()`, then `computeHistogram()` if the histogram is stale. Several canvases poll this; only the first poll of a frame does any work.
 
-**`static void setClipping(bool shadows, bool highlights)`**: **Inputs:** shadows on / off, highlights on / off. Sets the switches and recomputes right away: this rebuilds the overlay, bumps `histVersion` (so the histogram repaints its triangles) and tells the canvas to repaint.
+**`inline void setClipping(bool shadows, bool highlights)`**: **Inputs:** shadows on / off, highlights on / off. Sets the switches and recomputes right away: this rebuilds the overlay, bumps `histVersion` (so the histogram repaints its triangles) and tells the canvas to repaint.
 
-**`static void toggleClipping()`**: **J:** both overlays on, or both off if either is currently on.
+**`inline void toggleClipping()`**: **J:** both overlays on, or both off if either is currently on.
 
-**`static void toggleChannelClipping()`**: **Shift+J:** switch between classic red / blue and per-channel colours. If no overlay is on yet, turns both on so the key always shows something.
+**`inline void toggleChannelClipping()`**: **Shift+J:** switch between classic red / blue and per-channel colours. If no overlay is on yet, turns both on so the key always shows something.
 
-**`static void cycleScope()`**: A click on the pinned canvas (outside the clipping corners): Histogram → Waveform → Vectorscope → Histogram. `computeHistogram()` rebuilds the scope picture for the new view and bumps `histVersion`, so the canvas repaints; its height follows `scopeKind` (see where the canvas is built, `buildHistogramView`).
+**`inline void cycleScope()`**: A click on the pinned canvas (outside the clipping corners): Histogram → Waveform → Vectorscope → Histogram. `computeHistogram()` rebuilds the scope picture for the new view and bumps `histVersion`, so the canvas repaints; its height follows `scopeKind` (see where the canvas is built, `buildHistogramView`).
 
 ### `curve_editor.hpp`
 The canvas side of the **Curve** pane (the tone curve editor): converting between canvas pixels and curve units, picking and dragging points, switching and resetting channels, and painting the plot. The curve maths (inserting, moving, removing points, the spline) is the engine's `curves.hpp`; the edits go through `AdjustmentSet::setCurve`. Curve units are 0..255 with y pointing up; the canvas is square with `kCurvePadPx` of inset. The selected channel, the selected point and the grab offset are `uiState.curve.*` (`ui_state.hpp`); the selected point is dropped by `uiState.dropCurveSelection()` whenever the curves may have been replaced (undo, a preset, a snapshot, a new picture).
 
-**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static float curvePlotPx()`**: **Returns** the side of the square plot area in canvas-local pixels (the canvas size minus the inset on both sides). The mapping between canvas-local screen px and curve units (0..255, y up) is `curveFromLocal` / `curveToLocal`.
+**`inline float curvePlotPx()`**: **Returns** the side of the square plot area in canvas-local pixels (the canvas size minus the inset on both sides). The mapping between canvas-local screen px and curve units (0..255, y up) is `curveFromLocal` / `curveToLocal`.
 
-**`static CurvePoint curveFromLocal(float lx, float ly)`**: **Inputs:** a canvas-local point. **Returns** the curve point (x, y in 0..255, y up), clamped to the plot.
+**`inline CurvePoint curveFromLocal(float lx, float ly)`**: **Inputs:** a canvas-local point. **Returns** the curve point (x, y in 0..255, y up), clamped to the plot.
 
-**`static void curveToLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** a curve point; out-references. The inverse of `curveFromLocal`: the canvas-local pixel position.
+**`inline void curveToLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** a curve point; out-references. The inverse of `curveFromLocal`: the canvas-local pixel position.
 
-**`static int curveHit(const CurvePoints &pts, float lx, float ly)`**: **Inputs:** a curve and a canvas-local point. **Returns** the index of the point within `kCurveHitPx` of it (the nearest wins), or -1.
+**`inline int curveHit(const CurvePoints &pts, float lx, float ly)`**: **Inputs:** a curve and a canvas-local point. **Returns** the index of the point within `kCurveHitPx` of it (the nearest wins), or -1.
 
-**`static const CurvePoints &curveActiveCurve()`**: **Returns** the curve being edited: `adjust.curve(uiState.curve.channel)`.
+**`inline const CurvePoints &curveActiveCurve()`**: **Returns** the curve being edited: `adjust.curve(uiState.curve.channel)`.
 
-**`static void curvePress(float lx, float ly)`**: Pointer press at canvas-local `(lx, ly)`. On an existing point: selects it and records the offset between the point and the pointer (`grabDx/Dy`, so the point doesn't jump to the pointer). Elsewhere: inserts a new point there (`curveInsert`; refused at `kCurveMaxPoints`), commits it (coalesced) and selects it. Marks `uiState.curve.uiDirty` so the canvas repaints. No-op without a picture.
+**`inline void curvePress(float lx, float ly)`**: Pointer press at canvas-local `(lx, ly)`. On an existing point: selects it and records the offset between the point and the pointer (`grabDx/Dy`, so the point doesn't jump to the pointer). Elsewhere: inserts a new point there (`curveInsert`; refused at `kCurveMaxPoints`), commits it (coalesced) and selects it. Marks `uiState.curve.uiDirty` so the canvas repaints. No-op without a picture.
 
-**`static void curveDrag(float lx, float ly)`**: Pointer drag: moves the selected point to the pointer plus the grab offset (`curveMovePoint`, which keeps the points in order and in range). If the curve didn't change it returns; otherwise commits it with `setCurve(..., coalesce = true)` (one undo step per drag), enters the preview path and asks for the deferred recompute.
+**`inline void curveDrag(float lx, float ly)`**: Pointer drag: moves the selected point to the pointer plus the grab offset (`curveMovePoint`, which keeps the points in order and in range). If the curve didn't change it returns; otherwise commits it with `setCurve(..., coalesce = true)` (one undo step per drag), enters the preview path and asks for the deferred recompute.
 
-**`static void curveEnd()`**: Pointer release: deselects the point, repaints, closes the coalesced curve edit (`adjust.endCurveEdit()`) and, if a drag was running, ends it and asks for one full-resolution render.
+**`inline void curveEnd()`**: Pointer release: deselects the point, repaints, closes the coalesced curve edit (`adjust.endCurveEdit()`) and, if a drag was running, ends it and asks for one full-resolution render.
 
-**`static void curveRightPress(float lx, float ly)`**: Right-click on a point removes it (`curveRemove`; the end points can't be removed), as its own undo step. No-op without a picture or when no point is under the pointer.
+**`inline void curveRightPress(float lx, float ly)`**: Right-click on a point removes it (`curveRemove`; the end points can't be removed), as its own undo step. No-op without a picture or when no point is under the pointer.
 
-**`static void setCurveChannel(CurveChannel ch)`**: **Input:** a `CurveChannel`. Switches the edited channel (RGB master, Red, Green, Blue), deselecting the point.
+**`inline void setCurveChannel(CurveChannel ch)`**: **Input:** a `CurveChannel`. Switches the edited channel (RGB master, Red, Green, Blue), deselecting the point.
 
-**`static void resetCurve()`**: Resets the curve being edited to the identity line (one undo step).
+**`inline void resetCurve()`**: Resets the curve being edited to the identity line (one undo step).
 
-**`static void resetAllCurves()`**: Resets all four curves (one undo step).
+**`inline void resetAllCurves()`**: Resets all four curves (one undo step).
 
-**`static const char *curveChannelName(CurveChannel ch)`**: **Returns** "RGB" (master), "Red", "Green" or "Blue".
+**`inline const char *curveChannelName(CurveChannel ch)`**: **Returns** "RGB" (master), "Red", "Green" or "Blue".
 
-**`static Color curveChannelColor(CurveChannel ch, uint8_t alpha)`**: **Inputs:** a channel and an alpha. **Returns** the line / tint colour: white for the master, the channel's own colour otherwise.
+**`inline Color curveChannelColor(CurveChannel ch, uint8_t alpha)`**: **Inputs:** a channel and an alpha. **Returns** the line / tint colour: white for the master, the channel's own colour otherwise.
 
-**`static const std::array<uint32_t, 256> &curveHistogram(CurveChannel ch)`**: **Returns** the histogram that matches a curve: luma for the master, else that channel's.
+**`inline const std::array<uint32_t, 256> &curveHistogram(CurveChannel ch)`**: **Returns** the histogram that matches a curve: luma for the master, else that channel's.
 
-**`static void paintCurve(CanvasContext &ctx)`**: The canvas painter: a dark plot with the edited channel's histogram faintly behind it, a quarter grid, the identity diagonal, every non-straight curve (the others dimmed in their own colour), and the edited curve's control points (the selected one highlighted).
+**`inline void paintCurve(CanvasContext &ctx)`**: The canvas painter: a dark plot with the edited channel's histogram faintly behind it, a quarter grid, the identity diagonal, every non-straight curve (the others dimmed in their own colour), and the edited curve's control points (the selected one highlighted).
 
 ### `mask_effects.hpp`
 The **Effect tab** of the right-hand mask panel: Amount, Colour Mix, Colour Grading (per range plus Blending / Balance) for the **selected** mask. Everything here edits the selected mask through `maskEdit`, so it is undoable and a drag folds into one undo step. The `kMaskCtl*` ids below are the "control" part of that undo key; they must stay below `kMaskCtlStride` and differ from the `kMaskCtl*` ids in `masks.hpp`, which a compile-time check enforces. The panel itself is assembled in `panes/masks_pane.hpp`; the mask's Adjust sliders are `buildMaskAdjustmentSlider` (`history_panel.hpp`) and its tone curve `mask_curve.hpp`.
 
-**Depends on:** `widgets.hpp`, `masks.hpp`; engine: `adjustments.hpp`, `color_grade.hpp`, `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `masks.hpp`; engine: `adjustments.hpp`, `color_grade.hpp`, `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Constants**
 
@@ -1953,154 +1999,169 @@ The Effect tab of the right-hand mask panel. Everything here edits the SELECTED 
 
 **Functions**
 
-**`static std::string maskIntText(float v)`**: **Input:** a value. **Returns** it rounded to a whole number as text.
+**`inline std::string maskIntText(float v)`**: **Input:** a value. **Returns** it rounded to a whole number as text.
 
-**`static std::string maskSignedText(float v)`**: **Input:** a value. **Returns** it rounded, with a leading "+" when positive.
+**`inline std::string maskSignedText(float v)`**: **Input:** a value. **Returns** it rounded, with a leading "+" when positive.
 
-**`static View buildMaskAmountSlider()`**: Amount, 0..100: how strongly all of this mask's adjustments apply (Lightroom's mask "Amount"). 100 = full, 0 = the mask does nothing. Edits `mask.amount` with `maskEdit(..., kMaskCtlAmount)`; the drag ends with `adjust.endMaskEdit()`.
+**`inline View buildMaskAmountSlider()`**: Amount, 0..100: how strongly all of this mask's adjustments apply (Lightroom's mask "Amount"). 100 = full, 0 = the mask does nothing. Edits `mask.amount` with `maskEdit(..., kMaskCtlAmount)`; the drag ends with `adjust.endMaskEdit()`.
 
-**`static View buildMaskMixSlider(MixChan chan, size_t band)`**: **Inputs:** the channel and the band. One Colour Mixer slider (a band's Hue / Saturation / Luminance) of the mask, tinted in the band's colour; control id `kMaskCtlMix + chan × kMixBandCount + band`.
+**`inline View buildMaskMixSlider(MixChan chan, size_t band)`**: **Inputs:** the channel and the band. One Colour Mixer slider (a band's Hue / Saturation / Luminance) of the mask, tinted in the band's colour; control id `kMaskCtlMix + chan × kMixBandCount + band`.
 
-**`static View buildMaskGradeSlider(const char *name, int range, float GradeWheel::*field, int fieldIdx, float lo, float hi, bool isSigned)`**: **Inputs:** label, the grading range, a pointer-to-member for the field (hue / saturation / luminance), the field index, range and signed flag. One hue / saturation / luminance slider of one grading range of the mask. `fieldIdx` (0 hue, 1 sat, 2 lum) only keeps the undo keys apart (`kMaskCtlGrade + field × 4 + range`).
+**`inline View buildMaskGradeSlider(const char *name, int range, float GradeWheel::*field, int fieldIdx, float lo, float hi, bool isSigned)`**: **Inputs:** label, the grading range, a pointer-to-member for the field (hue / saturation / luminance), the field index, range and signed flag. One hue / saturation / luminance slider of one grading range of the mask. `fieldIdx` (0 hue, 1 sat, 2 lum) only keeps the undo keys apart (`kMaskCtlGrade + field × 4 + range`).
 
-**`static View buildMaskGradeShared(bool balance)`**: **Input:** `balance`. Blending (0..100) or Balance (−100..100), shared by the mask's ranges (control ids `kMaskCtlBlend` / `kMaskCtlBalance`).
+**`inline View buildMaskGradeShared(bool balance)`**: **Input:** `balance`. Blending (0..100) or Balance (−100..100), shared by the mask's ranges (control ids `kMaskCtlBlend` / `kMaskCtlBalance`).
 
 ### `mask_curve.hpp`
 The canvas side of the **Curve tab** of the mask panel: the same behaviour as the Curve pane (click = add a point, drag = move, right-click = delete) but on the **selected mask's own curves**, and a bit larger (`kMaskCurveSizePx`). It is a copy of `curve_editor.hpp` working on `mask.curves[channel]` and on `uiState.maskPane.*`, with a `mc` prefix. The selected channel, point and grab offset are `uiState.maskPane.curveCh` / `curveActive` / `curveGrab*`.
 
-**Depends on:** `render_update.hpp`, `widgets.hpp`, `masks.hpp`, `curve_editor.hpp`, `mask_effects.hpp`; engine: `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `render_update.hpp`, `widgets.hpp`, `masks.hpp`, `curve_editor.hpp`, `mask_effects.hpp`; engine: `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static float mcPlotPx()`**: **Returns** the side of the square plot in canvas-local pixels (`kMaskCurveSizePx` minus the inset on both sides).
+**`inline float mcPlotPx()`**: **Returns** the side of the square plot in canvas-local pixels (`kMaskCurveSizePx` minus the inset on both sides).
 
-**`static CurvePoint mcFromLocal(float lx, float ly)`**: Canvas-local point → curve point (0..255, y up), clamped; as `curveFromLocal` but for the larger canvas.
+**`inline CurvePoint mcFromLocal(float lx, float ly)`**: Canvas-local point → curve point (0..255, y up), clamped; as `curveFromLocal` but for the larger canvas.
 
-**`static void mcToLocal(float x, float y, float &lx, float &ly)`**: Curve point → canvas-local pixel position; the inverse of `mcFromLocal`.
+**`inline void mcToLocal(float x, float y, float &lx, float &ly)`**: Curve point → canvas-local pixel position; the inverse of `mcFromLocal`.
 
-**`static int mcHit(const CurvePoints &pts, float lx, float ly)`**: **Returns** the index of the point within `kCurveHitPx` of the pointer (the nearest wins, compared by squared distance), or -1.
+**`inline int mcHit(const CurvePoints &pts, float lx, float ly)`**: **Returns** the index of the point within `kCurveHitPx` of the pointer (the nearest wins, compared by squared distance), or -1.
 
-**`static CurvePoints maskCurveCopy()`**: **Returns** a copy of the curve being edited (`mask.curves[uiState.maskPane.curveCh]`), or an empty list if no mask is selected.
+**`inline CurvePoints maskCurveCopy()`**: **Returns** a copy of the curve being edited (`mask.curves[uiState.maskPane.curveCh]`), or an empty list if no mask is selected.
 
-**`static void maskCurveCommit(const CurvePoints &pts, bool coalesce)`**: **Inputs:** the new point list and `coalesce`. Stores it on the selected mask through `maskEdit(..., kMaskCtlCurve + channel)`. `coalesce = true` folds a drag into one undo step; false = its own step.
+**`inline void maskCurveCommit(const CurvePoints &pts, bool coalesce)`**: **Inputs:** the new point list and `coalesce`. Stores it on the selected mask through `maskEdit(..., kMaskCtlCurve + channel)`. `coalesce = true` folds a drag into one undo step; false = its own step.
 
-**`static void maskCurvePress(float lx, float ly)`**: Pointer press: on an existing point, selects it and records the grab offset; elsewhere inserts a new point (refused at `kCurveMaxPoints`), commits it (coalesced) and selects it. Marks `curveUiDirty` so the canvas repaints. No-op without a picture or a selected mask.
+**`inline void maskCurvePress(float lx, float ly)`**: Pointer press: on an existing point, selects it and records the grab offset; elsewhere inserts a new point (refused at `kCurveMaxPoints`), commits it (coalesced) and selects it. Marks `curveUiDirty` so the canvas repaints. No-op without a picture or a selected mask.
 
-**`static void maskCurveDrag(float lx, float ly)`**: Pointer drag: moves the selected point (`curveMovePoint`) to the pointer plus the grab offset; if the curve changed, commits it (coalesced), enters the preview path and asks for the deferred recompute.
+**`inline void maskCurveDrag(float lx, float ly)`**: Pointer drag: moves the selected point (`curveMovePoint`) to the pointer plus the grab offset; if the curve changed, commits it (coalesced), enters the preview path and asks for the deferred recompute.
 
-**`static void maskCurveEnd()`**: Pointer release: deselects the point, repaints, closes the coalesced edit (`adjust.endMaskEdit()`) and, if a drag was running, ends it and asks for one full-resolution render.
+**`inline void maskCurveEnd()`**: Pointer release: deselects the point, repaints, closes the coalesced edit (`adjust.endMaskEdit()`) and, if a drag was running, ends it and asks for one full-resolution render.
 
-**`static void maskCurveRightPress(float lx, float ly)`**: Right-click on a point removes it (its own undo step).
+**`inline void maskCurveRightPress(float lx, float ly)`**: Right-click on a point removes it (its own undo step).
 
-**`static void paintMaskCurve(CanvasContext &ctx)`**: The painter: a dark plot, a quarter grid, the identity diagonal, then the selected mask's curves (the edited channel bright, the others dimmed in their own colour) and the edited curve's control points. Draws nothing more when no mask is selected.
+**`inline void paintMaskCurve(CanvasContext &ctx)`**: The painter: a dark plot, a quarter grid, the identity diagonal, then the selected mask's curves (the edited channel bright, the others dimmed in their own colour) and the edited curve's control points. Draws nothing more when no mask is selected.
 
-**`static View buildMaskCurveCanvas()`**: **Returns** the curve canvas: a square of `kMaskCurveSizePx`, with the painter, the drag gesture (`bindDrag`: press, drag, end, right-press, crosshair cursor) and a **dirty source**: it repaints only when `adjust.version()`, the selected mask, the active tabs (`maskTab × 10 + maskFx`) or `curveUiDirty` changed (that flag is consumed here). The "last seen" values are function-local statics, so there must be only one such canvas.
+**`inline View buildMaskCurveCanvas()`**: **Returns** the curve canvas: a square of `kMaskCurveSizePx`, with the painter, the drag gesture (`bindDrag`: press, drag, end, right-press, crosshair cursor) and a **dirty source**: it repaints only when `adjust.version()`, the selected mask, the active tabs (`maskTab × 10 + maskFx`) or `curveUiDirty` changed (that flag is consumed here). The "last seen" values are function-local statics, so there must be only one such canvas.
 
 ### `startup_checks.hpp`
 The one check that runs once at startup, before the window exists.
 
-**Depends on:** engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void verifyAdjustmentSpecs()`**: The pipeline indexes `kAdjustmentSpecs` by `AdjId` (the tone tables, the sidebar loop, the colour pass), so entry i must describe `AdjId` i. This can't be a `static_assert`: the table holds `std::function` and `std::string` members, which aren't usable in constant expressions. So it is checked once at startup, and a mistake aborts with a message naming the bad entry rather than silently moving the wrong slider.
+**`inline void verifyAdjustmentSpecs()`**: The pipeline indexes `kAdjustmentSpecs` by `AdjId` (the tone tables, the sidebar loop, the colour pass), so entry i must describe `AdjId` i. This can't be a `static_assert`: the table holds `std::function` and `std::string` members, which aren't usable in constant expressions. So it is checked once at startup, and a mistake aborts with a message naming the bad entry rather than silently moving the wrong slider. Per entry it checks three things: the entry's `id` equals its position (else "is out of order", also what a missing entry looks like), `min < max`, and a Tone-stage entry has an `apply` function. The first failure prints `literoom: kAdjustmentSpecs[i] ("label") <problem>` to stderr and calls `std::abort()`.
 
 ## Panes (`panes/`)
 
 ### `panes/pane_helpers.hpp`
-The one small view shared by several panes: the muted section heading.
+The one small view shared by several panes: the muted section heading (today only `panes/masks_pane.hpp` calls it).
 
-**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static Text sectionLabel(const char *text)`**: A small muted heading above a group of controls (Adjust sections, mask shape sections).
+**`inline Text sectionLabel(const char *text)`**: A small muted heading above a group of controls (the mask editor's shape sections and its Effect > Basic groups). The Adjust pane no longer uses it: its groups are tabs.
 
 ### `panes/info_pane.hpp`
 The **Info** pane (activity 0): real data about the open picture, one text row each. **File**, **Size** (px), **Zoom** (%), **Color** (the colour-space note, if any), and then the camera data from the file's EXIF block: **Camera**, **Lens**, **Exposure**, **Focal length**, **Taken**. Each camera row hides itself when the file doesn't say; a picture with none of it gets one muted line ("No camera data in this file") instead. GPS is never shown. Without a picture the pane says "No image open". The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `saved_edits.hpp`; engine: `exif.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `saved_edits.hpp`; engine: `exif.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildInfoPane()`**: **Returns** the Info pane (shown while `activeActivity == 0`). Rows are polled text labels reading `state.imagePath`, `state.image`, `state.zoomDev`, `state.colorTag` and `state.photoInfo`.
+**`inline View buildInfoPane()`**: **Returns** the Info pane (shown while `activeActivity == 0`). Rows are polled text labels reading `state.image`, `state.zoomDev`, `pictureLabel(state.imagePath)`, `currentColorTag()` and `currentPhotoInfo()` (the last two from `saved_edits.hpp`); each EXIF row hides itself when its text is empty.
 
 ### `panes/history_pane.hpp`
 The **History** pane (activity `kHistoryActivity`, 9): every undo step, newest first, click to jump (`buildHistoryRow`, `jumpToHistory`). A hint line explains that dimmed steps are ahead of you and that a new edit discards them ("Open an image to see its edit history." without a picture). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `history_panel.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `history_panel.hpp`; engine: `adjustment_set.hpp` (`kMaxUndoSteps`). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildHistoryPane()`**: **Returns** the History pane (shown while `activeActivity == kHistoryActivity`): the hint line, then `kMaxUndoSteps + 1` `buildHistoryRow` slots.
+**`inline View buildHistoryPane()`**: **Returns** the History pane (shown while `activeActivity == kHistoryActivity`): the hint line, then `kMaxUndoSteps + 1` `buildHistoryRow` slots.
 
 ### `panes/snapshots_pane.hpp`
-The **Snapshots** pane (activity `kSnapshotsActivity`, 11): named copies of every edit on this picture. Click one to restore it (one undo step); type a name and press **Save snapshot** (Enter in the field also saves) to keep the current state. A hint explains what a snapshot contains; an "empty" line appears when there are none; one row per slot (`buildSnapshotRow`, up to `kMaxSnapshots`); **Delete selected snapshot**. They are saved in the picture's edits file, not in the presets folder. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
+The **Snapshots** pane (activity `kSnapshotsActivity`, 11): named copies of every edit on this picture. Click one to restore it (one undo step); type a name and press **Save snapshot** (Enter in the field also saves) to keep the current state. A hint explains what a snapshot contains; an "empty" line appears when there are none; one row per slot (`buildSnapshotRow`, up to `kMaxSnapshots`); **Delete selected snapshot**. **Save snapshot** is dimmed without a picture or once `kMaxSnapshots` are stored. They are saved in the picture's edits file, not in the presets folder. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `snapshots.hpp`, `mask_widgets.hpp`; engine: `sidecar.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `snapshots.hpp`, `mask_widgets.hpp`; engine: `sidecar.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildSnapshotsPane()`**: **Returns** the Snapshots pane (shown while `activeActivity == kSnapshotsActivity`). The name field is a `TextInput` whose shared state is kept in `uiState.names.snapshot` and registered with `registerTextField`; its text is filtered by `filterSnapshotNameField`.
+**`inline View buildSnapshotsPane()`**: **Returns** the Snapshots pane (shown while `activeActivity == kSnapshotsActivity`). The name field is a `TextInput` whose shared state is kept in `uiState.names.snapshot` and registered with `registerTextField`; its text is filtered by `filterSnapshotNameField`.
 
 ### `panes/adjust_pane.hpp`
-The **Adjust** pane (activity 1): one slider row per entry in `kAdjustmentSpecs`, grouped by stage with `sectionLabel` headings: **Tone** (with the **Auto Tone (A)** button), **Color** (with **Pick White Balance (W)** above Temperature, the first slider it sets), **Filters**, **Detail**, **Effects** (Vignette and Grain, the last step of the render, after the masks). Adding a new adjustment later is a one-line addition to that table; this loop, the render pass (`renderAdjusted`) and `buildAdjustmentSlider` need no changes. LUT Amount is not here: it is the LUTs pane's slider (it only scales the chosen LUT). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
+The **Adjust** pane (activity `kAdjustActivity`, 1): a tab bar (**Tone**, **Color**, **Filters**, **Detail**, **Effects**) above one slider column per tab, only the selected tab's shown. Each entry of `kAdjustmentSpecs` becomes a `buildAdjustmentSlider` in the tab `adjustTabFor` picks: its stage, except that the Color-stage entries from `AdjId::Greyscale` on go to **Filters**. **Tone** also holds the **Auto Tone (A)** button (dimmed without a source picture or during a drag); **Color** holds **Pick White Balance (W)** above Temperature, the first slider it sets (dimmed without an image or during a drag); **Effects** holds Vignette and Grain, the last step of the render, after the masks. Adding a new adjustment later is a one-line addition to the table; this loop, the render pass (`renderAdjusted`) and `buildAdjustmentSlider` need no changes. LUT Amount is not here: it is the LUTs pane's slider (it only scales the chosen LUT). The selected tab is the global `gAdjustTab`, remembered while the app runs (not saved, not in `uiState`). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`, `panes/pane_helpers.hpp`; engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`; engine: `adjustments.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
+
+**Types**
+
+- `enum class AdjustTab : int { Tone, Color, Filters, Detail, Effects, Count }`: The tabs of the pane; `Count` is the number of tabs, not a tab.
+
+**Constants and globals**
+
+| Name | Type | Value | Meaning |
+|---|---|---|---|
+| `kAdjustTabNames` | `const char *[]` | `"Tone"`, `"Color"`, `"Filters"`, `"Detail"`, `"Effects"` | Tab labels, in `AdjustTab` order. |
+| `gAdjustTab` | `AdjustTab` | `Tone` | The selected tab. |
 
 **Functions**
 
-**`static View buildAdjustPane()`**: **Returns** the Adjust pane (shown while `activeActivity == 1`). Walks `kAdjustmentSpecs` in order, inserting a `sectionLabel` at the first entry of each stage and skipping `AdjId::LutAmount`.
+**`inline AdjustTab adjustTabFor(const AdjustmentSpec &spec, bool pastGreyscale)`**: **Returns** the tab a spec belongs to: `Effects` and `Detail` stages map to their own tabs, the `Color` stage to `Filters` once `pastGreyscale` is true (the caller sets it on reaching `AdjId::Greyscale`) and to `Color` before that, every other stage to `Tone`.
+
+**`inline View buildAdjustTabBar()`**: **Returns** the row of tab buttons (equal width, the selected one highlighted). A click sets `gAdjustTab`.
+
+**`inline View buildAdjustPane()`**: **Returns** the Adjust pane (shown while `activeActivity == kAdjustActivity`): the tab bar, then one column per tab. Walks `kAdjustmentSpecs` in order, skipping `AdjId::LutAmount`.
 
 ### `panes/presets_pane.hpp`
-The **Presets** pane (activity `kPresetsActivity`, 10): saved looks. Click one to apply it (one undo step); type a name and press **Save current look** to store the current look; **Delete selected preset**. A hint explains that a preset holds sliders, curves, Colour Mix, Colour Grading and the LUT but not crop, rotation or masks. One row per slot (`buildPresetRow`, up to `kPresetRows`), an "empty" line, and "Saved in <presetDir>". The list is re-read from disk each time the pane is opened. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
+The **Presets** pane (activity `kPresetsActivity`, 10): saved looks. Click one to apply it (one undo step); type a name and press **Save current look** to store the current look; **Delete selected preset** (dimmed until a row is selected). **Save current look** is dimmed without a picture. A hint explains that a preset holds sliders, curves, Colour Mix, Colour Grading and the LUT but not crop, rotation or masks. One row per slot (`buildPresetRow`, up to `kPresetRows`), an "empty" line, and "Saved in <presetDir>". The list is re-read from disk each time the pane is opened. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `presets.hpp`, `mask_widgets.hpp`; engine: `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `presets.hpp`, `mask_widgets.hpp`; engine: `preset.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildPresetsPane()`**: **Returns** the Presets pane (shown while `activeActivity == kPresetsActivity`). Re-reads the folder (`refreshPresets`) the first time the pane is shown after being hidden, from a polled style (a function-local `wasShown` flag); the name field's state is `uiState.names.preset`.
+**`inline View buildPresetsPane()`**: **Returns** the Presets pane (shown while `activeActivity == kPresetsActivity`). Re-reads the folder (`refreshPresets`) the first time the pane is shown after being hidden, from a polled style (a function-local `wasShown` flag); the name field's state is `uiState.names.preset`.
 
 ### `panes/luts_pane.hpp`
 The **LUTs** pane (activity `kLutsActivity`, 12): 3D colour lookup tables (`.cube` files made for ordinary sRGB / Rec.709 pictures). **Import LUT...** copies files into the library folder; click a row to apply it (one undo step); the **LUT Amount** slider sets its strength; **Remove LUT**. A line says which LUT the picture uses and whether there is a problem with it (`lutCurrentText`). Each row previews the open picture under that LUT (made on a background worker, see `pollLutPreviews`); "No LUTs yet. Import a .cube file." when the library is empty; "LUT library: <folder>". The list is re-read each time the pane is opened. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `lut_pane.hpp`, `widgets.hpp`, `mask_widgets.hpp`; engine: `adjustments.hpp`, `lut_library.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `lut_pane.hpp`, `widgets.hpp`, `mask_widgets.hpp`; engine: `adjustments.hpp`, `lut_library.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildLutsPane()`**: **Returns** the LUTs pane (shown while `activeActivity == kLutsActivity`). Re-lists the library (`refreshLuts`) the first time the pane is shown after being hidden, from a polled style (a function-local `wasShown` flag); the LUT Amount slider's setter is `setLutAmount`.
+**`inline View buildLutsPane()`**: **Returns** the LUTs pane (shown while `activeActivity == kLutsActivity`). Re-lists the library (`refreshLuts`) the first time the pane is shown after being hidden, from a polled style (a function-local `wasShown` flag); the LUT Amount slider's setter is `setLutAmount`.
 
 ### `panes/curve_pane.hpp`
-The **Curve** pane (activity 4): tone curves, RGB (master) plus per-channel R, G, B, one tab each. A bullet after a tab name marks a curve that has been changed, so an edit on a channel you've since switched away from isn't forgotten. The plot is a canvas (`paintCurve`, `curvePress` / `curveDrag` / `curveEnd` / `curveRightPress`): click to add a point, drag to move it, right-click a point to delete it; the whole gesture is one undo step. The edited channel's histogram sits behind the curve, and other channels' curves that have been changed stay visible, dimmed. Hint lines, **Reset Curve** and **Reset All Curves**. The canvas repaints when the histogram version, the edit version, the channel or `uiState.curve.uiDirty` changed. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
+The **Curve** pane (activity 4): tone curves, RGB (master) plus per-channel R, G, B, one tab each. A bullet after a tab name marks a curve that has been changed, so an edit on a channel you've since switched away from isn't forgotten. The plot is a canvas (`paintCurve`, `curvePress` / `curveDrag` / `curveEnd` / `curveRightPress`): click to add a point, drag to move it, right-click a point to delete it; the whole gesture is one undo step. The edited channel's histogram sits behind the curve, and other channels' curves that have been changed stay visible, dimmed. Hint lines, **Reset Curve** and **Reset All Curves**. The canvas repaints when `state.histVersion` changed (every image recompute bumps it, which covers curve edits, undo / redo and a newly opened image), when the active activity changed, or when `uiState.curve.uiDirty` was set (channel switch, point selection). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `auto_tone_hist.hpp`, `curve_editor.hpp`; engine: `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `auto_tone_hist.hpp`, `curve_editor.hpp`; engine: `curves.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildCurvePane()`**: **Returns** the Curve pane (shown while `activeActivity == 4`). The tabs call `setCurveChannel`; the canvas's dirty source is polled every frame and keeps its last-seen values in function statics (it also calls `refreshHistogramIfStale`).
+**`inline View buildCurvePane()`**: **Returns** the Curve pane (shown while `activeActivity == 4`). The tabs call `setCurveChannel`; the canvas's dirty source is polled every frame and keeps its last-seen values in function statics (it also calls `refreshHistogramIfStale`).
 
 ### `panes/mix_pane.hpp`
 The **Color Mix** pane (activity 5): an HSL mixer. Eight colour bands, each with Hue, Saturation and Luminance; the three tabs pick which of the three sets of eight sliders is shown (`uiState.mix.chan`; a bullet marks a tab that has been changed). One group of eight `buildMixSlider`s per tab, only the selected tab's displayed. **Reset Color Mix**. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `color_ui.hpp`; engine: `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `color_ui.hpp`; engine: `color_mix.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildMixPane()`**: **Returns** the Color Mix pane (shown while `activeActivity == 5`).
+**`inline View buildMixPane()`**: **Returns** the Color Mix pane (shown while `activeActivity == 5`).
 
 ### `panes/grade_pane.hpp`
 The **Color Grade** pane (activity 6): 3-way and single-range colour wheels (Shadows, Midtones, Highlights, Global) plus shared **Blending** and **Balance** sliders. Mode tabs: 3-Way | Shad | Mid | High | Glob (`uiState.grade.mode`; a bullet marks a range that has been adjusted). A readout line (`H:13 S:72 L:+1`) shows the values of the wheel touched last (`uiState.grade.active`). One body per mode (`buildGradeThreeWay`, `buildGradeSingle`), only the selected one displayed. **Reset Color Grading**. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `widgets.hpp`, `color_ui.hpp`; engine: `color_grade.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `color_ui.hpp`; engine: `color_grade.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildGradePane()`**: **Returns** the Color Grade pane (shown while `activeActivity == 6`). The Blending and Balance sliders edit the grade through `gradeEdit` and end with `adjust.endGradeEdit()`.
+**`inline View buildGradePane()`**: **Returns** the Color Grade pane (shown while `activeActivity == 6`). The Blending and Balance sliders edit the grade through `gradeEdit` and end with `adjust.endGradeEdit()`.
 
 ### `panes/masks_pane.hpp`
-The **Masks** pane (activity 7) and the editor of the selected mask, built together because they share many locals. Local adjustments: each mask is a shape plus its own copy of the Adjust sliders, applied only where the shape is. **In the sidebar** (the returned `pane`): a hint line, eight add buttons (**+ Radial Gradient**, **+ Linear Gradient**, **+ Rectangle**, **+ Polygon / Lasso**, **+ Brush**, **+ Luminosity Range**, **+ Object**, **+ Color Range**, each `addMask(type)`, dimmed without a picture) and the mask list (`kMaxMasks` `buildMaskRow` slots); the selected mask is drawn on the image, where it can be dragged (inside = move, square handles = resize). **In the right-hand panel** (the returned `editor`, hidden without a selected mask; placed by `addMaskPanel`): the **On / Invert / Tint** chips, the name field, the overlay-colour chips (one per `kMaskTintPalette` entry), the brush settings (they apply to the *next* stroke), then a tab bar (`state.maskTab`) with three tab bodies: **Effect** (a second row of chips, `state.maskFx`, picks Basic / Mix / Grade / Curve; a bullet marks a section changed for this mask), **Shape** (sliders per mask type, shown only for that type: radial, linear, rectangle, polygon / lasso, luminosity range with Min never passing Max, object, colour range) and **Parts** (combine several shapes into this mask; each part after the first is joined to the ones before it with Add / Subtract / Intersect; the part rows only appear once there is more than one). Below the tabs: the list operations (**Duplicate**, **Move Up**, **Move Down**, **Copy Effects**, **Paste Effects**; order matters, masks apply top to bottom) and **Delete Mask**. Effect > Basic is Amount plus the same table as the Adjust pane (via `buildMaskAdjustmentSlider`), except Vignette, Grain and the 3D LUT, which are global only (`renderWith` applies them after the masks). Effect > Mix, Grade and Curve use `mask_effects.hpp` and `mask_curve.hpp`. The chip builders (`maskChip`, `chipRow`) and the tab views are locals shared by all sections of this one function, which is why it is not split further yet. The function returns both views (`MaskPaneViews`); `buildSidebar` adds `pane` to the sidebar and hands `editor` back to `main()`, which gives it to `addMaskPanel`; it `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
+The **Masks** pane (activity 7) and the editor of the selected mask, built together because they share many locals. Local adjustments: each mask is a shape plus its own copy of the Adjust sliders, applied only where the shape is. **In the sidebar** (the returned `pane`): a hint line, eight add buttons (**+ Radial Gradient**, **+ Linear Gradient**, **+ Rectangle**, **+ Polygon / Lasso**, **+ Brush**, **+ Luminosity Range**, **+ Object**, **+ Color Range**, each `addMask(type)`, dimmed without a picture) and the mask list (`kMaxMasks` `buildMaskRow` slots); the selected mask is drawn on the image, where it can be dragged (inside = move, square handles = resize). **In the right-hand panel** (the returned `editor`, hidden without a selected mask; placed by `addMaskPanel`): the **On / Invert / Tint** chips, the name field, the overlay-colour chips (one per `kMaskTintPalette` entry), the brush settings (they apply to the *next* stroke), then a tab bar (`state.maskTab`) with three tab bodies: **Effect** (a second row of chips, `state.maskFx`, picks Basic / Mix / Grade / Curve; a bullet marks a section changed for this mask), **Shape** (sliders per mask type, shown only for that type: radial, linear, rectangle, polygon / lasso, luminosity range with Min never passing Max, object, colour range) and **Parts** (combine several shapes into this mask; each part after the first is joined to the ones before it with Add / Subtract / Intersect; the part rows only appear once there is more than one). Below the tabs: the list operations (**Duplicate**, **Move Up**, **Move Down**, **Copy Effects**, **Paste Effects**; order matters, masks apply top to bottom) and **Delete Mask**. Effect > Basic is Amount plus the same table as the Adjust pane (via `buildMaskAdjustmentSlider`), except Vignette, Grain and the 3D LUT, which are global only (`renderWith` applies them after the masks). Effect > Mix, Grade and Curve use `mask_effects.hpp` and `mask_curve.hpp`. The chip builders (`maskChip`, `chipRow`) and the tab views are locals shared by all sections of this one function, which is why it is not split further yet. The function returns both views (`MaskPaneViews`); `buildSidebar` adds `pane` to the sidebar and hands `editor` back to `main()`, which gives it to `addMaskPanel`. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `segmentation.hpp`, `widgets.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_list.hpp`, `mask_widgets.hpp`, `history_panel.hpp`, `curve_editor.hpp`, `mask_effects.hpp`, `mask_curve.hpp`, `panes/pane_helpers.hpp`; engine: `adjustments.hpp`, `color_grade.hpp`, `color_mix.hpp`, `curves.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `segmentation.hpp`, `widgets.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_list.hpp`, `mask_widgets.hpp`, `history_panel.hpp`, `curve_editor.hpp`, `mask_effects.hpp`, `mask_curve.hpp`, `panes/pane_helpers.hpp`; engine: `adjustments.hpp`, `color_grade.hpp`, `color_mix.hpp`, `curves.hpp`, `geometry.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_geom.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `mask_rect.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Types**
 
@@ -2114,41 +2175,41 @@ The **Masks** pane (activity 7) and the editor of the selected mask, built toget
 
 **Functions**
 
-**`static MaskPaneViews buildMaskPanes()`**: **Returns** a `MaskPaneViews { pane, editor }`. The sidebar `pane` is shown while `activeActivity == 7`; the `editor` follows the selected mask (hidden without one).
+**`inline MaskPaneViews buildMaskPanes()`**: **Returns** a `MaskPaneViews { pane, editor }`. The sidebar `pane` is shown while `activeActivity == 7`; the `editor` follows the selected mask (hidden without one).
 
 ### `panes/crop_pane.hpp`
 The **Crop** pane (activity 2): aspect-ratio presets (one `sidebarButton` per `kCropAspects` entry, radio-style), a live readout ("Selection: W x H"), and the **Apply Crop**, **Reset Selection** and **Remove Crop** buttons. The selection itself is drawn and dragged directly on the canvas (`paintCropOverlay`, `cropPress`, `cropDrag`). A hint line explains the gestures ("Open an image to crop it." without a picture). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `crop.hpp`, `geometry_worker.hpp`, `crop_tool.hpp`, `widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `crop.hpp`, `geometry_worker.hpp`, `crop_tool.hpp`, `widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildCropPane()`**: **Returns** the Crop pane (shown while `activeActivity == 2`). The aspect buttons call `setCropAspect(i)` and are highlighted while `state.crop.aspectIdx == i`; **Apply Crop** and **Remove Crop** are dimmed while a geometry job runs (`geometryBusy`).
+**`inline View buildCropPane()`**: **Returns** the Crop pane (shown while `activeActivity == 2`). The aspect buttons call `setCropAspect(i)` and are highlighted while `state.crop.aspectIdx == i`; **Apply Crop** and **Remove Crop** are dimmed while a geometry job runs (`geometryBusy`).
 
 ### `panes/rotate_pane.hpp`
 The **Rotate** pane (activity 3): four 90-degree turn / mirror buttons and **Reset Turns & Flips** (lossless: pure pixel moves, each press one undo step), then **Straighten**: an Angle slider (`setAngleFromSlider`, with the live preview path), fine step buttons right under it (the track is about 0.6 degrees per pixel, too coarse for levelling a horizon), **Corners** (**Auto-crop empty corners** or **Keep full canvas**, `setCornerMode`) and **Reset Angle**. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `geometry_worker.hpp`, `rotate.hpp`, `widgets.hpp`; engine: `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `geometry_worker.hpp`, `rotate.hpp`, `widgets.hpp`; engine: `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildRotatePane()`**: **Returns** the Rotate pane (shown while `activeActivity == 3`). The turn and flip buttons call `applyGeoOp`; the turn and flip buttons are dimmed while a geometry job runs (`geoIdle`, i.e. `!geometryBusy()`).
+**`inline View buildRotatePane()`**: **Returns** the Rotate pane (shown while `activeActivity == 3`). The turn and flip buttons call `applyGeoOp`; the turn and flip buttons are dimmed while a geometry job runs (`geoIdle`, i.e. `!geometryBusy()`).
 
 ### `panes/export_pane.hpp`
 The **Export** pane (activity 8): format buttons (**PNG (lossless)**, **PNG 16-bit**, **JPEG**), the JPEG options (**Quality** slider, **Keep EXIF & color profile**, **Remove location (GPS)**, only meaningful with the metadata kept so dimmed otherwise), **Resize to long edge** with a **Long edge** slider and a line saying the resulting size ("Exports at W × H" or "Already within N"), then **Export...** (single picture, `exportImage`; the File menu's Export... and Ctrl+E use the same settings) and a **Batch** group: **Overwrite existing files**, **Export Selected...**, **Export All Shown...**, **Stop Export**, with progress text ("Exporting N of M") while it runs. Resize applies to both formats, so it sits outside the JPEG-only options. The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).
 
-**Depends on:** `export.hpp`, `meta_commands.hpp`, `widgets.hpp`; engine: `raster_ops.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `export.hpp`, `meta_commands.hpp`, `widgets.hpp`, `workers.hpp`; engine: `geometry.hpp` (`Dims`), `raster_ops.hpp` (`fitLongEdge`). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildExportPane()`**: **Returns** the Export pane (shown while `activeActivity == kExportActivity`). The format buttons set `state.exportJpeg` / `exportPng16`; the options set `jpegQuality`, `keepMetadata`, `removeGps`, `exportResize`, `exportLongEdge`, `exportOverwrite`, which `exportImage` and `startExportBatch` read. The PNG 16-bit button also shows a one-line hint (smooth gradients survive heavy edits; larger files, not every program opens them). **Export...** is enabled only with a picture open. In the Batch group, the hint line reads the worker directly (`workers().exporter.busy()`, `done()`, `total()`), not `exportRun`; **Export Selected...** and **Export All Shown...** are enabled when the filmstrip holds pictures and no batch is running; **Stop Export** is enabled only while one runs. The Quality and Long edge sliders set `affectsPixels = false` (settings, not edits: no re-render), and Long edge snaps to `kExportLongEdgeStep`.
+**`inline View buildExportPane()`**: **Returns** the Export pane (shown while `activeActivity == kExportActivity`). The format buttons set `state.exportJpeg` / `exportPng16`; the options set `jpegQuality`, `keepMetadata`, `removeGps`, `exportResize`, `exportLongEdge`, `exportOverwrite`, which `exportImage` and `startExportBatch` read. The PNG 16-bit button also shows a one-line hint (smooth gradients survive heavy edits; larger files, not every program opens them). **Export...** is enabled only with a picture open. In the Batch group, the hint line reads the worker directly (`workers().exporter.busy()`, `done()`, `total()`), not `exportRun`; **Export Selected...** and **Export All Shown...** are enabled when the filmstrip holds pictures and no batch is running; **Stop Export** is enabled only while one runs. The Quality and Long edge sliders set `affectsPixels = false` (settings, not edits: no re-render), and Long edge snaps to `kExportLongEdgeStep`.
 
 ## Window shell (`shell/`)
 
 ### `shell/shortcuts.hpp`
 Every keyboard shortcut. LiteUI's `addShortcut` is **global**: it fires whatever has focus, so these work after clicking a sidebar button too. Modifiers must match exactly. Zoom uses the unshifted Ctrl+= / Ctrl+-: on Linux LiteUI reports shifted symbols like `+` as `Key::Unknown`, so Ctrl+Shift+= can't be bound there (it is bound as well, for layouts that report it). Three small wrappers make the table below safe. **`idle(fn)`**: ignored mid-drag (a slider or crop handle is held; changing the image under the drag would fight it). **`notTyping(fn)`**: also ignored while a name field has focus (`typingInTextField()`), so plain keys don't fire while typing. **`fieldFirst(key, fn)`**: Left, Right, Delete and Enter are also the keys a text field edits with; while one has focus it gets the key (`forwardKeyToTextField`), otherwise the shortcut runs. Called once from `main()`.
 
-**Depends on:** `canvas_view.hpp`, `crop.hpp`, `crop_tool.hpp`, `rotate.hpp`, `sync.hpp`, `export.hpp`, `filmstrip.hpp`, `meta_commands.hpp`, `widgets.hpp`, `masks.hpp`, `presets.hpp`, `virtual_copies.hpp`, `compare.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`; engine: `geometry.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `canvas_view.hpp`, `crop.hpp`, `crop_tool.hpp`, `rotate.hpp`, `sync.hpp`, `export.hpp`, `filmstrip.hpp`, `meta_commands.hpp`, `widgets.hpp`, `masks.hpp`, `presets.hpp`, `virtual_copies.hpp`, `compare.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`; engine: `geometry.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **The shortcuts** (every one is installed by `installShortcuts`; `Ctrl` is the control key on every platform)
 
@@ -2184,12 +2245,12 @@ Every keyboard shortcut. LiteUI's `addShortcut` is **global**: it fires whatever
 
 **Functions**
 
-**`static void installShortcuts(LiteUI &ui)`**: **Input:** the `LiteUI` to register on. Registers every shortcut in the table above, in one place. Nothing here is a pane's own business: each entry just calls the same function the matching menu item or button calls.
+**`inline void installShortcuts(LiteUI &ui)`**: **Input:** the `LiteUI` to register on. Registers every shortcut in the table above, in one place. Nothing here is a pane's own business: each entry just calls the same function the matching menu item or button calls.
 
 ### `shell/titlebar.hpp`
-The title bar: the app title, five dropdown menus (**File**, **View**, **Image**, **Photo**), the undo / redo icon buttons and the three window-control buttons. Empty space in it drags the window (`ui.requestMove()`) and closes any open dropdown. The `ui` parameter is the `LiteUI` that owns the window; the click handlers capture it by reference, which is safe because `ui` outlives the view tree.
+The title bar: the app title ("Lite Room"), four dropdown menus (**File**, **View**, **Image**, **Photo**), the undo / redo icon buttons and the three window-control buttons. Empty space in it drags the window (`ui.requestMove()`) and closes any open dropdown. The `ui` parameter is the `LiteUI` that owns the window; the click handlers capture it by reference, which is safe because `ui` outlives the view tree.
 
-**Depends on:** `canvas_view.hpp`, `rotate.hpp`, `sync.hpp`, `export.hpp`, `filmstrip.hpp`, `meta_commands.hpp`, `widgets.hpp`, `presets.hpp`, `virtual_copies.hpp`, `compare.hpp`, `auto_tone_hist.hpp`; engine: `geometry.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `canvas_view.hpp`, `rotate.hpp`, `sync.hpp`, `export.hpp`, `filmstrip.hpp`, `meta_commands.hpp`, `widgets.hpp`, `presets.hpp`, `virtual_copies.hpp`, `compare.hpp`, `auto_tone_hist.hpp`; engine: `geometry.hpp`, `photo_meta.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **The menus**
 
@@ -2204,78 +2265,78 @@ After the menus: the **undo** (↶) and **redo** (↷) buttons, dimmed when `adj
 
 **Functions**
 
-**`static View buildTitlebar(LiteUI &ui)`**: **Input:** the `LiteUI`. **Returns** the title bar `View`. Uses `menuButton`, `titlebarIconBtn` and `winButton` (`widgets.hpp`).
+**`inline View buildTitlebar(LiteUI &ui)`**: **Input:** the `LiteUI`. **Returns** the title bar `View`. Uses `menuButton`, `titlebarIconBtn` and `winButton` (`widgets.hpp`).
 
 ### `shell/activity_bar.hpp`
 The activity bar, the icon column at the far left. One 32 px button per entry of the `activities` table that `main()` builds (id, name, glyph): Info (`I`), History (`H`), Snapshots (`S`), Adjust (`A`), Presets (`P`), LUTs (`L`), Curve (`~`), Color Mix (`M`), Color Grading (`G`), Masks (◐), Crop (`C`), Rotate (`R`), Export (`E`). A button is highlighted while its pane is open; clicking it opens that pane, or closes the sidebar if it is already the open one (`state.activeActivity`, `-1` = closed). Opening Color Grading widens the sidebar to `kGradePaneW` if it is narrower, because the wheels are laid out for a minimum width.
 
-**Depends on:** `color_ui.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `color_ui.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildActivityBar(const std::vector<Activity> &activities)`**: **Input:** the activity table. **Returns** the activity bar.
+**`inline View buildActivityBar(const std::vector<Activity> &activities)`**: **Input:** the activity table. **Returns** the activity bar.
 
 ### `shell/histogram_view.hpp`
 The histogram canvas pinned above every pane, like Lightroom. It shows the histogram of the picture as currently shown (`computeHistogram`); a click cycles it through the histogram, a waveform and a vectorscope (`cycleScope`). The top-left and top-right corners are the clipping toggles (shadows, highlights). Its height follows the view (`kHistHeightPx` or `kScopeHeightPx`). Its dirty source calls `refreshHistogramIfStale()` first (the sidebar is polled before the main canvas, so this does the pending recompute) and repaints only when `histVersion` changed or the active pane changed.
 
-**Depends on:** `widgets.hpp`, `auto_tone_hist.hpp`; engine: `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `auto_tone_hist.hpp`; engine: `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildHistogramView()`**: **Returns** the histogram canvas. The pointer handler stops propagation and closes menus; with a picture open, a press in the top-left corner (within `kHistTriHitPx`) toggles the shadow overlay, in the top-right corner the highlight overlay (only once the canvas has been painted, `uiState.hist.canvasW > 0`), anywhere else cycles the view.
+**`inline View buildHistogramView()`**: **Returns** the histogram canvas. The pointer handler stops propagation and closes menus; with a picture open, a press in the top-left corner (within `kHistTriHitPx`) toggles the shadow overlay, in the top-right corner the highlight overlay (only once the canvas has been painted, `uiState.hist.canvasW > 0`), anywhere else cycles the view.
 
 ### `shell/sidebar.hpp`
 The left sidebar: a title that follows the open pane, the pinned histogram, then every pane in the order of the activity bar, in a scrolling body. Panes are built once and are always in the tree; each shows itself only while its activity is selected (the sidebar's own width follows `state.activeActivity`, 0 when closed). The title is the activity's name. `maskEditor` is an **out-parameter**: the Masks pane builds the selected mask's editor together with itself, but the editor lives in the right-hand panel, so `buildSidebar` hands it back for `addMaskPanel`. The `activities` table is captured by value by the title's label lambda.
 
-**Depends on:** `panes/info_pane.hpp`, `panes/history_pane.hpp`, `panes/snapshots_pane.hpp`, `panes/adjust_pane.hpp`, `panes/presets_pane.hpp`, `panes/luts_pane.hpp`, `panes/curve_pane.hpp`, `panes/mix_pane.hpp`, `panes/grade_pane.hpp`, `panes/masks_pane.hpp`, `panes/crop_pane.hpp`, `panes/rotate_pane.hpp`, `panes/export_pane.hpp`, `shell/histogram_view.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `panes/info_pane.hpp`, `panes/history_pane.hpp`, `panes/snapshots_pane.hpp`, `panes/adjust_pane.hpp`, `panes/presets_pane.hpp`, `panes/luts_pane.hpp`, `panes/curve_pane.hpp`, `panes/mix_pane.hpp`, `panes/grade_pane.hpp`, `panes/masks_pane.hpp`, `panes/crop_pane.hpp`, `panes/rotate_pane.hpp`, `panes/export_pane.hpp`, `shell/histogram_view.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildSidebar(const std::vector<Activity> &activities, View &maskEditor)`**: **Inputs:** the activity table and an out-reference for the mask editor. **Returns** the sidebar shell: title, histogram, then the 13 panes in order (Info, History, Snapshots, Adjust, Presets, LUTs, Curve, Color Mix, Color Grade, Masks, Crop, Rotate, Export).
+**`inline View buildSidebar(const std::vector<Activity> &activities, View &maskEditor)`**: **Inputs:** the activity table and an out-reference for the mask editor. **Returns** the sidebar shell: title, histogram, then the 13 panes in order (Info, History, Snapshots, Adjust, Presets, LUTs, Curve, Color Mix, Color Grade, Masks, Crop, Rotate, Export).
 
 ### `shell/sidebar_divider.hpp`
 The vertical divider to the right of the sidebar. Dragging it resizes the sidebar (`state.sidebarWidth`, clamped to `kMinSidebarW..kMaxSidebarW`); the cursor changes to the horizontal-resize one.
 
-**Depends on:** `widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildSidebarDivider()`**: **Returns** the divider. `bindDrag` with the same `resize` for press and drag and the horizontal-resize cursor.
+**`inline View buildSidebarDivider()`**: **Returns** the divider. `bindDrag` with the same `resize` for press and drag and the horizontal-resize cursor.
 
 ### `shell/center_column.hpp`
 The middle of the window: the **canvas** on top and the **filmstrip** underneath, so the filmstrip stays under the picture only and the sidebar keeps its full height. The canvas is as big as the area under the toolbar whatever the zoom; `paintCanvas` draws the picture into it, centred or scrolled (see `ViewGeo`). It only occupies the slot while an image is open; the "No image selected" placeholder is the other child for that same slot. The canvas owns all pointer logic for the picture: scrollbars, panning, compare-split drag, the white-balance picker, crop, masks, and right-clicks. It also does the **per-frame poll**: its dirty source runs `flushPendingAdjust()` and then consumes `state.dirty`.
 
-**Depends on:** `canvas_view.hpp`, `crop.hpp`, `crop_tool.hpp`, `filmstrip.hpp`, `widgets.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_list.hpp`, `mask_polygon.hpp`, `mask_brush.hpp`, `compare.hpp`, `canvas_paint.hpp`, `readout.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `canvas_view.hpp`, `crop.hpp`, `crop_tool.hpp`, `filmstrip.hpp`, `widgets.hpp`, `masks.hpp`, `virtual_copies.hpp`, `mask_list.hpp`, `mask_polygon.hpp`, `mask_brush.hpp`, `compare.hpp`, `canvas_paint.hpp`, `readout.hpp`, `wb_picker.hpp`, `auto_tone_hist.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildCenterColumn()`**: **Returns** the centre column. The **canvas** records its size on every layout (`state.view.w/h`, then `viewGeo()` to keep the scroll in range) and handles the pointer. A **press** closes menus and stops propagation, then in this order: a scrollbar press (`viewBarPress`); a middle-button press starts a pan; a right-click with no compare mode goes to `objectPress` and `polygonRightPress`; a left press records the owning pointer and, in a compare mode, moves the split line (`splitFromX`); with no tool active (no picker, no Crop pane, no Masks pane) a left press pans; otherwise the white-balance picker (`wbPress`) gets it first, then `cropPress` and `maskPress` (each ignores the press unless its own pane is open). A gesture belongs to **one pointer** (`pressed`, `viewPointer`), as in `bindDrag`, so a second finger is ignored. **Moves** continue the view drag, update the RGB readout (`hoverSample`), and continue a compare, crop, mask or picker drag; **up** and **cancel** end them. The cursor changes for the split line (sideways) and for the tools and the picker. The **wheel** zooms about the pointer (`zoomAbout`): a notched wheel steps by `kZoomStep`, a trackpad (precise pixel deltas) zooms continuously. The **placeholder** ("No image selected") fills the canvas slot while no image is open. The **filmstrip** canvas repaints from its own dirty poll, a press goes to `filmClick`, and the wheel scrolls it (two cells per notch; a trackpad scrolls by its pixel delta and honours sideways swipes).
+**`inline View buildCenterColumn()`**: **Returns** the centre column. The **canvas** records its size on every layout (`state.view.w/h`, then `viewGeo()` to keep the scroll in range) and handles the pointer. A **press** closes menus and stops propagation, then in this order: a scrollbar press (`viewBarPress`); a middle-button press starts a pan; a right-click with no compare mode goes to `objectPress` and `polygonRightPress`; a left press records the owning pointer and, in a compare mode, moves the split line (`splitFromX`); with no tool active (no picker, no Crop pane, no Masks pane) a left press pans; otherwise the white-balance picker (`wbPress`) gets it first, then `cropPress` and `maskPress` (each ignores the press unless its own pane is open). A gesture belongs to **one pointer** (`pressed`, `viewPointer`), as in `bindDrag`, so a second finger is ignored. **Moves** continue the view drag, update the RGB readout (`hoverSample`), and continue a compare, crop, mask or picker drag; **up** and **cancel** end them. The cursor changes for the split line (sideways) and for the tools and the picker. The **wheel** zooms about the pointer (`zoomAbout`): a notched wheel steps by `kZoomStep`, a trackpad (precise pixel deltas) zooms continuously. The **placeholder** ("No image selected") fills the canvas slot while no image is open. The **filmstrip** canvas repaints from its own dirty poll, a press goes to `filmClick`, and the wheel scrolls it (two cells per notch; a trackpad scrolls by its pixel delta and honours sideways swipes).
 
 ### `shell/mask_panel.hpp`
 The right-hand panel with the selected mask's controls, plus its divider. Only shown on the Masks pane with a mask selected (`maskToolActive() && selMask() >= 0`), so every other pane keeps the full canvas width. Dragging its divider resizes it (`state.maskPanelW`, clamped to `kMinMaskPanelW..kMaxMaskPanelW`; the panel sits to the right, so it grows as the divider moves left). It has a title ("MASK N  <name>") and a scrolling body holding `maskEditor`, the view the Masks pane built. Adds **both** the divider and the panel to `workspace`.
 
-**Depends on:** `widgets.hpp`, `masks.hpp`, `mask_widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `widgets.hpp`, `masks.hpp`, `mask_widgets.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static void addMaskPanel(View &workspace, View maskEditor)`**: **Inputs:** the workspace to add to and the mask editor view (moved in). Builds the divider (`rDivider`) and the panel and appends both to `workspace`, in that order.
+**`inline void addMaskPanel(View &workspace, View maskEditor)`**: **Inputs:** the workspace to add to and the mask editor view (moved in). Builds the divider (`rDivider`) and the panel and appends both to `workspace`, in that order.
 
 ### `shell/status_bar.hpp`
 The status bar at the bottom: on the left one line joining the picture's name and size ("No image open" without one), a hint while Before or Before / After is on, and the status message, separated by bullets; and on the right the RGB readout under the cursor (a colour swatch and `R G B` values in a fixed-width box so the zoom controls never shift as the numbers change) and the zoom controls (zoom out, the percentage, zoom in, 100%). Text colours follow `state.statusIsError`.
 
-**Depends on:** `canvas_view.hpp`, `saved_edits.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `main.cpp`.
+**Depends on:** `canvas_view.hpp`, `saved_edits.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`static View buildStatusBar()`**: **Returns** the status bar. The left text is `<picture>  —  W x H px` (or "No image open"), then "Before (press \\ to return)" or "Before | After (Y to close, drag to move the line)" while a compare mode is on, then the status message, joined with bullets; it is red while `state.statusIsError`, and never wraps. The zoom label shows `zoomDev` as a percentage.
+**`inline View buildStatusBar()`**: **Returns** the status bar. The left text is `<picture>  —  W x H px` (or "No image open"), then "Before (press \\ to return)" or "Before | After (Y to close, drag to move the line)" while a compare mode is on, then the status message, joined with bullets; it is red while `state.statusIsError`, and never wraps. The zoom label shows `zoomDev` as a percentage.
 
 ## Include order
 
-`main.cpp` includes these in exactly this order, right after `startup_checks.hpp` for the `panes/` and `shell/` ones. The order is part of the program: later files use earlier ones, a few functions are forward-declared, and static variables are initialised in definition order.
+This is the order `main.cpp` used to include them; that include list now lives in [`app_all.hpp`](#app_allhpp), which `main.cpp` and the tests include. The `panes/` and `shell/` files come right after `startup_checks.hpp`. The order is part of the program: later files use earlier ones, a few functions are forward-declared, and static variables are initialised in definition order.
 
 | # | File | What it holds |
 |---|---|---|
-| 1 | [`constants.hpp`](#constantshpp) | layout constants and the color palette |
+| 1 | [`constants.hpp`](#constantshpp) | forwarding header for `ui/layout.hpp`, `ui/theme.hpp`, `ui/activity.hpp`, `ui/pane_constants.hpp` (layout constants, palette, activity ids, list-pane sizes) |
 | 2 | [`workers.hpp`](#workershpp) | every background worker, owned in one place (`workers()`) |
 | 3 | [`editor_state.hpp`](#editor_statehpp) | crop / filmstrip / compare state and EditorState (the global `state`) |
 | 4 | [`ui_state.hpp`](#ui_statehpp) | UI-only state: tabs, selections, clipboards (`uiState`) |
@@ -2288,56 +2349,57 @@ The status bar at the bottom: on the left one line joining the picture's name an
 | 11 | [`segmentation.hpp`](#segmentationhpp) | object segmentation: the UI-thread glue |
 | 12 | [`saved_edits.hpp`](#saved_editshpp) | saved edits: the sidecar file |
 | 13 | [`lut_pane.hpp`](#lut_panehpp) | 3D LUT list, previews and cache |
-| 14 | [`sync.hpp`](#synchpp) | Sync Settings and batch rating: the UI-thread glue |
-| 15 | [`export.hpp`](#exporthpp) | batch export from the filmstrip |
-| 16 | [`filmstrip.hpp`](#filmstriphpp) | the filmstrip (fence: filmstrip) |
-| 17 | [`meta_commands.hpp`](#meta_commandshpp) | rating, flag and color label commands |
-| 18 | [`widgets.hpp`](#widgetshpp) | small reusable widgets, pointer helpers, text-field keys |
-| 19 | [`color_ui.hpp`](#color_uihpp) | Color Mixer and Color Grading UI |
-| 20 | [`masks.hpp`](#maskshpp) | masks: selection, editing, overlay color, name field |
-| 21 | [`presets.hpp`](#presetshpp) | presets and Copy / Paste Settings |
-| 22 | [`snapshots.hpp`](#snapshotshpp) | named snapshots |
-| 23 | [`virtual_copies.hpp`](#virtual_copieshpp) | virtual copies |
-| 24 | [`mask_list.hpp`](#mask_listhpp) | mask list operations and parts |
-| 25 | [`mask_shapes.hpp`](#mask_shapeshpp) | radial, linear and rectangle mask geometry on the canvas |
-| 26 | [`mask_polygon.hpp`](#mask_polygonhpp) | polygon / lasso tool |
-| 27 | [`mask_brush.hpp`](#mask_brushhpp) | brush painting |
-| 28 | [`mask_overlays.hpp`](#mask_overlayshpp) | brush, luminosity and combined mask overlays |
-| 29 | [`mask_widgets.hpp`](#mask_widgetshpp) | Masks pane widgets (also the preset / LUT / snapshot rows) |
-| 30 | [`history_panel.hpp`](#history_panelhpp) | the History panel |
-| 31 | [`crop_overlay.hpp`](#crop_overlayhpp) | paints the crop selection over the picture |
-| 32 | [`compare.hpp`](#comparehpp) | Before / After (fence: compare) |
-| 33 | [`canvas_paint.hpp`](#canvas_painthpp) | clipping overlay, GPU copies of the picture, paintCanvas |
-| 34 | [`readout.hpp`](#readouthpp) | RGB readout under the cursor |
-| 35 | [`wb_picker.hpp`](#wb_pickerhpp) | white-balance picker |
-| 36 | [`auto_tone_hist.hpp`](#auto_tone_histhpp) | Auto Tone, flushPendingAdjust, histogram and scopes |
-| 37 | [`curve_editor.hpp`](#curve_editorhpp) | tone curve editor (canvas side) |
-| 38 | [`mask_effects.hpp`](#mask_effectshpp) | mask effects: Amount, Color Mix, Grading, Curve |
-| 39 | [`mask_curve.hpp`](#mask_curvehpp) | mask tone curve editor (canvas side) |
-| 40 | [`startup_checks.hpp`](#startup_checkshpp) | verifyAdjustmentSpecs (runs once at startup) |
-| 41 | [`panes/pane_helpers.hpp`](#panespane_helpershpp) | small views shared by several panes |
-| 42 | [`panes/info_pane.hpp`](#panesinfo_panehpp) | the Info pane (buildInfoPane) |
-| 43 | [`panes/history_pane.hpp`](#paneshistory_panehpp) | the History pane (buildHistoryPane) |
-| 44 | [`panes/snapshots_pane.hpp`](#panessnapshots_panehpp) | the Snapshots pane (buildSnapshotsPane) |
-| 45 | [`panes/adjust_pane.hpp`](#panesadjust_panehpp) | the Adjust pane (buildAdjustPane) |
-| 46 | [`panes/presets_pane.hpp`](#panespresets_panehpp) | the Presets pane (buildPresetsPane) |
-| 47 | [`panes/luts_pane.hpp`](#panesluts_panehpp) | the LUTs pane (buildLutsPane) |
-| 48 | [`panes/curve_pane.hpp`](#panescurve_panehpp) | the Curve pane (buildCurvePane) |
-| 49 | [`panes/mix_pane.hpp`](#panesmix_panehpp) | the Color Mix pane (buildMixPane) |
-| 50 | [`panes/grade_pane.hpp`](#panesgrade_panehpp) | the Color Grade pane (buildGradePane) |
-| 51 | [`panes/masks_pane.hpp`](#panesmasks_panehpp) | the Masks pane and its right-hand editor (buildMaskPanes) |
-| 52 | [`panes/crop_pane.hpp`](#panescrop_panehpp) | the Crop pane (buildCropPane) |
-| 53 | [`panes/rotate_pane.hpp`](#panesrotate_panehpp) | the Rotate pane (buildRotatePane) |
-| 54 | [`panes/export_pane.hpp`](#panesexport_panehpp) | the Export pane (buildExportPane) |
-| 55 | [`shell/shortcuts.hpp`](#shellshortcutshpp) | keyboard shortcuts (installShortcuts) |
-| 56 | [`shell/titlebar.hpp`](#shelltitlebarhpp) | the title bar (buildTitlebar) |
-| 57 | [`shell/activity_bar.hpp`](#shellactivity_barhpp) | the activity bar (buildActivityBar) |
-| 58 | [`shell/histogram_view.hpp`](#shellhistogram_viewhpp) | the pinned histogram / scopes view (buildHistogramView) |
-| 59 | [`shell/sidebar.hpp`](#shellsidebarhpp) | the left sidebar: title, histogram and every pane (buildSidebar) |
-| 60 | [`shell/sidebar_divider.hpp`](#shellsidebar_dividerhpp) | the draggable divider right of the sidebar (buildSidebarDivider) |
-| 61 | [`shell/center_column.hpp`](#shellcenter_columnhpp) | canvas, "no image" placeholder and filmstrip (buildCenterColumn) |
-| 62 | [`shell/mask_panel.hpp`](#shellmask_panelhpp) | the right-hand mask panel and its divider (addMaskPanel) |
-| 63 | [`shell/status_bar.hpp`](#shellstatus_barhpp) | the status bar (buildStatusBar) |
+| 14 | [`sync_busy.hpp`](#sync_busyhpp) | `syncBusy`: is a sync running? (used by the filmstrip, meta commands and virtual copies) |
+| 15 | [`sync.hpp`](#synchpp) | Sync Settings and batch rating: the UI-thread glue |
+| 16 | [`export.hpp`](#exporthpp) | batch export from the filmstrip |
+| 17 | [`filmstrip.hpp`](#filmstriphpp) | the filmstrip (fence: filmstrip) |
+| 18 | [`meta_commands.hpp`](#meta_commandshpp) | rating, flag and color label commands |
+| 19 | [`widgets.hpp`](#widgetshpp) | small reusable widgets, pointer helpers, text-field keys |
+| 20 | [`color_ui.hpp`](#color_uihpp) | Color Mixer and Color Grading UI |
+| 21 | [`masks.hpp`](#maskshpp) | masks: selection, editing, overlay color, name field |
+| 22 | [`presets.hpp`](#presetshpp) | presets and Copy / Paste Settings |
+| 23 | [`snapshots.hpp`](#snapshotshpp) | named snapshots |
+| 24 | [`virtual_copies.hpp`](#virtual_copieshpp) | virtual copies |
+| 25 | [`mask_list.hpp`](#mask_listhpp) | mask list operations and parts |
+| 26 | [`mask_shapes.hpp`](#mask_shapeshpp) | radial, linear and rectangle mask geometry on the canvas |
+| 27 | [`mask_polygon.hpp`](#mask_polygonhpp) | polygon / lasso tool |
+| 28 | [`mask_brush.hpp`](#mask_brushhpp) | brush painting |
+| 29 | [`mask_overlays.hpp`](#mask_overlayshpp) | brush, luminosity and combined mask overlays |
+| 30 | [`mask_widgets.hpp`](#mask_widgetshpp) | Masks pane widgets (also the preset / LUT / snapshot rows) |
+| 31 | [`history_panel.hpp`](#history_panelhpp) | the History panel |
+| 32 | [`crop_overlay.hpp`](#crop_overlayhpp) | paints the crop selection over the picture |
+| 33 | [`compare.hpp`](#comparehpp) | Before / After (fence: compare) |
+| 34 | [`canvas_paint.hpp`](#canvas_painthpp) | clipping overlay, GPU copies of the picture, paintCanvas |
+| 35 | [`readout.hpp`](#readouthpp) | RGB readout under the cursor |
+| 36 | [`wb_picker.hpp`](#wb_pickerhpp) | white-balance picker |
+| 37 | [`auto_tone_hist.hpp`](#auto_tone_histhpp) | Auto Tone, flushPendingAdjust, histogram and scopes |
+| 38 | [`curve_editor.hpp`](#curve_editorhpp) | tone curve editor (canvas side) |
+| 39 | [`mask_effects.hpp`](#mask_effectshpp) | mask effects: Amount, Color Mix, Grading, Curve |
+| 40 | [`mask_curve.hpp`](#mask_curvehpp) | mask tone curve editor (canvas side) |
+| 41 | [`startup_checks.hpp`](#startup_checkshpp) | verifyAdjustmentSpecs (runs once at startup) |
+| 42 | [`panes/pane_helpers.hpp`](#panespane_helpershpp) | small views shared by several panes |
+| 43 | [`panes/info_pane.hpp`](#panesinfo_panehpp) | the Info pane (buildInfoPane) |
+| 44 | [`panes/history_pane.hpp`](#paneshistory_panehpp) | the History pane (buildHistoryPane) |
+| 45 | [`panes/snapshots_pane.hpp`](#panessnapshots_panehpp) | the Snapshots pane (buildSnapshotsPane) |
+| 46 | [`panes/adjust_pane.hpp`](#panesadjust_panehpp) | the Adjust pane (buildAdjustPane) |
+| 47 | [`panes/presets_pane.hpp`](#panespresets_panehpp) | the Presets pane (buildPresetsPane) |
+| 48 | [`panes/luts_pane.hpp`](#panesluts_panehpp) | the LUTs pane (buildLutsPane) |
+| 49 | [`panes/curve_pane.hpp`](#panescurve_panehpp) | the Curve pane (buildCurvePane) |
+| 50 | [`panes/mix_pane.hpp`](#panesmix_panehpp) | the Color Mix pane (buildMixPane) |
+| 51 | [`panes/grade_pane.hpp`](#panesgrade_panehpp) | the Color Grade pane (buildGradePane) |
+| 52 | [`panes/masks_pane.hpp`](#panesmasks_panehpp) | the Masks pane and its right-hand editor (buildMaskPanes) |
+| 53 | [`panes/crop_pane.hpp`](#panescrop_panehpp) | the Crop pane (buildCropPane) |
+| 54 | [`panes/rotate_pane.hpp`](#panesrotate_panehpp) | the Rotate pane (buildRotatePane) |
+| 55 | [`panes/export_pane.hpp`](#panesexport_panehpp) | the Export pane (buildExportPane) |
+| 56 | [`shell/shortcuts.hpp`](#shellshortcutshpp) | keyboard shortcuts (installShortcuts) |
+| 57 | [`shell/titlebar.hpp`](#shelltitlebarhpp) | the title bar (buildTitlebar) |
+| 58 | [`shell/activity_bar.hpp`](#shellactivity_barhpp) | the activity bar (buildActivityBar) |
+| 59 | [`shell/histogram_view.hpp`](#shellhistogram_viewhpp) | the pinned histogram / scopes view (buildHistogramView) |
+| 60 | [`shell/sidebar.hpp`](#shellsidebarhpp) | the left sidebar: title, histogram and every pane (buildSidebar) |
+| 61 | [`shell/sidebar_divider.hpp`](#shellsidebar_dividerhpp) | the draggable divider right of the sidebar (buildSidebarDivider) |
+| 62 | [`shell/center_column.hpp`](#shellcenter_columnhpp) | canvas, "no image" placeholder and filmstrip (buildCenterColumn) |
+| 63 | [`shell/mask_panel.hpp`](#shellmask_panelhpp) | the right-hand mask panel and its divider (addMaskPanel) |
+| 64 | [`shell/status_bar.hpp`](#shellstatus_barhpp) | the status bar (buildStatusBar) |
 
 ## Global variables and tables
 
@@ -2355,6 +2417,7 @@ Every file-scope variable defined under `src/app/` (constants are listed in each
 | `gLutSerial` | [`lut_pane.hpp`](#lut_panehpp) | The serial of the batch whose results are taken in; results of an earlier batch are ignored. |
 | `gLutBuilt` | [`lut_pane.hpp`](#lut_panehpp) | What the current previews were made for. |
 | `gLutCacheEpoch` | [`lut_pane.hpp`](#lut_panehpp) | Bumped when the LUT cache is emptied; `currentLutStatus()` looks up again when it changes. |
+| `gAdjustTab` | [`panes/adjust_pane.hpp`](#panesadjust_panehpp) | The selected tab of the Adjust pane; kept while the app runs. |
 | `exportRun` | [`export.hpp`](#exporthpp) | The running batch's progress. |
 | `kLabelColors` | [`filmstrip.hpp`](#filmstriphpp) | The five colour labels' colours (Red, Yellow, Green, Blue, Purple). |
 | `gTextFields` | [`widgets.hpp`](#widgetshpp) | Every registered name field (see `registerTextField`); only ever appended to. |
@@ -2366,8 +2429,8 @@ Every file-scope variable defined under `src/app/` (constants are listed in each
 
 ## Function index
 
-**A** `addMask` ([virtual_copies](#virtual_copieshpp)), `addMaskPanel` ([shell/mask_panel](#shellmask_panelhpp)), `addPart` ([mask_list](#mask_listhpp)), `addSnapshot` ([snapshots](#snapshotshpp)), `adoptDecoded` ([meta_commands](#meta_commandshpp)), `adoptFullRender` ([render_update](#render_updatehpp)), `adoptGeometryBundle` ([geometry_worker](#geometry_workerhpp)), `adoptSegment` ([segmentation](#segmentationhpp)), `announceColorTag` ([saved_edits](#saved_editshpp)), `applyClickCursors` ([widgets](#widgetshpp)), `applyCrop` ([crop_tool](#crop_toolhpp)), `applyGeoOp` ([rotate](#rotatehpp)), `applyLutRow` ([lut_pane](#lut_panehpp)), `applyMetaPatch` ([meta_commands](#meta_commandshpp)), `applyPresetEntry` ([presets](#presetshpp)), `applySnapshotEntry` ([snapshots](#snapshotshpp)), `applyZoomDev` ([editor_state](#editor_statehpp)), `autosaveSidecar` ([saved_edits](#saved_editshpp)), `autoTone` ([auto_tone_hist](#auto_tone_histhpp))  
-**B** `bindDrag` ([widgets](#widgetshpp)), `brushBegin` ([mask_brush](#mask_brushhpp)), `brushDragTo` ([mask_brush](#mask_brushhpp)), `brushInView` ([masks](#maskshpp)), `brushPinHit` ([mask_brush](#mask_brushhpp)), `brushTintImage` ([mask_overlays](#mask_overlayshpp)), `buildActivityBar` ([shell/activity_bar](#shellactivity_barhpp)), `buildAdjustmentSlider` ([widgets](#widgetshpp)), `buildAdjustPane` ([panes/adjust_pane](#panesadjust_panehpp)), `buildCenterColumn` ([shell/center_column](#shellcenter_columnhpp)), `buildCropPane` ([panes/crop_pane](#panescrop_panehpp)), `buildCurvePane` ([panes/curve_pane](#panescurve_panehpp)), `buildExportPane` ([panes/export_pane](#panesexport_panehpp)), `buildGradeEye` ([color_ui](#color_uihpp)), `buildGradePane` ([panes/grade_pane](#panesgrade_panehpp)), `buildGradeSingle` ([color_ui](#color_uihpp)), `buildGradeThreeWay` ([color_ui](#color_uihpp)), `buildGradeWheel` ([color_ui](#color_uihpp)), `buildGradeWheelBlock` ([color_ui](#color_uihpp)), `buildGradeWheelSlider` ([color_ui](#color_uihpp)), `buildHistogramView` ([shell/histogram_view](#shellhistogram_viewhpp)), `buildHistoryPane` ([panes/history_pane](#paneshistory_panehpp)), `buildHistoryRow` ([history_panel](#history_panelhpp)), `buildInfoPane` ([panes/info_pane](#panesinfo_panehpp)), `buildLutRow` ([mask_widgets](#mask_widgetshpp)), `buildLutsPane` ([panes/luts_pane](#panesluts_panehpp)), `buildMaskAdjustmentSlider` ([history_panel](#history_panelhpp)), `buildMaskAmountSlider` ([mask_effects](#mask_effectshpp)), `buildMaskCurveCanvas` ([mask_curve](#mask_curvehpp)), `buildMaskGradeShared` ([mask_effects](#mask_effectshpp)), `buildMaskGradeSlider` ([mask_effects](#mask_effectshpp)), `buildMaskMixSlider` ([mask_effects](#mask_effectshpp)), `buildMaskPanes` ([panes/masks_pane](#panesmasks_panehpp)), `buildMaskRow` ([mask_widgets](#mask_widgetshpp)), `buildMixPane` ([panes/mix_pane](#panesmix_panehpp)), `buildMixSlider` ([color_ui](#color_uihpp)), `buildPartRow` ([history_panel](#history_panelhpp)), `buildPresetRow` ([mask_widgets](#mask_widgetshpp)), `buildPresetsPane` ([panes/presets_pane](#panespresets_panehpp)), `buildRotatePane` ([panes/rotate_pane](#panesrotate_panehpp)), `buildSidebar` ([shell/sidebar](#shellsidebarhpp)), `buildSidebarDivider` ([shell/sidebar_divider](#shellsidebar_dividerhpp)), `buildSliderRow` ([widgets](#widgetshpp)), `buildSnapshotRow` ([mask_widgets](#mask_widgetshpp)), `buildSnapshotsPane` ([panes/snapshots_pane](#panessnapshots_panehpp)), `buildStatusBar` ([shell/status_bar](#shellstatus_barhpp)), `buildTitlebar` ([shell/titlebar](#shelltitlebarhpp))  
+**A** `addMask` ([virtual_copies](#virtual_copieshpp)), `addMaskPanel` ([shell/mask_panel](#shellmask_panelhpp)), `addPart` ([mask_list](#mask_listhpp)), `addSnapshot` ([snapshots](#snapshotshpp)), `adjustTabFor` ([panes/adjust_pane](#panesadjust_panehpp)), `adoptDecoded` ([meta_commands](#meta_commandshpp)), `adoptFullRender` ([render_update](#render_updatehpp)), `adoptGeometryBundle` ([geometry_worker](#geometry_workerhpp)), `adoptSegment` ([segmentation](#segmentationhpp)), `announceColorTag` ([saved_edits](#saved_editshpp)), `applyClickCursors` ([widgets](#widgetshpp)), `applyCrop` ([crop_tool](#crop_toolhpp)), `applyGeoOp` ([rotate](#rotatehpp)), `applyLutRow` ([lut_pane](#lut_panehpp)), `applyMetaPatch` ([meta_commands](#meta_commandshpp)), `applyPresetEntry` ([presets](#presetshpp)), `applySnapshotEntry` ([snapshots](#snapshotshpp)), `applyZoomDev` ([editor_state](#editor_statehpp)), `autosaveSidecar` ([saved_edits](#saved_editshpp)), `autoTone` ([auto_tone_hist](#auto_tone_histhpp))  
+**B** `bindDrag` ([widgets](#widgetshpp)), `brushBegin` ([mask_brush](#mask_brushhpp)), `brushDragTo` ([mask_brush](#mask_brushhpp)), `brushInView` ([masks](#maskshpp)), `brushPinHit` ([mask_brush](#mask_brushhpp)), `brushTintImage` ([mask_overlays](#mask_overlayshpp)), `buildActivityBar` ([shell/activity_bar](#shellactivity_barhpp)), `buildAdjustmentSlider` ([widgets](#widgetshpp)), `buildAdjustPane` ([panes/adjust_pane](#panesadjust_panehpp)), `buildAdjustTabBar` ([panes/adjust_pane](#panesadjust_panehpp)), `buildCenterColumn` ([shell/center_column](#shellcenter_columnhpp)), `buildCropPane` ([panes/crop_pane](#panescrop_panehpp)), `buildCurvePane` ([panes/curve_pane](#panescurve_panehpp)), `buildExportPane` ([panes/export_pane](#panesexport_panehpp)), `buildGradeEye` ([color_ui](#color_uihpp)), `buildGradePane` ([panes/grade_pane](#panesgrade_panehpp)), `buildGradeSingle` ([color_ui](#color_uihpp)), `buildGradeThreeWay` ([color_ui](#color_uihpp)), `buildGradeWheel` ([color_ui](#color_uihpp)), `buildGradeWheelBlock` ([color_ui](#color_uihpp)), `buildGradeWheelSlider` ([color_ui](#color_uihpp)), `buildHistogramView` ([shell/histogram_view](#shellhistogram_viewhpp)), `buildHistoryPane` ([panes/history_pane](#paneshistory_panehpp)), `buildHistoryRow` ([history_panel](#history_panelhpp)), `buildInfoPane` ([panes/info_pane](#panesinfo_panehpp)), `buildLutRow` ([mask_widgets](#mask_widgetshpp)), `buildLutsPane` ([panes/luts_pane](#panesluts_panehpp)), `buildMaskAdjustmentSlider` ([history_panel](#history_panelhpp)), `buildMaskAmountSlider` ([mask_effects](#mask_effectshpp)), `buildMaskCurveCanvas` ([mask_curve](#mask_curvehpp)), `buildMaskGradeShared` ([mask_effects](#mask_effectshpp)), `buildMaskGradeSlider` ([mask_effects](#mask_effectshpp)), `buildMaskMixSlider` ([mask_effects](#mask_effectshpp)), `buildMaskPanes` ([panes/masks_pane](#panesmasks_panehpp)), `buildMaskRow` ([mask_widgets](#mask_widgetshpp)), `buildMixPane` ([panes/mix_pane](#panesmix_panehpp)), `buildMixSlider` ([color_ui](#color_uihpp)), `buildPartRow` ([history_panel](#history_panelhpp)), `buildPresetRow` ([mask_widgets](#mask_widgetshpp)), `buildPresetsPane` ([panes/presets_pane](#panespresets_panehpp)), `buildRotatePane` ([panes/rotate_pane](#panesrotate_panehpp)), `buildSidebar` ([shell/sidebar](#shellsidebarhpp)), `buildSidebarDivider` ([shell/sidebar_divider](#shellsidebar_dividerhpp)), `buildSliderRow` ([widgets](#widgetshpp)), `buildSnapshotRow` ([mask_widgets](#mask_widgetshpp)), `buildSnapshotsPane` ([panes/snapshots_pane](#panessnapshots_panehpp)), `buildStatusBar` ([shell/status_bar](#shellstatus_barhpp)), `buildTitlebar` ([shell/titlebar](#shelltitlebarhpp))  
 **C** `changeView` ([canvas_view](#canvas_viewhpp)), `clearSelectedObject` ([virtual_copies](#virtual_copieshpp)), `clearStatus` ([editor_state](#editor_statehpp)), `closeMenus` ([widgets](#widgetshpp)), `collectDecodeJob` ([meta_commands](#meta_commandshpp)), `collectExportJob` ([export](#exporthpp)), `collectFullRender` ([render_update](#render_updatehpp)), `collectGeometryJob` ([geometry_worker](#geometry_workerhpp)), `collectSegmentJob` ([segmentation](#segmentationhpp)), `collectSyncJob` ([sync](#synchpp)), `collectThumbJobs` ([filmstrip](#filmstriphpp)), `colorRangePress` ([mask_brush](#mask_brushhpp)), `compositeTintImage` ([mask_overlays](#mask_overlayshpp)), `computeHistogram` ([auto_tone_hist](#auto_tone_histhpp)), `copyMaskEffects` ([mask_list](#mask_listhpp)), `copySettings` ([presets](#presetshpp)), `createVirtualCopy` ([virtual_copies](#virtual_copieshpp)), `cropAspect` ([crop](#crophpp)), `cropDrag` ([crop_tool](#crop_toolhpp)), `cropDragCorner` ([crop_tool](#crop_toolhpp)), `cropFitToAspect` ([crop](#crophpp)), `cropHitTest` ([crop_tool](#crop_toolhpp)), `cropPress` ([crop_tool](#crop_toolhpp)), `cropResize` ([crop_tool](#crop_toolhpp)), `cropToolActive` ([crop](#crophpp)), `currentColorTag` ([saved_edits](#saved_editshpp)), `currentLutStatus` ([lut_pane](#lut_panehpp)), `currentPhotoInfo` ([saved_edits](#saved_editshpp)), `curveActiveCurve` ([curve_editor](#curve_editorhpp)), `curveChannelColor` ([curve_editor](#curve_editorhpp)), `curveChannelName` ([curve_editor](#curve_editorhpp)), `curveDrag` ([curve_editor](#curve_editorhpp)), `curveEnd` ([curve_editor](#curve_editorhpp)), `curveFromLocal` ([curve_editor](#curve_editorhpp)), `curveHistogram` ([curve_editor](#curve_editorhpp)), `curveHit` ([curve_editor](#curve_editorhpp)), `curvePlotPx` ([curve_editor](#curve_editorhpp)), `curvePress` ([curve_editor](#curve_editorhpp)), `curveRightPress` ([curve_editor](#curve_editorhpp)), `curveToLocal` ([curve_editor](#curve_editorhpp)), `cycleScope` ([auto_tone_hist](#auto_tone_histhpp))  
 **D** `deleteSelectedMask` ([virtual_copies](#virtual_copieshpp)), `deleteSelectedPreset` ([presets](#presetshpp)), `deleteSelectedSnapshot` ([snapshots](#snapshotshpp)), `deleteVirtualCopy` ([virtual_copies](#virtual_copieshpp)), `dropLutCache` ([lut_pane](#lut_panehpp)), `duplicateSelectedMask` ([mask_list](#mask_listhpp))  
 **E** `editLinearInView` ([masks](#maskshpp)), `editRadialInView` ([masks](#maskshpp)), `editShapeInView` ([masks](#maskshpp)), `enterDrag` ([render_update](#render_updatehpp)), `exportAllShown` ([export](#exporthpp)), `exportBusy` ([export](#exporthpp)), `exportImage` ([meta_commands](#meta_commandshpp)), `exportSelected` ([export](#exporthpp)), `exportTargets` ([export](#exporthpp))  
@@ -2382,7 +2445,7 @@ Every file-scope variable defined under `src/app/` (constants are listed in each
 **O** `objectCurrentPrompts` ([virtual_copies](#virtual_copieshpp)), `objectPrefetch` ([virtual_copies](#virtual_copieshpp)), `objectPress` ([virtual_copies](#virtual_copieshpp)), `openFolder` ([filmstrip](#filmstriphpp)), `openImage` ([meta_commands](#meta_commandshpp))  
 **P** `paintBrushCursor` ([mask_overlays](#mask_overlayshpp)), `paintBrushPin` ([mask_overlays](#mask_overlayshpp)), `paintBrushTint` ([mask_overlays](#mask_overlayshpp)), `paintCanvas` ([canvas_paint](#canvas_painthpp)), `paintClipOverlay` ([canvas_paint](#canvas_painthpp)), `paintClipTriangles` ([auto_tone_hist](#auto_tone_histhpp)), `paintCompareLabel` ([compare](#comparehpp)), `paintCompareOverlay` ([compare](#comparehpp)), `paintCompositeTint` ([mask_overlays](#mask_overlayshpp)), `paintCropOverlay` ([crop_overlay](#crop_overlayhpp)), `paintCurve` ([curve_editor](#curve_editorhpp)), `paintFilmstrip` ([filmstrip](#filmstriphpp)), `paintHistogram` ([auto_tone_hist](#auto_tone_histhpp)), `paintHistogramBars` ([auto_tone_hist](#auto_tone_histhpp)), `paintLinearOutline` ([mask_brush](#mask_brushhpp)), `paintLinearTint` ([mask_brush](#mask_brushhpp)), `paintLuminosityTint` ([mask_overlays](#mask_overlayshpp)), `paintMaskCurve` ([mask_curve](#mask_curvehpp)), `paintMaskOverlay` ([mask_overlays](#mask_overlayshpp)), `paintPartOutline` ([mask_overlays](#mask_overlayshpp)), `paintPolygonOutline` ([mask_brush](#mask_brushhpp)), `paintRadialOutline` ([mask_brush](#mask_brushhpp)), `paintRadialTint` ([mask_brush](#mask_brushhpp)), `paintRectOutline` ([mask_brush](#mask_brushhpp)), `paintScope` ([auto_tone_hist](#auto_tone_histhpp)), `paintSelectedObjectPrompts` ([mask_overlays](#mask_overlayshpp)), `paintViewBars` ([canvas_view](#canvas_viewhpp)), `pasteMaskEffects` ([mask_list](#mask_listhpp)), `pasteSettings` ([presets](#presetshpp)), `pictureLabel` ([saved_edits](#saved_editshpp)), `pictureTexture` ([canvas_paint](#canvas_painthpp)), `pollLutPreviews` ([lut_pane](#lut_panehpp)), `polyClampCoord` ([mask_polygon](#mask_polygonhpp)), `polyDocPts` ([mask_polygon](#mask_polygonhpp)), `polygonBegin` ([mask_polygon](#mask_polygonhpp)), `polygonBodyHit` ([mask_polygon](#mask_polygonhpp)), `polygonDirty` ([mask_polygon](#mask_polygonhpp)), `polygonDragTo` ([mask_polygon](#mask_polygonhpp)), `polygonEditPts` ([mask_polygon](#mask_polygonhpp)), `polygonInView` ([masks](#maskshpp)), `polygonRightPress` ([mask_polygon](#mask_polygonhpp)), `polyVertexAt` ([mask_polygon](#mask_polygonhpp)), `previewTexture` ([canvas_paint](#canvas_painthpp))  
 **R** `radialGeom` ([mask_shapes](#mask_shapeshpp)), `radialInView` ([masks](#maskshpp)), `ratePhoto` ([meta_commands](#meta_commandshpp)), `rectGeom` ([mask_shapes](#mask_shapeshpp)), `rectHit` ([mask_shapes](#mask_shapeshpp)), `rectInView` ([masks](#maskshpp)), `redo` ([rotate](#rotatehpp)), `refreshHistogramIfStale` ([auto_tone_hist](#auto_tone_histhpp)), `refreshLuts` ([lut_pane](#lut_panehpp)), `refreshPresets` ([presets](#presetshpp)), `registerTextField` ([widgets](#widgetshpp)), `removeCrop` ([crop_tool](#crop_toolhpp)), `removeLut` ([lut_pane](#lut_panehpp)), `removeSelectedPart` ([mask_list](#mask_listhpp)), `renameSelectedMask` ([masks](#maskshpp)), `resetAllCurves` ([curve_editor](#curve_editorhpp)), `resetColorGrade` ([color_ui](#color_uihpp)), `resetColorMix` ([color_ui](#color_uihpp)), `resetCropSelection` ([crop](#crophpp)), `resetCurve` ([curve_editor](#curve_editorhpp)), `resetOrientation` ([rotate](#rotatehpp))  
-**S** `sameOwner` ([mask_overlays](#mask_overlayshpp)), `samplePreMaskColor` ([mask_brush](#mask_brushhpp)), `saveCurrentPreset` ([presets](#presetshpp)), `saveSidecar` ([saved_edits](#saved_editshpp)), `sectionLabel` ([panes/pane_helpers](#panespane_helpershpp)), `selectedIsBrush` ([masks](#maskshpp)), `selectedIsObject` ([virtual_copies](#virtual_copieshpp)), `selectedIsPolygon` ([masks](#maskshpp)), `selectedMask` ([masks](#maskshpp)), `selectedPart` ([masks](#maskshpp)), `selectedPartType` ([masks](#maskshpp)), `selectMask` ([masks](#maskshpp)), `selMask` ([masks](#maskshpp)), `selPart` ([masks](#maskshpp)), `setAngleDiscrete` ([rotate](#rotatehpp)), `setAngleFromSlider` ([rotate](#rotatehpp)), `setClipping` ([auto_tone_hist](#auto_tone_histhpp)), `setCornerMode` ([rotate](#rotatehpp)), `setCropAspect` ([crop](#crophpp)), `setCurveChannel` ([curve_editor](#curve_editorhpp)), `setDpr` ([canvas_view](#canvas_viewhpp)), `setLutAmount` ([lut_pane](#lut_panehpp)), `setMaskTintColor` ([masks](#maskshpp)), `setPartOp` ([mask_list](#mask_listhpp)), `setPhotoMeta` ([meta_commands](#meta_commandshpp)), `setSelectedObjectMap` ([virtual_copies](#virtual_copieshpp)), `setStatus` ([editor_state](#editor_statehpp)), `setZoom` ([canvas_view](#canvas_viewhpp)), `shapeInView` ([masks](#maskshpp)), `sidebarButton` ([widgets](#widgetshpp)), `sidecarPath` ([saved_edits](#saved_editshpp)), `splitFromX` ([compare](#comparehpp)), `starsText` ([filmstrip](#filmstriphpp)), `startExportBatch` ([export](#exporthpp)), `stopExport` ([export](#exporthpp)), `submitGeometryJob` ([geometry_worker](#geometry_workerhpp)), `swallowPress` ([widgets](#widgetshpp)), `syncBusy` ([sync](#synchpp)), `syncMaskNameField` ([masks](#maskshpp)), `syncSettings` ([sync](#synchpp)), `syncSource` ([crop](#crophpp))  
+**S** `sameOwner` ([mask_overlays](#mask_overlayshpp)), `samplePreMaskColor` ([mask_brush](#mask_brushhpp)), `saveCurrentPreset` ([presets](#presetshpp)), `saveSidecar` ([saved_edits](#saved_editshpp)), `sectionLabel` ([panes/pane_helpers](#panespane_helpershpp)), `selectedIsBrush` ([masks](#maskshpp)), `selectedIsObject` ([virtual_copies](#virtual_copieshpp)), `selectedIsPolygon` ([masks](#maskshpp)), `selectedMask` ([masks](#maskshpp)), `selectedPart` ([masks](#maskshpp)), `selectedPartType` ([masks](#maskshpp)), `selectMask` ([masks](#maskshpp)), `selMask` ([masks](#maskshpp)), `selPart` ([masks](#maskshpp)), `setAngleDiscrete` ([rotate](#rotatehpp)), `setAngleFromSlider` ([rotate](#rotatehpp)), `setClipping` ([auto_tone_hist](#auto_tone_histhpp)), `setCornerMode` ([rotate](#rotatehpp)), `setCropAspect` ([crop](#crophpp)), `setCurveChannel` ([curve_editor](#curve_editorhpp)), `setDpr` ([canvas_view](#canvas_viewhpp)), `setLutAmount` ([lut_pane](#lut_panehpp)), `setMaskTintColor` ([masks](#maskshpp)), `setPartOp` ([mask_list](#mask_listhpp)), `setPhotoMeta` ([meta_commands](#meta_commandshpp)), `setSelectedObjectMap` ([virtual_copies](#virtual_copieshpp)), `setStatus` ([editor_state](#editor_statehpp)), `setZoom` ([canvas_view](#canvas_viewhpp)), `shapeInView` ([masks](#maskshpp)), `sidebarButton` ([widgets](#widgetshpp)), `sidecarPath` ([saved_edits](#saved_editshpp)), `splitFromX` ([compare](#comparehpp)), `starsText` ([filmstrip](#filmstriphpp)), `startExportBatch` ([export](#exporthpp)), `stopExport` ([export](#exporthpp)), `submitGeometryJob` ([geometry_worker](#geometry_workerhpp)), `swallowPress` ([widgets](#widgetshpp)), `syncBusy` ([sync_busy](#sync_busyhpp)), `syncMaskNameField` ([masks](#maskshpp)), `syncSettings` ([sync](#synchpp)), `syncSource` ([crop](#crophpp))  
 **T** `tintFlag` ([masks](#maskshpp)), `titlebarIconBtn` ([widgets](#widgetshpp)), `toggleBefore` ([compare](#comparehpp)), `toggleChannelClipping` ([auto_tone_hist](#auto_tone_histhpp)), `toggleClipping` ([auto_tone_hist](#auto_tone_histhpp)), `toggleFilmstrip` ([filmstrip](#filmstriphpp)), `toggleSidebar` ([meta_commands](#meta_commandshpp)), `toggleSplit` ([compare](#comparehpp)), `toggleWbPicker` ([wb_picker](#wb_pickerhpp)), `typingInTextField` ([masks](#maskshpp))  
 **U** `undo` ([rotate](#rotatehpp)), `updateAnglePreview` ([rotate](#rotatehpp)), `updateImageFromAdjustments` ([render_update](#render_updatehpp)), `updatePreviewFromAdjustments` ([render_update](#render_updatehpp))  
 **V** `verifyAdjustmentSpecs` ([startup_checks](#startup_checkshpp)), `viewBarPress` ([canvas_view](#canvas_viewhpp)), `viewDragTo` ([canvas_view](#canvas_viewhpp)), `viewGeo` ([canvas_view](#canvas_viewhpp)), `viewLocal` ([canvas_view](#canvas_viewhpp)), `viewOrigin` ([canvas_view](#canvas_viewhpp)), `viewPanBegin` ([canvas_view](#canvas_viewhpp)), `viewThumb` ([canvas_view](#canvas_viewhpp))  
