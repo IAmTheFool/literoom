@@ -1,38 +1,18 @@
 // Literoom - the photo editor: UI and glue around the engine headers.
 //
-// Every header below includes what it uses, so this file lists only what
-// main() itself touches; the rest arrives through them.
+// Every header lives behind app/app_all.hpp; this file only holds main().
 
-// LITEROOM_NO_LITEUI_IMPL: set only by tests/odr_second_tu.cpp, the second
-// translation unit of the ODR check (liteui's implementation may be compiled into
-// exactly one TU of a program).
-// This define and the include after it must stay the FIRST thing in the file:
-// liteui.hpp turns into the library's implementation only if the define is
-// already visible the first time the header is included.
-#ifndef LITEROOM_NO_LITEUI_IMPL
+// The LiteUI implementation is compiled into exactly one translation unit of a
+// program: this one. The define and the include after it must stay the FIRST
+// thing in the file, because liteui.hpp turns into the library's implementation
+// only if the define is already visible the first time the header is included.
 #define LITEUI_IMPLEMENTATION
-#endif
 #include "liteui.hpp"
 
 #include <utility> // std::move
 #include <vector>  // std::vector<Activity>
 
-#include "app/canvas_view.hpp"    // setDpr
-#include "app/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
-#include "app/editor_state.hpp"   // state.openMenu
-#include "app/saved_edits.hpp"    // flushSidecar
-#include "app/startup_checks.hpp" // verifyAdjustmentSpecs
-#include "app/widgets.hpp"        // applyClickCursors
-#include "app/workers.hpp"        // workers(), WorkersShutdownGuard
-
-#include "app/shell/activity_bar.hpp"    // buildActivityBar
-#include "app/shell/center_column.hpp"   // buildCenterColumn
-#include "app/shell/mask_panel.hpp"      // addMaskPanel
-#include "app/shell/shortcuts.hpp"       // installShortcuts
-#include "app/shell/sidebar.hpp"         // buildSidebar
-#include "app/shell/sidebar_divider.hpp" // buildSidebarDivider
-#include "app/shell/status_bar.hpp"      // buildStatusBar
-#include "app/shell/titlebar.hpp"        // buildTitlebar
+#include "app/app_all.hpp"
 
 int main() {
   verifyAdjustmentSpecs();

@@ -1,7 +1,6 @@
 // lut_pane_test.cpp - the LUTs pane's logic, without a window.
 //
-// Like golden_render_test.cpp, this compiles src/main.cpp itself into the test (its main() renamed:
-// everything in it is static, so this is the only way to reach it) and drives the same functions the
+// Like golden_render_test.cpp, this compiles the app headers (app/app_all.hpp) into the test and drives the same functions the
 // pane's buttons and the per-frame poll call: refreshLuts, pollLutPreviews, applyLutRow, removeLut,
 // importLutPaths, the status and detail texts. No view is built and nothing is painted; the file
 // picker is never opened (importLuts, the thin wrapper around it, is not called).
@@ -40,9 +39,7 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
-#define main literoom_app_main
-#include "main.cpp"
-#undef main
+#include "app/app_all.hpp"
 #endif
 
 #include "check.hpp"

@@ -1,17 +1,15 @@
 // tests/odr_second_tu.cpp - the SECOND translation unit of the ODR check
-// (literoom_odr_test, see CMakeLists.txt). It includes src/main.cpp exactly like
+// (literoom_odr_test, see CMakeLists.txt). It includes app/app_all.hpp exactly like
 // tests/odr_first_tu.cpp does, so it sees the same app headers in the same order
 // with no include list to keep in sync, but it must not compile the liteui
-// implementation a second time: LITEROOM_NO_LITEUI_IMPL tells main.cpp so.
-#define LITEROOM_NO_LITEUI_IMPL
+// implementation a second time: it never defines LITEUI_IMPLEMENTATION.
 #include "liteui.hpp"
 #include "mask/sam_segmenter.hpp"
 #include "io/exif.hpp"
 #include "io/minijson.hpp"
 #include "detail/detail_layer.hpp"
 #include "detail/neighbor_fx.hpp"
-// main.cpp's own includes, pulled in first so that the `main` macro below
-// renames only main.cpp's main().
+// Standard headers the app headers use (kept for the probes below).
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -35,9 +33,7 @@
 #include <variant>
 #include <vector>
 
-#define main literoom_app_main_second_tu
-#include "main.cpp"
-#undef main
+#include "app/app_all.hpp"
 
 #include "odr_probe.hpp"
 
@@ -48,5 +44,8 @@ OdrProbe odrProbeSecondTu() {
                   &exportRun,
                   &kCropAspects,
                   reinterpret_cast<void (*)()>(&setStatus),
-                  reinterpret_cast<void (*)()>(&currentLutStatus)};
+                  reinterpret_cast<void (*)()>(&currentLutStatus),
+                  &uiState,
+                  &gAdjustTab,
+                  &gTextFields};
 }

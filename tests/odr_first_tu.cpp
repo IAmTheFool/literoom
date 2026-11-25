@@ -1,7 +1,7 @@
 // tests/odr_first_tu.cpp - the FIRST translation unit of the ODR check
-// (literoom_odr_test, see CMakeLists.txt): src/main.cpp compiled into the test
-// with its main() renamed, like golden_render_test.cpp and lut_pane_test.cpp do,
-// plus the real main() of this executable.
+// (literoom_odr_test, see CMakeLists.txt): the app headers (app/app_all.hpp, the
+// include list of main.cpp) compiled into the test, like golden_render_test.cpp
+// and lut_pane_test.cpp do, plus the real main() of this executable.
 //
 // The test never starts the editor. It asks both translation units for the
 // addresses of the app's shared objects and functions (tests/odr_probe.hpp) and
@@ -15,8 +15,7 @@
 #include "io/minijson.hpp"
 #include "detail/detail_layer.hpp"
 #include "detail/neighbor_fx.hpp"
-// main.cpp's own includes, pulled in first so that the `main` macro below
-// renames only main.cpp's main().
+// Standard headers the app headers use (kept for the probes below).
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -39,9 +38,7 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
-#define main literoom_app_main_first_tu
-#include "main.cpp"
-#undef main
+#include "app/app_all.hpp"
 
 #include "odr_probe.hpp"
 
@@ -52,7 +49,10 @@ static OdrProbe odrProbeFirstTu() {
                   &exportRun,
                   &kCropAspects,
                   reinterpret_cast<void (*)()>(&setStatus),
-                  reinterpret_cast<void (*)()>(&currentLutStatus)};
+                  reinterpret_cast<void (*)()>(&currentLutStatus),
+                  &uiState,
+                  &gAdjustTab,
+                  &gTextFields};
 }
 
 int main() {
@@ -72,6 +72,9 @@ int main() {
   check("crop aspects table", a.cropAspects == b.cropAspects);
   check("setStatus()", a.setStatusFn == b.setStatusFn);
   check("currentLutStatus()", a.lutStatusFn == b.lutStatusFn);
+  check("UI state", a.uiState == b.uiState);
+  check("Adjust tab (gAdjustTab)", a.adjustTab == b.adjustTab);
+  check("text-field list", a.textFields == b.textFields);
 
   if (bad != 0) {
     std::fprintf(stderr,

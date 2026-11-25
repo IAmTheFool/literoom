@@ -22,9 +22,9 @@
 // 77 = no golden file recorded yet (CTest shows "skipped").
 
 // ---------------------------------------------------------------------------
-// What is under test. Phase 0 (today): main.cpp itself, compiled as part of
-// this translation unit with its main() renamed - everything in it is static,
-// so this is the only way to reach it. After the split, build with
+// What is under test. Today: the app headers (app/app_all.hpp, the include list
+// of main.cpp), compiled into this translation unit. Once the engine is split
+// from the app, build with
 // -DGOLDEN_USE_ENGINE_HEADERS and point the include at the new aggregate
 // header; nothing else in this file should need to change.
 // ---------------------------------------------------------------------------
@@ -38,8 +38,12 @@
 #include "io/minijson.hpp"
 #include "detail/detail_layer.hpp"
 #include "detail/neighbor_fx.hpp"
-// main.cpp's own includes, pulled in first so that the `main` macro below
-// can't touch any of them.
+// Standard headers this file uses itself (they used to arrive through main.cpp's
+// include list).
+#include <cstdint>
+#include <cstring>
+#include <sstream>
+#include <string>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -62,9 +66,7 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
-#define main literoom_app_main
-#include "main.cpp"
-#undef main
+#include "app/app_all.hpp"
 #endif
 
 namespace golden
