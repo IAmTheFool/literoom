@@ -11,8 +11,8 @@
 
 #include "app/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
-#include "app/lut_pane.hpp" // gLuts, refreshLuts, importLuts, lutCurrentText,
-                            // setLutAmount, removeLut
+#include "app/controller/controller.hpp" // controller.look
+#include "app/lut_pane.hpp" // gLuts, lutCurrentText
 #include "app/mask_widgets.hpp" // buildLutRow
 #include "app/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
 #include "core/adjustments.hpp" // AdjId
@@ -22,7 +22,7 @@
 // / Rec.709 pictures). Click one to apply it (one undo step); LUT Amount sets
 // its strength. Import copies files into the library folder. Each row
 // previews the open picture under that LUT (made on a background worker; see
-// pollLutPreviews). The list is re-read each time the pane is opened.
+// controller.look.pollLutPreviews). The list is re-read each time the pane is opened.
 inline View buildLutsPane() {
   View lutsPane;
   lutsPane.style.width = Size::full();
@@ -32,7 +32,7 @@ inline View buildLutsPane() {
     static bool wasShown = false;
     const bool shown = state.ui.activeActivity == kLutsActivity;
     if (shown && !wasShown)
-      refreshLuts();
+      controller.look.refreshLuts();
     wasShown = shown;
     return shown ? Display::Flex : Display::None;
   });
@@ -49,7 +49,8 @@ inline View buildLutsPane() {
   lutsHint.style.margin = EdgeInsets{0, 0, 6, 0};
   lutsPane.addChild(std::move(lutsHint));
 
-  lutsPane.addChild(sidebarButton("Import LUT...", importLuts, {}, true));
+  lutsPane.addChild(sidebarButton("Import LUT...", [] { controller.look.importLuts(); },
+                                  {}, true));
 
   Text lutsCurrent;
   lutsCurrent.label = std::function<std::string()>(
@@ -65,7 +66,7 @@ inline View buildLutsPane() {
     s.lo = 0.0f;
     s.hi = 100.0f;
     s.get = [] { return state.editor.adjust.get(AdjId::LutAmount); };
-    s.set = [](float v) { setLutAmount(v); };
+    s.set = [](float v) { controller.look.setLutAmount(v); };
     s.format = [](float v) {
       return std::to_string(static_cast<int>(std::lround(v)));
     };
@@ -78,7 +79,7 @@ inline View buildLutsPane() {
     amountBox.addChild(buildSliderRow(s));
     lutsPane.addChild(std::move(amountBox));
   }
-  lutsPane.addChild(sidebarButton("Remove LUT", removeLut, {}, false, [] {
+  lutsPane.addChild(sidebarButton("Remove LUT", [] { controller.look.removeLut(); }, {}, false, [] {
     return !state.editor.adjust.lut().empty() && !state.editor.dragging;
   }));
 

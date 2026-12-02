@@ -25,7 +25,7 @@
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/filmstrip.hpp"        // starsText, kLabelDisplay
 #include "app/lut_pane.hpp"         // dropLutCache, noteLutProblem,
-                                    // backUpIgnoredSidecar, pollLutPreviews
+                                    // backUpIgnoredSidecar
 #include "app/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/segmentation.hpp"     // collectSegmentJob
 #include "app/state/state.hpp"      // state, setStatus, clearStatus, applyZoomDev
@@ -171,15 +171,15 @@ public:
   // background job. Idempotent: the main canvas and the histogram canvas both
   // call it from their dirty polls; whichever is polled first does the work, so
   // the histogram never lags a frame behind the picture. Call it before
-  // UiController::recomputeIfStale(). ExportController::collectExportJob() is
-  // polled next to it, not from here.
+  // UiController::recomputeIfStale(). The LUT previews (LookController::
+  // pollLutPreviews) and ExportController::collectExportJob() are polled next
+  // to it by pumpFrame(), not from here.
   void pump() {
     collectFullRender();  // a finished background render, if any
     collectGeometryJob(); // a finished background geometry rebuild, if any
     collectDecodeJob();   // a finished background file decode, if any
     collectSegmentJob();  // object segmentation (mask code)
     collectSyncJob();     // a finished Sync Settings / batch rating, if any
-    pollLutPreviews();    // LUT previews: results in, a new batch when needed
     autosaveSidecar();    // a finished change, once the mouse is released
 
     EditorState &e = state.editor;

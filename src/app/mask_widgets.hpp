@@ -21,8 +21,8 @@
                                     // kSnapshotsActivity, kLutsActivity
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry,
-                                         // controller.look.applyPreset
-#include "app/lut_pane.hpp"         // gLuts, applyLutRow, lutRowDetail
+                                         // controller.look.applyPreset, applyLutRow
+#include "app/lut_pane.hpp"         // gLuts, lutRowDetail
 #include "app/masks.hpp"            // selMask, selectMask
 #include "color/lut3d.hpp"          // LutRef
 #include "io/file_utils.hpp"        // filmLower
@@ -165,7 +165,7 @@ inline View buildLutRow(size_t i) {
   b.style.borderWidth =
       std::function<float()>([isCur] { return isCur() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
-  b.onClick = [i] { applyLutRow(i); };
+  b.onClick = [i] { controller.look.applyLutRow(i); };
 
   // The preview. A click on it bubbles up to the row.
   View thumb;

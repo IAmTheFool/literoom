@@ -12,7 +12,8 @@
 //   controller.exporter  the Export pane's settings and the export actions
 //                        (export_controller.hpp)
 //   controller.look      the look: tone curves, Color Mixer / Grading,
-//                        presets, Copy / Paste Settings (look_controller.hpp)
+//                        presets, Copy / Paste Settings, LUTs
+//                        (look_controller.hpp)
 //
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. The one dependency between them is
@@ -23,15 +24,15 @@
 // constructor below. Member order below matters:
 // `library` is declared (and so constructed) first.
 //
-// Per frame, call pumpFrame() once before painting: it runs the editor's pump
-// and the export batch's poll. The histogram canvas then calls
+// Per frame, call pumpFrame() once before painting: it runs the editor's pump,
+// the LUT preview poll and the export batch's poll. The histogram canvas then calls
 // controller.ui.recomputeIfStale().
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
 // the mask files, ...) include it too. The old free-function logic headers
 // (render_update, rotate, crop, export, meta_commands, ...) are gone: what they
-// did is in the four controllers. Masks, LUTs and virtual copies have no
+// did is in the four controllers. Masks and virtual copies have no
 // controller yet and still run through their own free functions, which reach the pipeline through controller.editor
 // (beginDrag / endDrag, refreshImage, flushSidecar) and controller.library
 // (insertEntry, removeEntry, openIndex).
@@ -73,5 +74,6 @@ inline Controller controller;
 // main canvas and the histogram canvas may both call it.
 inline void pumpFrame() {
   controller.editor.pump();
+  controller.look.pollLutPreviews();
   controller.exporter.collectExportJob();
 }

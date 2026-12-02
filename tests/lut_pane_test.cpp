@@ -1,8 +1,8 @@
 // lut_pane_test.cpp - the LUTs pane's logic, without a window.
 //
 // Like golden_render_test.cpp, this compiles the app headers (app/app_all.hpp) into the test and drives the same functions the
-// pane's buttons and the per-frame poll call: refreshLuts, pollLutPreviews, applyLutRow, removeLut,
-// importLutPaths, the status and detail texts. No view is built and nothing is painted; the file
+// pane's buttons and the per-frame poll call (controller.look): refreshLuts, pollLutPreviews, applyLutRow,
+// removeLut, importLutPaths, the status and detail texts. No view is built and nothing is painted; the file
 // picker is never opened (importLuts, the thin wrapper around it, is not called).
 //
 // A real LUT library in a temp folder, the real preview worker, the real renderer. Every wait has a
@@ -144,7 +144,7 @@ static bool pump(Pred done)
   const auto t0 = std::chrono::steady_clock::now();
   for (;;)
   {
-    pollLutPreviews();
+    controller.look.pollLutPreviews();
     if (done())
       return true;
     if (std::chrono::steady_clock::now() - t0 > kWait)
@@ -203,7 +203,7 @@ static void testLutPane()
   gLutsLoaded = false;
 
   // ---- the list ----
-  refreshLuts();
+  controller.look.refreshLuts();
   CHECK(gLutsLoaded && gLuts.size() == 4);
   CHECK(gLuts.size() == 4 && gLuts[0].entry.name == "A invert" && gLuts[1].entry.name == "B warm" &&
         gLuts[2].entry.name == "C SLog3 look" && gLuts[3].entry.name == "D broken");
@@ -228,52 +228,52 @@ static void testLutPane()
 
   // Nothing changed: no new batch.
   const uint64_t serial0 = gLutSerial;
-  pollLutPreviews();
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial0);
 
   // ---- applying a LUT ----
   CHECK(lutCurrentText() == "No LUT on this picture");
   state.editor.dirty = false;
-  applyLutRow(indexOf("B warm"));
+  controller.look.applyLutRow(indexOf("B warm"));
   CHECK(state.editor.adjust.lut().name == "B warm" && state.editor.adjust.lut().hash == fileHash(b->entry.path));
   CHECK(state.editor.adjust.get(AdjId::LutAmount) == 100.0f && state.editor.adjust.lutStatus() == LutStatus::Ok);
   CHECK(state.ui.statusMsg == "Applied LUT: B warm" && !state.ui.statusIsError);
   CHECK(state.editor.adjustDirty && state.editor.dirty); // the render and the repaint are asked for
   CHECK(lutCurrentText() == "LUT: B warm");
   CHECK(state.editor.adjust.buildRenderParams().color.lut.any());
-  pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
+  controller.look.pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
   CHECK(gLutSerial == serial0);
 
   // The very same LUT again: nothing happens.
   state.editor.adjustDirty = false;
-  applyLutRow(indexOf("B warm"));
+  controller.look.applyLutRow(indexOf("B warm"));
   CHECK(state.ui.statusMsg == "Already using the LUT B warm" && !state.editor.adjustDirty);
   // A broken row can't be applied, and says why.
-  applyLutRow(indexOf("D broken"));
+  controller.look.applyLutRow(indexOf("D broken"));
   CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Can't use D broken: ", 0) == 0 &&
         state.editor.adjust.lut().name == "B warm");
   // Out-of-range rows and a busy drag are ignored.
-  applyLutRow(1000);
+  controller.look.applyLutRow(1000);
   state.editor.dragging = true;
-  applyLutRow(indexOf("A invert"));
+  controller.look.applyLutRow(indexOf("A invert"));
   state.editor.dragging = false;
   CHECK(state.editor.adjust.lut().name == "B warm");
 
   // Another LUT replaces it, keeping the amount the user had set.
-  setLutAmount(60.0f); // as the slider does
-  applyLutRow(indexOf("A invert"));
+  controller.look.setLutAmount(60.0f); // as the slider does
+  controller.look.applyLutRow(indexOf("A invert"));
   CHECK(state.editor.adjust.lut().name == "A invert" && state.editor.adjust.get(AdjId::LutAmount) == 60.0f);
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial0); // still current: the slider and the pick are the pane's own changes
 
   // ---- an edit made elsewhere makes the previews stale ----
   state.editor.adjust.set(AdjId::Exposure, 15.0f);
   state.editor.dragging = true; // ...but not in the middle of a drag
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial0);
   state.editor.dragging = false;
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial0 + 1);
   const uint64_t pv = gLuts[0].paintVersion;
   CHECK(pump([&]
@@ -281,23 +281,23 @@ static void testLutPane()
   const uint64_t serial1 = gLutSerial;
   // The pane's own change made BEFORE the stale one was handled does not hide it.
   state.editor.adjust.set(AdjId::Contrast, 10.0f); // elsewhere
-  applyLutRow(indexOf("B warm"));           // the pane
-  pollLutPreviews();
+  controller.look.applyLutRow(indexOf("B warm"));           // the pane
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
   CHECK(pump(allSettled));
 
   // A closed pane or no picture: nothing is started.
   state.editor.adjust.set(AdjId::Contrast, 20.0f);
   state.ui.activeActivity = 0;
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
   state.ui.activeActivity = kLutsActivity;
   const auto keepOriginal = state.editor.original;
   state.editor.original = nullptr;
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
   state.editor.original = keepOriginal;
-  pollLutPreviews(); // back: it catches up
+  controller.look.pollLutPreviews(); // back: it catches up
   CHECK(gLutSerial == serial1 + 2);
   CHECK(pump(allSettled));
 
@@ -305,22 +305,22 @@ static void testLutPane()
   const auto pic2 = makePicture(160, 120);
   state.editor.source = pic2;
   state.editor.original = pic2;
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial1 + 3);
   CHECK(!gLuts[0].thumb && !gLuts[1].thumb);
   CHECK(pump(allSettled));
   CHECK(gLuts[0].thumb && gLuts[0].thumb->width <= kFilmThumbW);
   state.editor.source = pic;
   state.editor.original = pic;
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(pump(allSettled));
 
   // ---- removing it ----
   const size_t before = state.editor.adjust.historySize();
-  removeLut();
+  controller.look.removeLut();
   CHECK(state.editor.adjust.lut().empty() && state.editor.adjust.get(AdjId::LutAmount) == 0.0f);
   CHECK(state.ui.statusMsg == "Removed the LUT" && state.editor.adjust.historySize() == before + 1);
-  removeLut(); // nothing to remove
+  controller.look.removeLut(); // nothing to remove
   CHECK(state.editor.adjust.historySize() == before + 1);
   state.editor.adjust.undo();
   CHECK(state.editor.adjust.lut().name == "B warm" && state.editor.adjust.get(AdjId::LutAmount) == 60.0f);
@@ -331,20 +331,20 @@ static void testLutPane()
   writeText(bad, "not a cube");
   writeText(log, invertCube(4));
   const uint64_t serial2 = gLutSerial;
-  importLutPaths({});
+  controller.look.importLutPaths({});
   CHECK(gLuts.size() == 4 && gLutSerial == serial2); // nothing chosen: nothing happens
-  importLutPaths({good});
+  controller.look.importLutPaths({good});
   CHECK(gLuts.size() == 5 && rowNamed("D import") && state.ui.statusMsg == "Imported LUT: D import" && !state.ui.statusIsError);
   CHECK(fs::exists(fsPath(lutPath(lib.root(), "D import"))));
-  importLutPaths({bad});
+  controller.look.importLutPaths({bad});
   CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0 && gLuts.size() == 5);
-  importLutPaths({other.path("Zed.cube"), other.path("Yee.cube")});
+  controller.look.importLutPaths({other.path("Zed.cube"), other.path("Yee.cube")});
   CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0);
   writeText(other.path("F second.cube"), sameCube(5));
-  importLutPaths({other.path("F second.cube"), bad});
+  controller.look.importLutPaths({other.path("F second.cube"), bad});
   CHECK(!state.ui.statusIsError || state.ui.statusMsg.find("skipped") != std::string::npos);
   CHECK(state.ui.statusMsg.find("Imported LUT: F second") == 0 && state.ui.statusMsg.find("1 skipped") != std::string::npos && gLuts.size() == 6);
-  importLutPaths({log});
+  controller.look.importLutPaths({log});
   CHECK(state.ui.statusIsError && state.ui.statusMsg == "E SLog3 to 709 may expect camera-log input and look wrong on this picture");
   CHECK(gLuts.size() == 7 && rowNamed("E SLog3 to 709"));
   // The previews of the new list are made (the list changed, so everything is made again).
@@ -352,27 +352,27 @@ static void testLutPane()
   CHECK(rowNamed("D import")->thumb && rowNamed("E SLog3 to 709")->warning.size() > 0);
   // Importing the same file again changes nothing in the list.
   const size_t n = gLuts.size();
-  importLutPaths({good});
+  controller.look.importLutPaths({good});
   CHECK(gLuts.size() == n && state.ui.statusMsg == "Imported LUT: D import");
 
   // ---- re-reading an unchanged folder keeps what is known (the pane is opened again) ----
   const uint64_t serial3 = gLutSerial;
   const auto thumbBefore = rowNamed("B warm")->thumb;
   const uint64_t paintBefore = rowNamed("B warm")->paintVersion;
-  refreshLuts();
+  controller.look.refreshLuts();
   CHECK(gLuts.size() == n && rowNamed("B warm")->thumb == thumbBefore && rowNamed("B warm")->paintVersion == paintBefore);
   CHECK(rowNamed("B warm")->entry.size == 5 && rowNamed("B warm")->entry.hash != 0);
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial3); // no new batch: nothing changed
   // A file that comes or goes does start one.
   writeText(lutPath(lib.root(), "G late"), sameCube(2));
-  refreshLuts();
+  controller.look.refreshLuts();
   CHECK(gLuts.size() == n + 1);
-  pollLutPreviews();
+  controller.look.pollLutPreviews();
   CHECK(gLutSerial == serial3 + 1);
   CHECK(pump(allSettled));
   CHECK(deleteLutFile(lutPath(lib.root(), "G late")));
-  refreshLuts();
+  controller.look.refreshLuts();
   CHECK(gLuts.size() == n && !rowNamed("G late"));
   CHECK(pump(allSettled));
 

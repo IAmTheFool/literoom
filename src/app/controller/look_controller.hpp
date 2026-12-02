@@ -12,24 +12,39 @@
 //   color     resetColorMix, editGrade / endGradeDrag, resetColorGrade
 //   presets   refreshPresets, applyPreset, saveCurrentPreset,
 //             deleteSelectedPreset, copySettings, pasteSettings
+//   LUTs      refreshLuts, pollLutPreviews, applyLutRow, removeLut,
+//             setLutAmount, importLutPaths, importLuts   (the rows and the
+//             preview bookkeeping are app/lut_pane.hpp)
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
 
 #include <cstddef>    // size_t
+#include <cstdint>    // uint64_t
 #include <functional> // std::function
 #include <string>     // std::string
 #include <utility>    // std::move
+#include <vector>     // std::vector
 
-#include "app/constants.hpp"           // kPresetRows
+#include "liteui.hpp"                    // openFilesPicker
+
+#include "app/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
+#include "app/lut_pane.hpp"           // gLuts, LutRow, gLutBuilt, ..., lutPreviewsCurrent,
+                                       // dropLutCache, lutReason
 #include "app/saved_edits.hpp"         // pictureLabel
 #include "app/state/state.hpp"         // state, setStatus
+#include "app/workers.hpp"             // workers().lutPreview
 #include "color/color_grade.hpp"       // ColorGrade
+#include "color/lut3d.hpp"             // LutRef
+#include "core/adjustments.hpp"        // AdjId
 #include "color/curves.hpp"            // CurvePoint(s), kCurveMaxPoints, curveInsert,
                                        // curveMovePoint, curveRemove, identityCurve
 #include "io/file_utils.hpp"           // baseName
+#include "io/lut_library.hpp"          // LutEntry, LutResolved, acquireLut, importLutFile,
+                                       // listLutEntries, lutDir
+#include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 #include "io/preset.hpp"               // Preset, presetDir, listPresetFiles,
                                        // loadPresetFile, savePresetFile,
                                        // deletePresetFile, sanitizePresetName
@@ -258,6 +273,195 @@ public:
     setStatus("Pasted settings from " + state.ui.clipboard.settingsFrom, false);
   }
 
+  // ---------------- 3D LUTs ----------------
+  // The LUTs pane's actions (the data is lut_pane.hpp: gLuts and friends).
+
+  // Lists the library folder afresh. Rows keep what is known about a file that is
+  // still there (its preview, size, warning), and the previews are only made
+  // again when the list itself changed.
+  void refreshLuts() {
+    std::vector<std::string>
+        oldPaths; // taken before the rows are moved from below
+    for (const LutRow &o : gLuts)
+      oldPaths.push_back(o.entry.path);
+    std::vector<LutRow> old = std::move(gLuts);
+    gLuts.clear();
+    for (LutEntry &e : listLutEntries(lutDir())) {
+      if (gLuts.size() >= kLutRows)
+        break;
+      LutRow r;
+      r.entry = std::move(e);
+      r.paintVersion = ++gLutPaintCounter;
+      for (LutRow &o : old)
+        if (o.entry.path == r.entry.path) {
+          r = std::move(o); // same file: keep its preview, hash and size (and its
+                            // paint version)
+          break;
+        }
+      gLuts.push_back(std::move(r));
+    }
+    bool same = oldPaths.size() == gLuts.size();
+    for (size_t i = 0; same && i < gLuts.size(); ++i)
+      same = gLuts[i].entry.path == oldPaths[i];
+    gLutsLoaded = true;
+    if (!same) { // a file came or went (an import, or one removed by hand): make
+                 // the previews again
+      workers().lutPreview.cancel();
+      gLutBuilt.valid = false;
+    }
+    state.editor.markDirty();
+  }
+
+  // The LUT Amount slider's setter. The previews show every LUT at 100 %,
+  // whatever the amount is, so moving it keeps them current.
+  void setLutAmount(float v) {
+    const bool current = lutPreviewsCurrent();
+    state.editor.adjust.set(AdjId::LutAmount, v);
+    lutPreviewsFollow(current);
+  }
+
+  // Once per frame (pumpFrame() calls it right after the editor's pump): takes
+  // in the previews the worker has made, and, with the pane open, starts a new batch when the list or the
+  // picture's look has changed since the last.
+  void pollLutPreviews() {
+    for (LutPreviewResult &r : workers().lutPreview.collect()) {
+      if (r.serial != gLutSerial)
+        continue; // a batch that was replaced
+      for (LutRow &row : gLuts)
+        if (row.entry.path == r.path) {
+          row.entry.hash = r.hash;
+          row.entry.size = r.size;
+          row.thumb = std::move(r.thumb);
+          row.error = std::move(r.error);
+          row.warning = std::move(r.warning);
+          row.paintVersion = ++gLutPaintCounter;
+          state.editor.markDirty();
+          break;
+        }
+    }
+    if (state.ui.activeActivity != kLutsActivity)
+      return;
+    if (!gLutsLoaded)
+      refreshLuts();
+    if (!state.editor.original || !state.editor.source || state.editor.dragging || gLuts.empty())
+      return; // no picture: the list is just names
+    if (lutPreviewsCurrent())
+      return;
+    if (gLutBuilt.valid && gLutBuilt.source != state.editor.source.get())
+      for (LutRow &row : gLuts) { // another picture: what is shown is wrong until
+                                  // the new previews arrive
+        row.thumb.reset();
+        row.paintVersion = ++gLutPaintCounter;
+      }
+    LutPreviewJob job;
+    job.serial = ++gLutSerial;
+    job.base = state.editor.previewBase ? state.editor.previewBase : state.editor.source;
+    job.params = state.editor.adjust.buildRenderParams();
+    for (const LutRow &row : gLuts)
+      job.items.push_back(row.entry);
+    workers().lutPreview.submit(std::move(job));
+    gLutBuilt = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
+    state.editor.markDirty();
+  }
+
+  // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
+  // History.
+  void applyLutRow(size_t i) {
+    if (state.editor.dragging || !state.editor.original || i >= gLuts.size())
+      return;
+    const LutRow &row = gLuts[i];
+    if (!row.error.empty()) {
+      setStatus("Can't use " + row.entry.name + ": " + lutReason(row.error),
+                true);
+      return;
+    }
+    // The hash that goes into the edit is the file's own, as the library reads it
+    // now.
+    const LutResolved res = acquireLut(LutRef{row.entry.name, 0});
+    if (!res.lut) {
+      setStatus("Couldn't read the LUT " + row.entry.name, true);
+      return;
+    }
+    const bool current = lutPreviewsCurrent();
+    if (!state.editor.adjust.setLut(LutRef{row.entry.name, res.hash})) {
+      setStatus("Already using the LUT " + row.entry.name, false);
+      return;
+    }
+    lutPreviewsFollow(current);
+    state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
+    state.editor.markDirty();
+    setStatus("Applied LUT: " + row.entry.name, false);
+  }
+
+  // Takes the LUT off the picture (and its amount back to 0): one undo step,
+  // "Remove LUT".
+  void removeLut() {
+    if (state.editor.dragging || !state.editor.original)
+      return;
+    const bool current = lutPreviewsCurrent();
+    if (!state.editor.adjust.setLut(LutRef{}))
+      return;
+    lutPreviewsFollow(current);
+    state.editor.markAdjustDirty();
+    state.editor.markDirty();
+    setStatus("Removed the LUT", false);
+  }
+
+  // Copies .cube files into the library (see importLutFile) and re-lists it; says
+  // what happened in the status bar.
+  void importLutPaths(const const std::vector<std::string> &files) {
+    if (files.empty())
+      return;
+    size_t ok = 0, bad = 0;
+    std::string lastName, firstError, logName;
+    for (const std::string &f : files) {
+      LutEntry e;
+      std::string warning, err;
+      if (importLutFile(f, lutDir(), &e, &warning, &err)) {
+        ++ok;
+        lastName = e.name;
+        if (!warning.empty() && logName.empty())
+          logName = e.name;
+      } else {
+        ++bad;
+        if (firstError.empty())
+          firstError = err;
+      }
+    }
+    dropLutCache();
+    refreshLuts();
+    if (ok == 0) {
+      setStatus("Couldn't import: " + firstError, true);
+      return;
+    }
+    if (!logName.empty()) // not a refusal: it is imported, it may just look wrong
+                          // on this kind of picture
+    {
+      setStatus(logName +
+                    " may expect camera-log input and look wrong on this picture",
+                true);
+      return;
+    }
+    std::string msg = ok == 1 ? "Imported LUT: " + lastName
+                              : "Imported " + std::to_string(ok) + " LUTs";
+    if (bad > 0)
+      msg += " (" + std::to_string(bad) + " skipped: " + firstError + ")";
+    setStatus(msg, bad > 0);
+  }
+
+  void importLuts() {
+    importLutPaths(openFilesPicker(
+        "Import LUTs", {{"3D LUTs", "*.cube"}, {"All Files", "*.*"}}));
+  }
+
 private:
   EditorController &editor_;
+
+  // Call after a change made by the LUTs pane itself (`wasCurrent` =
+  // lutPreviewsCurrent() just before it): the previews do not depend on it, so
+  // they stay current. An unrelated edit made in between keeps them stale.
+  void lutPreviewsFollow(bool wasCurrent) {
+    if (wasCurrent)
+      gLutBuilt.version = state.editor.adjust.version();
+  }
 };
