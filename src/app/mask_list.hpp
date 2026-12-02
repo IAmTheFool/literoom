@@ -5,10 +5,9 @@
 #include <string>  // std::string, std::to_string
 #include <utility> // std::swap
 
-#include "app/editor_state.hpp"   // inline EditorState state, MaskUi, setStatus
+#include "app/state/state.hpp"
 #include "app/masks.hpp"          // selMask, selPart, selectedMask, selectMask, maskEditDiscrete
 #include "app/render_update.hpp"  // updateImageFromAdjustments
-#include "app/ui_state.hpp"       // inline UiState uiState, MaskEffects
 #include "app/virtual_copies.hpp" // newMaskShape, objectPrefetch
 #include "mask/mask.hpp"          // Mask, MaskSet, MaskPart, MaskOp, MaskType, limits
 
@@ -18,7 +17,7 @@ inline void duplicateSelectedMask() {
   const int i = selMask();
   if (i < 0)
     return;
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   if (ms.size() >= kMaxMasks) {
     setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
     return;
@@ -27,11 +26,11 @@ inline void duplicateSelectedMask() {
   if (!maskNameBlank(copy.name))
     copy.name = sanitizeMaskName(copy.name + " copy");
   ms.insert(ms.begin() + i + 1, copy);
-  state.adjust.setMasks(ms, -1);
+  state.editor.adjust.setMasks(ms, -1);
   selectMask(i + 1);
-  state.mask.part = 0;
+  state.editor.mask.part = 0;
   updateImageFromAdjustments();
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // Masks apply in list order (later ones on top, and a luminosity range sees
@@ -39,31 +38,31 @@ inline void duplicateSelectedMask() {
 inline void moveSelectedMask(int dir) {
   const int i = selMask();
   const int j = i + dir;
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   if (i < 0 || j < 0 || j >= static_cast<int>(ms.size()))
     return;
   std::swap(ms[static_cast<size_t>(i)], ms[static_cast<size_t>(j)]);
-  state.adjust.setMasks(ms, -1);
+  state.editor.adjust.setMasks(ms, -1);
   selectMask(j);
   updateImageFromAdjustments();
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 inline void copyMaskEffects() {
   const Mask *m = selectedMask();
   if (!m)
     return;
-  uiState.clipboard.maskEffects =
+  state.ui.clipboard.maskEffects =
       MaskEffects{m->amount, m->adj, m->mix, m->grade, m->curves};
   setStatus("Mask effects copied", false);
 }
 
 inline void pasteMaskEffects() {
-  if (!uiState.clipboard.maskEffects) {
+  if (!state.ui.clipboard.maskEffects) {
     setStatus("Copy a mask's effects first", true);
     return;
   }
-  const MaskEffects fx = *uiState.clipboard.maskEffects;
+  const MaskEffects fx = *state.ui.clipboard.maskEffects;
   maskEditDiscrete([&](Mask &m) {
     m.amount = fx.amount;
     m.adj = fx.adj;
@@ -84,7 +83,7 @@ inline void addPart(MaskType t) {
   const auto shape = newMaskShape(t);
   if (!shape)
     return;
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   Mask &m = ms[static_cast<size_t>(i)];
   if (m.parts.size() >= kMaxMaskParts) {
     setStatus("Part limit reached (" + std::to_string(kMaxMaskParts) + ")",
@@ -92,11 +91,11 @@ inline void addPart(MaskType t) {
     return;
   }
   m.parts.push_back(MaskPart{*shape, MaskOp::Add});
-  state.adjust.setMasks(ms, -1);
-  state.mask.part = static_cast<int>(m.parts.size()) - 1;
-  state.maskShowTint = true;
+  state.editor.adjust.setMasks(ms, -1);
+  state.editor.mask.part = static_cast<int>(m.parts.size()) - 1;
+  state.editor.maskShowTint = true;
   updateImageFromAdjustments();
-  state.markDirty();
+  state.editor.markDirty();
 
   if (t == MaskType::Object)
     objectPrefetch();
@@ -122,19 +121,19 @@ inline void removeSelectedPart() {
     if (m.parts.size() > 1 && j < m.parts.size())
       m.parts.erase(m.parts.begin() + static_cast<std::ptrdiff_t>(j));
   });
-  state.mask.part = static_cast<int>(j) - 1; // the one before; selPart clamps
-  state.markDirty();
+  state.editor.mask.part = static_cast<int>(j) - 1; // the one before; selPart clamps
+  state.editor.markDirty();
 }
 
 // A drag on the canvas or a mask slider ended: leave the low-res preview and
 // ask for one full-resolution render (same job as gradeEndDrag).
 inline void maskEndDrag() {
-  state.mask.drag = MaskUi::Drag::None;
-  state.adjust.endMaskEdit();
-  if (state.dragging) {
-    state.dragging = false;
-    state.dragIsAngle = false;
-    state.markAdjustDirty();
+  state.editor.mask.drag = MaskUi::Drag::None;
+  state.editor.adjust.endMaskEdit();
+  if (state.editor.dragging) {
+    state.editor.dragging = false;
+    state.editor.dragIsAngle = false;
+    state.editor.markAdjustDirty();
   }
 }
 

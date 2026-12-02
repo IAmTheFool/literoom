@@ -15,8 +15,7 @@
 #include "app/constants.hpp" // kColorGradingActivity, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextDark, kColorTextMid
-#include "app/editor_state.hpp"  // inline EditorState state
-#include "app/ui_state.hpp"      // uiState (.grade)
+#include "app/state/state.hpp"
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
 #include "color/color_grade.hpp" // GradeWheel, ColorGrade
 
@@ -28,7 +27,7 @@ inline View buildGradePane() {
   gradePane.style.direction = FlexDirection::Column;
   gradePane.style.gap = 10.0f;
   gradePane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kColorGradingActivity ? Display::Flex
+    return state.ui.activeActivity == kColorGradingActivity ? Display::Flex
                                                          : Display::None;
   });
 
@@ -48,16 +47,16 @@ inline View buildGradePane() {
     tab.style.alignItems = Align::Center;
     tab.style.hoverColor = kColorActivityHover;
     tab.style.backgroundColor = std::function<Color()>([m]() -> Color {
-      return uiState.grade.mode == m ? kColorDropdownRowHover
+      return state.ui.grade.mode == m ? kColorDropdownRowHover
                                      : kColorActivityBarBg;
     });
     tab.style.borderWidth = std::function<float()>(
-        [m] { return uiState.grade.mode == m ? 1.0f : 0.0f; });
+        [m] { return state.ui.grade.mode == m ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
     tab.onClick = [m] {
-      uiState.grade.mode = m;
+      state.ui.grade.mode = m;
       if (m > 0)
-        uiState.grade.active = m - 1;
+        state.ui.grade.active = m - 1;
     };
 
     Text tabText;
@@ -65,7 +64,7 @@ inline View buildGradePane() {
       static const char *const names[5] = {"3-Way", "Shad", "Mid", "High",
                                            "Glob"};
       std::string name = names[m];
-      if (m > 0 && !state.adjust.grade().wheel[m - 1].neutral())
+      if (m > 0 && !state.editor.adjust.grade().wheel[m - 1].neutral())
         name += "\u2022";
       return name;
     });
@@ -81,8 +80,8 @@ inline View buildGradePane() {
   Text gradeReadout;
   gradeReadout.label = std::function<std::string()>([]() -> std::string {
     const int r =
-        uiState.grade.mode > 0 ? uiState.grade.mode - 1 : uiState.grade.active;
-    const GradeWheel &w = state.adjust.grade().wheel[r];
+        state.ui.grade.mode > 0 ? state.ui.grade.mode - 1 : state.ui.grade.active;
+    const GradeWheel &w = state.editor.adjust.grade().wheel[r];
     char buf[64];
     std::snprintf(buf, sizeof buf, "%s   H:%d S:%d L:%+d", gradeRangeName(r),
                   static_cast<int>(std::lround(w.hue)),
@@ -97,7 +96,7 @@ inline View buildGradePane() {
   // One body per mode; only the selected one is displayed.
   auto modeBody = [](int m, View body) {
     body.style.display = std::function<Display()>([m] {
-      return uiState.grade.mode == m ? Display::Flex : Display::None;
+      return state.ui.grade.mode == m ? Display::Flex : Display::None;
     });
     return body;
   };
@@ -110,21 +109,21 @@ inline View buildGradePane() {
   blending.name = "Blending";
   blending.lo = 0;
   blending.hi = 100;
-  blending.get = [] { return state.adjust.grade().blending; };
+  blending.get = [] { return state.editor.adjust.grade().blending; };
   blending.set = [](float v) {
     gradeEdit([&](ColorGrade &g) { g.blending = std::round(v); }, 16);
   };
   blending.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  blending.onEnd = [] { state.adjust.endGradeEdit(); };
+  blending.onEnd = [] { state.editor.adjust.endGradeEdit(); };
   gradePane.addChild(buildSliderRow(blending));
 
   SliderSpec balance = blending;
   balance.name = "Balance";
   balance.lo = -100;
   balance.hi = 100;
-  balance.get = [] { return state.adjust.grade().balance; };
+  balance.get = [] { return state.editor.adjust.grade().balance; };
   balance.set = [](float v) {
     gradeEdit([&](ColorGrade &g) { g.balance = std::round(v); }, 17);
   };

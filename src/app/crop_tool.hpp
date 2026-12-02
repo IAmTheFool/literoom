@@ -6,7 +6,7 @@
 
 #include "app/constants.hpp"        // kCropHitPx, kCropMinPx
 #include "app/crop.hpp"             // cropAspect, cropToolActive
-#include "app/editor_state.hpp"     // inline EditorState state, kEdge*, CropUi
+#include "app/state/state.hpp"
 #include "app/geometry_worker.hpp"  // geometryBusy
 #include "app/render_update.hpp"    // updateImageFromAdjustments
 #include "core/geometry.hpp"        // CropRect
@@ -14,8 +14,8 @@
 // Which part of the selection is under (px, py) (image coordinates)?
 // Returns kEdge* bits for a handle, kEdgeMove for the interior, 0 for none.
 inline int cropHitTest(float px, float py) {
-  const auto &c = state.crop;
-  const float tol = kCropHitPx / state.zoom;
+  const auto &c = state.editor.crop;
+  const float tol = kCropHitPx / state.editor.zoom;
   const bool inX = px >= c.l - tol && px <= c.r + tol;
   const bool inY = py >= c.t - tol && py <= c.b + tol;
   int m = 0;
@@ -42,8 +42,8 @@ inline int cropHitTest(float px, float py) {
 // and the pointer, honoring the aspect lock and the image bounds. Used for
 // both "drag out a new selection" and "drag a corner handle".
 inline void cropDragCorner(float ax, float ay, float px, float py) {
-  auto &c = state.crop;
-  const float W = state.docWidth(), H = state.docHeight();
+  auto &c = state.editor.crop;
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float a = cropAspect();
   const float sx = px >= ax ? 1.0f : -1.0f;
   const float sy = py >= ay ? 1.0f : -1.0f;
@@ -71,8 +71,8 @@ inline void cropDragCorner(float ax, float ay, float px, float py) {
 
 // Drags one edge or corner of the existing selection to the pointer.
 inline void cropResize(int mask, float px, float py) {
-  auto &c = state.crop;
-  const float W = state.docWidth(), H = state.docHeight();
+  auto &c = state.editor.crop;
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float minSz = std::min({kCropMinPx, W, H});
   const bool horiz = (mask & (kEdgeL | kEdgeR)) != 0;
   const bool vert = (mask & (kEdgeT | kEdgeB)) != 0;
@@ -132,13 +132,13 @@ inline void cropResize(int mask, float px, float py) {
 // Canvas mouse handlers. (lx, ly) are canvas-local screen px; dividing by
 // the zoom gives image pixels.
 inline void cropPress(float lx, float ly) {
-  state.openMenu = -1; // the canvas now swallows presses that used to fall
+  state.ui.openMenu = -1; // the canvas now swallows presses that used to fall
                        // through to the workspace's "close menu" handler
   if (!cropToolActive())
     return;
-  auto &c = state.crop;
-  const float px = std::clamp(lx / state.zoom, 0.0f, state.docWidth());
-  const float py = std::clamp(ly / state.zoom, 0.0f, state.docHeight());
+  auto &c = state.editor.crop;
+  const float px = std::clamp(lx / state.editor.zoom, 0.0f, state.editor.docWidth());
+  const float py = std::clamp(ly / state.editor.zoom, 0.0f, state.editor.docHeight());
   const int hit = cropHitTest(px, py);
   if (hit == kEdgeMove) {
     c.drag = CropUi::Drag::Move;
@@ -157,12 +157,12 @@ inline void cropPress(float lx, float ly) {
 }
 
 inline void cropDrag(float lx, float ly) {
-  auto &c = state.crop;
+  auto &c = state.editor.crop;
   if (!cropToolActive() || c.drag == CropUi::Drag::None)
     return;
-  const float W = state.docWidth(), H = state.docHeight();
-  const float px = std::clamp(lx / state.zoom, 0.0f, W);
-  const float py = std::clamp(ly / state.zoom, 0.0f, H);
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
+  const float px = std::clamp(lx / state.editor.zoom, 0.0f, W);
+  const float py = std::clamp(ly / state.editor.zoom, 0.0f, H);
   switch (c.drag) {
   case CropUi::Drag::New:
     cropDragCorner(c.ax, c.ay, px, py);
@@ -181,15 +181,15 @@ inline void cropDrag(float lx, float ly) {
   case CropUi::Drag::None:
     break;
   }
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // Commits the current selection as the crop (one undo step).
 inline void applyCrop() {
-  if (!state.source || geometryBusy())
+  if (!state.editor.source || geometryBusy())
     return;
-  const auto &c = state.crop;
-  const int sw = state.source->width, sh = state.source->height;
+  const auto &c = state.editor.crop;
+  const int sw = state.editor.source->width, sh = state.editor.source->height;
   const int x0 = std::clamp(static_cast<int>(std::lround(c.l)), 0, sw);
   const int y0 = std::clamp(static_cast<int>(std::lround(c.t)), 0, sh);
   const int x1 = std::clamp(static_cast<int>(std::lround(c.r)), x0, sw);
@@ -201,15 +201,15 @@ inline void applyCrop() {
     return; // selection covers everything: nothing to crop
   // The selection is relative to the already-cropped `source`; the stored
   // crop is relative to the untouched original, so add the existing offset.
-  const CropRect base = state.adjust.crop(); // 0,0 when there's no crop yet
-  state.adjust.setCrop(CropRect{base.x + x0, base.y + y0, w, h});
+  const CropRect base = state.editor.adjust.crop(); // 0,0 when there's no crop yet
+  state.editor.adjust.setCrop(CropRect{base.x + x0, base.y + y0, w, h});
   updateImageFromAdjustments(); // syncSource() rebuilds source + selection
 }
 
 // Drops the committed crop, restoring the full original (one undo step).
 inline void removeCrop() {
-  if (geometryBusy() || state.adjust.crop().empty())
+  if (geometryBusy() || state.editor.adjust.crop().empty())
     return;
-  state.adjust.setCrop(CropRect{});
+  state.editor.adjust.setCrop(CropRect{});
   updateImageFromAdjustments();
 }

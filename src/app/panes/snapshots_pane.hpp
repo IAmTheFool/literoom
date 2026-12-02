@@ -10,11 +10,10 @@
                       // EdgeInsets, Color
 
 #include "app/constants.hpp"    // kSnapshotsActivity, kColor*
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildSnapshotRow
 #include "app/snapshots.hpp"    // addSnapshot, deleteSelectedSnapshot,
                                 // filterSnapshotNameField
-#include "app/ui_state.hpp"     // uiState (.names, .snapshots)
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
 #include "io/sidecar.hpp"       // kMaxSnapshots
 
@@ -28,13 +27,13 @@ inline View buildSnapshotsPane() {
   snapshotsPane.style.direction = FlexDirection::Column;
   snapshotsPane.style.gap = 6.0f;
   snapshotsPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kSnapshotsActivity ? Display::Flex
+    return state.ui.activeActivity == kSnapshotsActivity ? Display::Flex
                                                       : Display::None;
   });
 
   Text snapshotsHint;
   snapshotsHint.label = std::function<std::string()>([]() -> std::string {
-    return state.original
+    return state.editor.original
                ? "A snapshot is a named copy of every edit on this picture: "
                  "sliders, curves, Color Mix, Color Grading, crop, rotation "
                  "and masks. Restoring one replaces all of them and can be "
@@ -65,14 +64,14 @@ inline View buildSnapshotsPane() {
     ti.onSubmit = [](const std::string &) {
       addSnapshot();
     }; // Enter saves, like the button
-    uiState.names.snapshot = ti.state;
+    state.ui.names.snapshot = ti.state;
     snapshotsPane.addChild(std::move(ti));
-    registerTextField(uiState.names.snapshot, snapshotsPane.children.back());
+    registerTextField(state.ui.names.snapshot, snapshotsPane.children.back());
   }
   snapshotsPane.addChild(
       sidebarButton("Save snapshot", addSnapshot, {}, true, [] {
-        return state.original != nullptr &&
-               state.snapshots.size() < kMaxSnapshots;
+        return state.editor.original != nullptr &&
+               state.editor.snapshots.size() < kMaxSnapshots;
       }));
 
   Text snapshotsEmpty;
@@ -82,7 +81,7 @@ inline View buildSnapshotsPane() {
   snapshotsEmpty.color = kColorTextMuted;
   snapshotsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
   snapshotsEmpty.style.display = std::function<Display()>(
-      [] { return state.snapshots.empty() ? Display::Flex : Display::None; });
+      [] { return state.editor.snapshots.empty() ? Display::Flex : Display::None; });
   snapshotsPane.addChild(std::move(snapshotsEmpty));
 
   for (size_t i = 0; i < kMaxSnapshots; ++i)
@@ -90,9 +89,9 @@ inline View buildSnapshotsPane() {
 
   snapshotsPane.addChild(sidebarButton(
       "Delete selected snapshot", deleteSelectedSnapshot, {}, false, [] {
-        return uiState.snapshots.sel >= 0 &&
-               static_cast<size_t>(uiState.snapshots.sel) <
-                   state.snapshots.size();
+        return state.ui.snapshots.sel >= 0 &&
+               static_cast<size_t>(state.ui.snapshots.sel) <
+                   state.editor.snapshots.size();
       }));
 
   return snapshotsPane;

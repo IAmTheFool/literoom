@@ -12,7 +12,7 @@
 #include "app/constants.hpp"     // Activity, kActivityBarW, kNoActivity, kColorGradingActivity,
                                  // kColorActivityBarBg, kColorActivityHover,
                                  // kColorActivityActive, kColorTextIcon
-#include "app/editor_state.hpp"  // inline EditorState state
+#include "app/state/state.hpp"
 
 // ---- Activity bar ----
 inline View buildActivityBar(const std::vector<Activity> &activities) {
@@ -37,16 +37,16 @@ inline View buildActivityBar(const std::vector<Activity> &activities) {
 
     int id = item.id;
     button.style.backgroundColor = std::function<Color()>([id] {
-      return state.activeActivity == id ? kColorActivityActive
+      return state.ui.activeActivity == id ? kColorActivityActive
                                         : kColorActivityBarBg;
     });
     button.onClick = [id] {
-      state.activeActivity = (state.activeActivity == id) ? kNoActivity : id;
+      state.ui.activeActivity = (state.ui.activeActivity == id) ? kNoActivity : id;
       // The wheels are laid out for a minimum sidebar width.
-      if (state.activeActivity == kColorGradingActivity &&
-          state.sidebarWidth < kGradePaneW)
-        state.sidebarWidth = kGradePaneW;
-      state.markDirty(); // show/hide the crop overlay
+      if (state.ui.activeActivity == kColorGradingActivity &&
+          state.ui.sidebarWidth < kGradePaneW)
+        state.ui.sidebarWidth = kGradePaneW;
+      state.editor.markDirty(); // show/hide the crop overlay
     };
 
     Text icon;

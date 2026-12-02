@@ -1,10 +1,9 @@
 // app/rotate.hpp: rotate / flip and straighten
 #pragma once
 
-#include "app/editor_state.hpp"    // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/geometry_worker.hpp" // geometryBusy
 #include "app/render_update.hpp"   // updateImageFromAdjustments
-#include "app/ui_state.hpp"        // uiState (dropCurveSelections)
 #include "core/geometry.hpp"       // GeoOp, geoStep, Orient, CropRect, Dims,
                                    // rotatedDims, snapAngle
 #include "core/raster_ops.hpp"     // rotateArbitrary
@@ -12,17 +11,17 @@
 
 // ---------------- Rotate / flip ----------------
 
-// One undo step. `state.rotated` is what crops are measured against, so its
+// One undo step. `state.editor.rotated` is what crops are measured against, so its
 // size is the (W, H) geoStep needs.
 inline void applyGeoOp(GeoOp op) {
-  if (!state.original || !state.rotated || geometryBusy())
+  if (!state.editor.original || !state.editor.rotated || geometryBusy())
     return;
-  Orient o = state.adjust.orient();
-  float angle = state.adjust.angle();
-  CropRect c = state.adjust.crop();
-  int W = state.rotated->width, H = state.rotated->height;
+  Orient o = state.editor.adjust.orient();
+  float angle = state.editor.adjust.angle();
+  CropRect c = state.editor.adjust.crop();
+  int W = state.editor.rotated->width, H = state.editor.rotated->height;
   geoStep(o, angle, c, W, H, op);
-  state.adjust.setGeometry(o, angle, c);
+  state.editor.adjust.setGeometry(o, angle, c);
   updateImageFromAdjustments(); // syncSource() rebuilds oriented/rotated/source
 }
 
@@ -30,18 +29,18 @@ inline void applyGeoOp(GeoOp op) {
 // staying on the same part of the picture; the straighten angle is kept,
 // still tilting the picture the same way relative to its own edges).
 inline void resetOrientation() {
-  if (!state.original || !state.rotated || geometryBusy() ||
-      state.adjust.orient().identity())
+  if (!state.editor.original || !state.editor.rotated || geometryBusy() ||
+      state.editor.adjust.orient().identity())
     return;
-  Orient o = state.adjust.orient();
-  float angle = state.adjust.angle();
-  CropRect c = state.adjust.crop();
-  int W = state.rotated->width, H = state.rotated->height;
+  Orient o = state.editor.adjust.orient();
+  float angle = state.editor.adjust.angle();
+  CropRect c = state.editor.adjust.crop();
+  int W = state.editor.rotated->width, H = state.editor.rotated->height;
   if (o.flip)
     geoStep(o, angle, c, W, H, GeoOp::FlipH); // leaves a pure rotation
   while (o.rot != 0)
     geoStep(o, angle, c, W, H, GeoOp::RotateCCW);
-  state.adjust.setGeometry(o, angle, c);
+  state.editor.adjust.setGeometry(o, angle, c);
   updateImageFromAdjustments();
 }
 
@@ -50,26 +49,26 @@ inline void resetOrientation() {
 // Slider drag: one undo step per drag. Only records the value — the
 // resample is deferred to canvasDirtySource (see there), once per frame.
 inline void setAngleFromSlider(float deg) {
-  state.adjust.setAngle(snapAngle(deg), /*coalesce=*/true);
+  state.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/true);
 }
 
 // A discrete change (nudge button / reset): its own undo step, resampled at
 // full resolution on the next frame.
 inline void setAngleDiscrete(float deg) {
-  if (!state.original)
+  if (!state.editor.original)
     return;
-  state.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
-  state.markAdjustDirty();
+  state.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
+  state.editor.markAdjustDirty();
 }
 inline void nudgeAngle(float delta) {
-  setAngleDiscrete(state.adjust.angle() + delta);
+  setAngleDiscrete(state.editor.adjust.angle() + delta);
 }
 
 inline void setCornerMode(bool expand) {
-  if (!state.original)
+  if (!state.editor.original)
     return;
-  state.adjust.setExpand(expand);
-  state.markAdjustDirty();
+  state.editor.adjust.setExpand(expand);
+  state.editor.markAdjustDirty();
 }
 
 // Interactive path for an angle drag on a large image: turns the small
@@ -77,32 +76,32 @@ inline void setCornerMode(bool expand) {
 // to the size the full-resolution result will have (previewDoc*). The
 // full-resolution turn runs once, when the drag ends (pointer up / cancel).
 inline void updateAnglePreview() {
-  if (!state.orientedPreview || !state.oriented)
+  if (!state.editor.orientedPreview || !state.editor.oriented)
     return;
-  const float a = state.adjust.angle();
-  const bool ex = state.adjust.expand();
-  auto turned = rotateArbitrary(*state.orientedPreview, a, ex);
-  state.previewImage = renderAdjusted(state.adjust, *turned);
-  state.histStale = true;
+  const float a = state.editor.adjust.angle();
+  const bool ex = state.editor.adjust.expand();
+  auto turned = rotateArbitrary(*state.editor.orientedPreview, a, ex);
+  state.editor.previewImage = renderAdjusted(state.editor.adjust, *turned);
+  state.ui.analysis.histStale = true;
   const Dims d =
-      rotatedDims(state.oriented->width, state.oriented->height, a, ex);
-  state.previewDocW = static_cast<float>(d.w);
-  state.previewDocH = static_cast<float>(d.h);
-  state.markDirty();
+      rotatedDims(state.editor.oriented->width, state.editor.oriented->height, a, ex);
+  state.editor.previewDocW = static_cast<float>(d.w);
+  state.editor.previewDocH = static_cast<float>(d.h);
+  state.editor.markDirty();
 }
 
 inline void undo() {
-  if (!state.adjust.canUndo())
+  if (!state.editor.adjust.canUndo())
     return;
-  state.adjust.undo();
-  uiState.dropCurveSelections(); // the curves may be different ones now
+  state.editor.adjust.undo();
+  state.ui.dropCurveSelections(); // the curves may be different ones now
   updateImageFromAdjustments();
 }
 
 inline void redo() {
-  if (!state.adjust.canRedo())
+  if (!state.editor.adjust.canRedo())
     return;
-  state.adjust.redo();
-  uiState.dropCurveSelections();
+  state.editor.adjust.redo();
+  state.ui.dropCurveSelections();
   updateImageFromAdjustments();
 }

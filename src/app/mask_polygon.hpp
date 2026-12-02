@@ -9,7 +9,7 @@
 #include <vector>     // std::vector
 
 #include "app/constants.hpp"     // kMaskHitPx
-#include "app/editor_state.hpp"  // inline EditorState state, MaskUi, setStatus
+#include "app/state/state.hpp"
 #include "app/masks.hpp"         // selMask, selPart, maskToolActive, selectedIsPolygon,
                                  // maskEdit, maskEditDiscrete, editShapeInView,
                                  // polygonInView, kMaskCtlPolyVertex,
@@ -39,7 +39,7 @@ inline float polyClampCoord(float v) {
 }
 // The polygon's vertices in document pixels (what the pointer is measured in).
 inline std::vector<PolyPt> polyDocPts(const PolygonShape &view) {
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   std::vector<PolyPt> out;
   out.reserve(view.pts.size());
   for (const PolyPt &p : view.pts)
@@ -48,7 +48,7 @@ inline std::vector<PolyPt> polyDocPts(const PolygonShape &view) {
 }
 // The vertex under (px, py), the closest one within the grab tolerance, or -1.
 inline int polyVertexAt(const std::vector<PolyPt> &dp, float px, float py) {
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   int best = -1;
   float bestD = tol;
   for (size_t i = 0; i < dp.size(); ++i) {
@@ -69,7 +69,7 @@ inline bool polygonBodyHit(const PolygonShape &view, float px, float py) {
 inline void
 polygonEditPts(int mask, size_t part, int control,
                const std::function<void(std::vector<PolyPt> &)> &fn) {
-  const GeoFrame frame = state.adjust.geoFrame();
+  const GeoFrame frame = state.editor.adjust.geoFrame();
   maskEdit(
       mask,
       [&](Mask &m) {
@@ -81,8 +81,8 @@ polygonEditPts(int mask, size_t part, int control,
 
 inline void polygonDirty() {
   enterDrag(false); // recompute on the cheap preview path while held
-  state.markAdjustDirty();
-  state.markDirty();
+  state.editor.markAdjustDirty();
+  state.editor.markDirty();
 }
 
 inline void polygonBegin(float px, float py) {
@@ -90,18 +90,18 @@ inline void polygonBegin(float px, float py) {
   if (i < 0)
     return;
   const size_t part = static_cast<size_t>(selPart());
-  const MaskSet &ms = state.adjust.masks();
+  const MaskSet &ms = state.editor.adjust.masks();
   if (part >= ms[static_cast<size_t>(i)].parts.size())
     return;
-  const GeoFrame frame = state.adjust.geoFrame();
+  const GeoFrame frame = state.editor.adjust.geoFrame();
   const auto view =
       polygonInView(ms[static_cast<size_t>(i)].parts[part], frame);
   if (!view)
     return;
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   if (W <= 0 || H <= 0)
     return;
-  MaskUi &u = state.mask;
+  MaskUi &u = state.editor.mask;
   const std::vector<PolyPt> dp = polyDocPts(*view);
   const PolyPt here{polyClampCoord(px / W), polyClampCoord(py / H)};
 
@@ -119,7 +119,7 @@ inline void polygonBegin(float px, float py) {
   if (vi >= 0) { // grab a vertex
     u.drag = MaskUi::Drag::PolyVertex;
     u.polyIdx = vi;
-    state.markDirty();
+    state.editor.markDirty();
     return;
   }
 
@@ -129,7 +129,7 @@ inline void polygonBegin(float px, float py) {
   float qx = 0, qy = 0;
   const float dist = polyNearestEdge(dp, px, py, &edge, &qx, &qy);
   const bool closed = dp.size() >= 3;
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   const auto insertAt = [&](size_t at, PolyPt p) {
     bool full = false;
     polygonEditPts(i, part, kMaskCtlPolyVertex, [&](std::vector<PolyPt> &pts) {
@@ -160,7 +160,7 @@ inline void polygonBegin(float px, float py) {
     u.drag = MaskUi::Drag::PolyMove;
     u.lastX = px;
     u.lastY = py;
-    state.markDirty();
+    state.editor.markDirty();
     return;
   }
   if (closed && edge >= 0)
@@ -173,9 +173,9 @@ inline void polygonDragTo(float px, float py, MaskUi::Drag d) {
   const int i = selMask();
   if (i < 0)
     return;
-  MaskUi &u = state.mask;
+  MaskUi &u = state.editor.mask;
   const size_t part = static_cast<size_t>(selPart());
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   if (W <= 0 || H <= 0)
     return;
   if (d == MaskUi::Drag::PolyVertex) {
@@ -208,16 +208,16 @@ inline void polygonDragTo(float px, float py, MaskUi::Drag d) {
     u.lastX += dx * W; // by what was really applied, so a clamped edge
     u.lastY += dy * H; // does not build up a debt
   } else if (d == MaskUi::Drag::Lasso) {
-    const float gap = kLassoTolPx / state.zoom;
+    const float gap = kLassoTolPx / state.editor.zoom;
     if (!u.lassoRaw.empty() &&
         std::hypot(px - u.lassoRaw.back().x, py - u.lassoRaw.back().y) < gap) {
-      state.markDirty();
+      state.editor.markDirty();
       return;
     }
     if (u.lassoRaw.size() < kPolyMaxPoints * 8)
       u.lassoRaw.push_back(PolyPt{px, py});
     // Simplify the path so far; loosen the tolerance until it fits.
-    float tol = kLassoTolPx / state.zoom;
+    float tol = kLassoTolPx / state.editor.zoom;
     std::vector<PolyPt> simple = polySimplify(u.lassoRaw, tol);
     for (int guard = 0; simple.size() > kPolyMaxPoints && guard < 16; ++guard) {
       tol *= 2.0f;
@@ -241,18 +241,18 @@ inline void polygonRightPress(float lx, float ly) {
   if (i < 0)
     return;
   const size_t part = static_cast<size_t>(selPart());
-  const MaskSet &ms = state.adjust.masks();
+  const MaskSet &ms = state.editor.adjust.masks();
   if (part >= ms[static_cast<size_t>(i)].parts.size())
     return;
   const auto view = polygonInView(ms[static_cast<size_t>(i)].parts[part],
-                                  state.adjust.geoFrame());
+                                  state.editor.adjust.geoFrame());
   if (!view)
     return;
-  const float px = lx / state.zoom, py = ly / state.zoom;
+  const float px = lx / state.editor.zoom, py = ly / state.editor.zoom;
   const int vi = polyVertexAt(polyDocPts(*view), px, py);
   if (vi < 0)
     return;
-  const GeoFrame frame = state.adjust.geoFrame();
+  const GeoFrame frame = state.editor.adjust.geoFrame();
   maskEditDiscrete([&](Mask &m) {
     editShapeInView<PolygonShape>(m, part, frame, [&](PolygonShape &s) {
       if (static_cast<size_t>(vi) < s.pts.size())

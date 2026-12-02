@@ -18,7 +18,7 @@ struct OdrProbe {
   const void *cropAspects; // kCropAspects: a header-level const table
   void (*setStatusFn)();   // a function: inline functions have ONE address
   void (*lutStatusFn)();   // a second one, whose body holds function-local statics
-  const void *uiState;     // uiState: UI-only state (ui_state.hpp)
+  const void *uiState;     // state.ui: UI-only state (state/ui_state.hpp)
   const void *adjustTab;   // gAdjustTab: the Adjust pane's remembered tab (adjust_pane.hpp)
   const void *textFields;  // gTextFields: the registered name fields (widgets.hpp)
 };

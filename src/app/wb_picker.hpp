@@ -10,7 +10,7 @@
 #include "liteui.hpp" // CanvasImage
 
 #include "app/constants.hpp" // kAdjustActivity
-#include "app/editor_state.hpp" // inline EditorState state, CompareMode, setStatus,
+#include "app/state/state.hpp"
                                 // clearStatus
 #include "app/geometry_worker.hpp" // geometryBusy
 #include "color/color_pass.hpp"    // solveWhiteBalance, WbPick, WbPickStatus
@@ -28,36 +28,36 @@ inline constexpr int kWbPatchRadius = 2;
 // Adjust pane (activity 1) on a shown picture, outside Before / After; once any
 // of those stops being true it disarms itself, so it can never wake up later.
 inline bool wbPickerActive() {
-  if (!state.wbPicking)
+  if (!state.editor.wbPicking)
     return false;
-  if (state.activeActivity != kAdjustActivity || !state.image ||
-      state.compare != CompareMode::Off) {
-    state.wbPicking = false;
+  if (state.ui.activeActivity != kAdjustActivity || !state.editor.image ||
+      state.editor.compare != CompareMode::Off) {
+    state.editor.wbPicking = false;
     return false;
   }
   return true;
 }
 
 inline void toggleWbPicker() {
-  if (state.dragging)
+  if (state.editor.dragging)
     return;
-  if (state.wbPicking) {
-    state.wbPicking = false;
+  if (state.editor.wbPicking) {
+    state.editor.wbPicking = false;
     clearStatus();
-    state.markDirty();
+    state.editor.markDirty();
     return;
   }
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  if (state.compare != CompareMode::Off) {
+  if (state.editor.compare != CompareMode::Off) {
     setStatus("Leave Before / After to pick a white balance", true);
     return;
   }
-  state.activeActivity = kAdjustActivity; // the picker lives in the Adjust pane
-  state.wbPicking = true;
+  state.ui.activeActivity = kAdjustActivity; // the picker lives in the Adjust pane
+  state.editor.wbPicking = true;
   setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
             false);
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // The average color of the patch under canvas point (lx, ly), as the color pass
@@ -65,19 +65,19 @@ inline void toggleWbPicker() {
 // tone tables, before any white balance. False if the point is outside the
 // picture or the patch has no visible pixel (straighten's empty corners).
 inline bool wbSampleSpot(float lx, float ly, float out[3]) {
-  const float docW = state.docWidth(), docH = state.docHeight();
-  const CanvasImage *src = state.source.get();
+  const float docW = state.editor.docWidth(), docH = state.editor.docHeight();
+  const CanvasImage *src = state.editor.source.get();
   if (!src || src->width <= 0 || src->height <= 0 || docW <= 0.0f ||
-      docH <= 0.0f || state.zoom <= 0.0f)
+      docH <= 0.0f || state.editor.zoom <= 0.0f)
     return false;
-  const float dx = lx / state.zoom, dy = ly / state.zoom;
+  const float dx = lx / state.editor.zoom, dy = ly / state.editor.zoom;
   if (dx < 0.0f || dy < 0.0f || dx >= docW || dy >= docH)
     return false;
   const int cx =
       std::clamp(static_cast<int>(dx / docW * src->width), 0, src->width - 1);
   const int cy =
       std::clamp(static_cast<int>(dy / docH * src->height), 0, src->height - 1);
-  const auto luts = state.adjust.buildChannelLuts();
+  const auto luts = state.editor.adjust.buildChannelLuts();
   double sum[3] = {0, 0, 0};
   int count = 0;
   for (int y = std::max(0, cy - kWbPatchRadius);
@@ -126,13 +126,13 @@ inline bool wbPress(float lx, float ly) {
               true);
     return true;
   }
-  state.wbPicking = false;
-  state.markDirty();
-  if (!state.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
+  state.editor.wbPicking = false;
+  state.editor.markDirty();
+  if (!state.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
     setStatus("White balance is already set for that spot", false);
     return true;
   }
-  state.markAdjustDirty(); // re-render through the normal (drag-safe) path
+  state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
   auto sgn = [](float v) {
     const int i = static_cast<int>(std::lround(v));
     return (i > 0 ? "+" : "") + std::to_string(i);

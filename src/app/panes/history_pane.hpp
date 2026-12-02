@@ -9,7 +9,7 @@
 #include "liteui.hpp"              // View, Text, Size, FlexDirection, Display, EdgeInsets
 
 #include "app/constants.hpp"       // kHistoryActivity, kColorTextMuted
-#include "app/editor_state.hpp"    // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/history_panel.hpp"   // buildHistoryRow 
 #include "edit/adjustment_set.hpp" // kMaxUndoSteps
 
@@ -20,13 +20,13 @@ inline View buildHistoryPane() {
   historyPane.style.direction = FlexDirection::Column;
   historyPane.style.gap = 2.0f;
   historyPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kHistoryActivity ? Display::Flex
+    return state.ui.activeActivity == kHistoryActivity ? Display::Flex
                                                     : Display::None;
   });
 
   Text historyHint;
   historyHint.label = std::function<std::string()>([]() -> std::string {
-    return state.image
+    return state.editor.image
                ? "Click a step to go back to it. Dimmed steps are ahead of "
                  "you: a new edit discards them."
                : "Open an image to see its edit history.";

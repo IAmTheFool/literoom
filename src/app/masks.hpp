@@ -12,9 +12,8 @@
 #include "liteui.hpp"            // Color, TextInputState, kScrollbarThickness
 
 #include "app/constants.hpp"     // kMasksActivity, kMaskPanelPad
-#include "app/editor_state.hpp"  // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/render_update.hpp" // updateImageFromAdjustments
-#include "app/ui_state.hpp"      // uiState (.names, dropMaskCurveSelection)
 #include "core/geometry.hpp"     // GeoFrame
 #include "mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,
                                  // kMaxMaskParts, sanitizeMaskName
@@ -24,7 +23,7 @@
 #include "mask/mask_rect.hpp"    // RectShape
 
 // ---------------- Masks: selection, editing, overlay ----------------
-// The Masks pane (activity 7) edits `state.adjust.masks()`. Sliders go through
+// The Masks pane (activity 7) edits `state.editor.adjust.masks()`. Sliders go through
 // buildSliderRow like everywhere else; the shape can also be dragged on the
 // canvas (press inside = move, press a square handle = resize).
 // Undo key of a mask edit: (mask * kMaxMaskParts + part) * kMaskCtlStride +
@@ -71,7 +70,7 @@ inline constexpr int kMaskTintCount =
     static_cast<int>(sizeof(kMaskTintPalette) / sizeof(kMaskTintPalette[0]));
 
 inline const MaskTintRgb &maskTint() {
-  const int i = std::clamp(state.maskTintColor, 0, kMaskTintCount - 1);
+  const int i = std::clamp(state.editor.maskTintColor, 0, kMaskTintCount - 1);
   return kMaskTintPalette[i];
 }
 // The overlay color with the given alpha.
@@ -82,21 +81,21 @@ inline Color maskTintColor(uint8_t alpha) {
 // Picks the overlay color. The cached tint bitmaps carry the old color, so they
 // are dropped here; they are rebuilt on the next paint.
 inline void setMaskTintColor(int idx) {
-  state.maskTintColor = std::clamp(idx, 0, kMaskTintCount - 1);
-  state.mask.tint.reset();
-  state.mask.lumTint.reset();
-  state.mask.compTint.reset();
-  state.markDirty();
+  state.editor.maskTintColor = std::clamp(idx, 0, kMaskTintCount - 1);
+  state.editor.mask.tint.reset();
+  state.editor.mask.lumTint.reset();
+  state.editor.mask.compTint.reset();
+  state.editor.markDirty();
 }
 
 inline bool maskToolActive() {
-  return state.activeActivity == kMasksActivity && state.image != nullptr;
+  return state.ui.activeActivity == kMasksActivity && state.editor.image != nullptr;
 }
 
 // Width of one of `n` equal chips / tabs sharing a row of the mask panel.
 inline float maskChipW(int n) {
   const float inner =
-      state.maskPanelW - 2.0f * kMaskPanelPad - kScrollbarThickness;
+      state.ui.maskPanelW - 2.0f * kMaskPanelPad - kScrollbarThickness;
   return std::max(20.0f, (inner - 4.0f * static_cast<float>(n - 1)) /
                              static_cast<float>(n));
 }
@@ -104,12 +103,12 @@ inline float maskChipW(int n) {
 // The selected mask's index, or -1. Clamped here instead of at every place
 // that can shrink the list (undo, redo, open, delete).
 inline int selMask() {
-  const int n = static_cast<int>(state.adjust.masks().size());
-  if (state.maskSel >= n)
-    state.maskSel = n - 1;
-  if (state.maskSel < -1)
-    state.maskSel = -1;
-  return state.maskSel;
+  const int n = static_cast<int>(state.editor.adjust.masks().size());
+  if (state.editor.maskSel >= n)
+    state.editor.maskSel = n - 1;
+  if (state.editor.maskSel < -1)
+    state.editor.maskSel = -1;
+  return state.editor.maskSel;
 }
 
 // Selects mask `i` (-1 = none). The Curve tab's selected point belongs to the
@@ -118,14 +117,14 @@ inline int selMask() {
 // be a different mask (delete); a plain click on the mask already selected
 // keeps its point.
 inline void selectMask(int i, bool force = false) {
-  if (force || state.maskSel != i)
-    uiState.dropMaskCurveSelection();
-  state.maskSel = i;
+  if (force || state.editor.maskSel != i)
+    state.ui.dropMaskCurveSelection();
+  state.editor.maskSel = i;
 }
 
 inline const Mask *selectedMask() {
   const int i = selMask();
-  return i < 0 ? nullptr : &state.adjust.masks()[static_cast<size_t>(i)];
+  return i < 0 ? nullptr : &state.editor.adjust.masks()[static_cast<size_t>(i)];
 }
 
 // The mask's radial shape as it sits in the picture being shown (see the
@@ -139,11 +138,11 @@ inline int selPart() {
   if (!m || m->parts.empty())
     return 0;
   const int n = static_cast<int>(m->parts.size());
-  if (state.mask.part >= n)
-    state.mask.part = n - 1;
-  if (state.mask.part < 0)
-    state.mask.part = 0;
-  return state.mask.part;
+  if (state.editor.mask.part >= n)
+    state.editor.mask.part = n - 1;
+  if (state.editor.mask.part < 0)
+    state.editor.mask.part = 0;
+  return state.editor.mask.part;
 }
 inline const MaskPart *selectedPart() {
   const Mask *m = selectedMask();
@@ -166,8 +165,8 @@ inline bool selectedIsPolygon() { // the SELECTED PART is a polygon / lasso
 inline bool &tintFlag() {
   const Mask *m = selectedMask();
   if (m && m->parts.size() == 1 && m->parts[0].type() == MaskType::Brush)
-    return state.mask.brushTint;
-  return state.maskShowTint;
+    return state.editor.mask.brushTint;
+  return state.editor.maskShowTint;
 }
 
 // A part's shape as it sits in the picture being shown (see the "masks" block:
@@ -232,12 +231,12 @@ inline void editLinearInView(Mask &m, size_t part, const GeoFrame &f,
 // usual markAdjustDirty path; discrete actions call maskCommitDiscrete.
 inline void maskEdit(int idx, const std::function<void(Mask &)> &fn,
                      int control) {
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   if (idx < 0 || idx >= static_cast<int>(ms.size()))
     return;
   const int part = idx == selMask() ? selPart() : 0;
   fn(ms[static_cast<size_t>(idx)]);
-  state.adjust.setMasks(ms, control < 0
+  state.editor.adjust.setMasks(ms, control < 0
                                 ? -1
                                 : (idx * static_cast<int>(kMaxMaskParts) +
                                    part) * kMaskCtlStride +
@@ -252,7 +251,7 @@ inline void maskEditDiscrete(const std::function<void(Mask &)> &fn) {
     return;
   maskEdit(i, fn, -1);
   updateImageFromAdjustments();
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // ---- Mask name field ----
@@ -263,19 +262,19 @@ inline void maskEditDiscrete(const std::function<void(Mask &)> &fn) {
 // would also fire on plain keys (Y, J, Left, Right, Delete...) must stand
 // down, or typing a name would toggle views and Delete would delete the mask.
 inline bool typingInTextField() {
-  return (uiState.names.mask && uiState.names.mask->focused) ||
-         (uiState.names.preset && uiState.names.preset->focused) ||
-         (uiState.names.snapshot && uiState.names.snapshot->focused);
+  return (state.ui.names.mask && state.ui.names.mask->focused) ||
+         (state.ui.names.preset && state.ui.names.preset->focused) ||
+         (state.ui.names.snapshot && state.ui.names.snapshot->focused);
 }
 
 // Makes the field show the selected mask's name. Cheap; polled from the
 // field's display lambda, so it also catches undo / redo.
 inline void syncMaskNameField() {
-  if (!uiState.names.mask)
+  if (!state.ui.names.mask)
     return;
   const Mask *m = selectedMask();
   const std::string want = m ? m->name : std::string();
-  TextInputState &t = *uiState.names.mask;
+  TextInputState &t = *state.ui.names.mask;
   if (t.text == want)
     return;
   t.text = want;
@@ -286,15 +285,15 @@ inline void syncMaskNameField() {
 
 inline void renameSelectedMask(const std::string &typed) {
   const std::string s = sanitizeMaskName(typed);
-  if (uiState.names.mask &&
-      uiState.names.mask->text !=
+  if (state.ui.names.mask &&
+      state.ui.names.mask->text !=
           s) { // the cap (or a stripped character) changed what was typed
-    uiState.names.mask->text = s;
-    uiState.names.mask->cursor = std::min(uiState.names.mask->cursor, s.size());
-    uiState.names.mask->dirty = true;
+    state.ui.names.mask->text = s;
+    state.ui.names.mask->cursor = std::min(state.ui.names.mask->cursor, s.size());
+    state.ui.names.mask->dirty = true;
   }
   // Typing folds into one undo step (until Enter / another edit).
   maskEdit(selMask(), [&](Mask &m) { m.name = s; }, kMaskCtlName);
-  state.markDirty();
+  state.editor.markDirty();
 }
 

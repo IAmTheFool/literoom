@@ -13,8 +13,7 @@
 #include "app/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
                              // kColorDividerHover, kColorTextDark
-#include "app/editor_state.hpp" // inline EditorState state
-#include "app/ui_state.hpp"     // uiState (.mix)
+#include "app/state/state.hpp"
 #include "app/widgets.hpp"      // sidebarButton
 #include "color/color_mix.hpp"  // MixChan, kMixChanCount, kMixBandCount,
                                 // mixChanAnyNonZero
@@ -29,7 +28,7 @@ inline View buildMixPane() {
   mixPane.style.direction = FlexDirection::Column;
   mixPane.style.gap = 12.0f;
   mixPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kColorMixActivity ? Display::Flex
+    return state.ui.activeActivity == kColorMixActivity ? Display::Flex
                                                      : Display::None;
   });
 
@@ -49,20 +48,20 @@ inline View buildMixPane() {
     tab.style.alignItems = Align::Center;
     tab.style.hoverColor = kColorActivityHover;
     tab.style.backgroundColor = std::function<Color()>([chan]() -> Color {
-      return uiState.mix.chan == chan ? kColorDropdownRowHover
+      return state.ui.mix.chan == chan ? kColorDropdownRowHover
                                       : kColorActivityBarBg;
     });
     tab.style.borderWidth = std::function<float()>(
-        [chan] { return uiState.mix.chan == chan ? 1.0f : 0.0f; });
+        [chan] { return state.ui.mix.chan == chan ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
-    tab.onClick = [chan] { uiState.mix.chan = chan; };
+    tab.onClick = [chan] { state.ui.mix.chan = chan; };
 
     Text tabText;
     tabText.label = std::function<std::string()>([chan]() -> std::string {
       std::string name = chan == MixChan::Hue          ? "Hue"
                          : chan == MixChan::Saturation ? "Sat"
                                                        : "Lum";
-      if (mixChanAnyNonZero(state.adjust.mixValues(), chan))
+      if (mixChanAnyNonZero(state.editor.adjust.mixValues(), chan))
         name += " \u2022";
       return name;
     });
@@ -82,7 +81,7 @@ inline View buildMixPane() {
     group.style.direction = FlexDirection::Column;
     group.style.gap = 12.0f;
     group.style.display = std::function<Display()>([chan] {
-      return uiState.mix.chan == chan ? Display::Flex : Display::None;
+      return state.ui.mix.chan == chan ? Display::Flex : Display::None;
     });
     for (size_t band = 0; band < kMixBandCount; ++band)
       group.addChild(buildMixSlider(chan, band));

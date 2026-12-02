@@ -15,7 +15,7 @@
 #include <vector>       // std::vector
 
 #include "app/constants.hpp"    // kMaskHitPx
-#include "app/editor_state.hpp" // inline EditorState state, FilmEntry, FilmStrip,
+#include "app/state/state.hpp"
                                 // MaskUi, setStatus
 #include "app/filmstrip.hpp"    // filmRebuildView, filmOpenIndex
 #include "app/masks.hpp" // selMask, selPart, selectMask, maskEditDiscrete,
@@ -52,7 +52,7 @@
 
 // Puts `e` at index `at` of the strip and keeps every stored index right.
 inline void filmInsertEntry(size_t at, FilmEntry e) {
-  FilmStrip &f = state.film;
+  FilmStrip &f = state.library.film;
   f.files.insert(f.files.begin() + static_cast<std::ptrdiff_t>(at),
                  std::move(e));
   for (int *i : {&f.current, &f.target, &f.anchor})
@@ -67,7 +67,7 @@ inline void filmInsertEntry(size_t at, FilmEntry e) {
 // Takes entry `at` out of the strip. The open picture's index is forgotten
 // (-1) when it was the one removed; the caller opens something else.
 inline void filmRemoveEntry(size_t at) {
-  FilmStrip &f = state.film;
+  FilmStrip &f = state.library.film;
   f.files.erase(f.files.begin() + static_cast<std::ptrdiff_t>(at));
   for (int *i : {&f.current, &f.target, &f.anchor}) {
     if (*i == static_cast<int>(at))
@@ -84,11 +84,11 @@ inline void filmRemoveEntry(size_t at) {
 // A new virtual copy of the open picture, starting from its current edits
 // (snapshots and the rating are not copied), opened at once.
 inline void createVirtualCopy() {
-  FilmStrip &f = state.film;
-  if (!state.original || state.imagePath.empty() || state.dragging ||
+  FilmStrip &f = state.library.film;
+  if (!state.editor.original || state.editor.imagePath.empty() || state.editor.dragging ||
       syncBusy())
     return;
-  const std::string real = vcImageOf(state.imagePath);
+  const std::string real = vcImageOf(state.editor.imagePath);
   std::vector<int> used;
   size_t last =
       f.files.size(); // the last cell of this picture (it and its copies)
@@ -112,8 +112,8 @@ inline void createVirtualCopy() {
   flushSidecar(); // the picture being copied keeps its latest edits too
   const std::string path = vcPath(real, id);
   const std::string text = sidecarFileText(
-      baseName(real), state.original->width, state.original->height,
-      state.adjust.toJson(), PhotoMeta{});
+      baseName(real), state.editor.original->width, state.editor.original->height,
+      state.editor.adjust.toJson(), PhotoMeta{});
   std::string err;
   if (!writeTextAtomic(sidecarPath(path), text, &err)) {
     setStatus("Couldn't create the virtual copy: " + err, true);
@@ -125,8 +125,8 @@ inline void createVirtualCopy() {
   e.copy = id;
   e.scanned = true; // default rating, flag and label: nothing to read
   e.edited = sidecarScan(text).edited;
-  if (state.image)
-    e.thumb = makeThumb(*state.image); // it starts out looking like the source
+  if (state.editor.image)
+    e.thumb = makeThumb(*state.editor.image); // it starts out looking like the source
   filmInsertEntry(last + 1, std::move(e));
   filmOpenIndex(static_cast<int>(last) + 1);
   setStatus("Created virtual copy " + std::to_string(id), false);
@@ -135,24 +135,24 @@ inline void createVirtualCopy() {
 // Deletes the open virtual copy's edits file (the picture and its other copies
 // are untouched) and goes back to the original. Asks to be chosen twice.
 inline void deleteVirtualCopy() {
-  FilmStrip &f = state.film;
-  if (!state.original || state.imagePath.empty() || state.dragging ||
+  FilmStrip &f = state.library.film;
+  if (!state.editor.original || state.editor.imagePath.empty() || state.editor.dragging ||
       syncBusy())
     return;
-  const int n = vcCopyOf(state.imagePath);
+  const int n = vcCopyOf(state.editor.imagePath);
   if (n == 0) {
     setStatus("Only a virtual copy can be deleted: this is the original", true);
     return;
   }
-  if (uiState.vcDeleteArmed != state.imagePath) {
-    uiState.vcDeleteArmed = state.imagePath;
+  if (state.ui.vcDeleteArmed != state.editor.imagePath) {
+    state.ui.vcDeleteArmed = state.editor.imagePath;
     setStatus("Choose Delete Virtual Copy again to delete copy " +
                   std::to_string(n) + " and its edits",
               false);
     return;
   }
-  uiState.vcDeleteArmed.clear();
-  const std::string path = state.imagePath;
+  state.ui.vcDeleteArmed.clear();
+  const std::string path = state.editor.imagePath;
   std::error_code ec;
   std::filesystem::remove(sidecarPath(path), ec);
   if (ec) {
@@ -160,9 +160,9 @@ inline void deleteVirtualCopy() {
     return;
   }
   // Nothing of it may be written back when the editor moves on.
-  state.sidecarSaved = state.adjust.version();
-  state.metaDirty = false;
-  state.snapshotsDirty = false;
+  state.editor.sidecarSaved = state.editor.adjust.version();
+  state.editor.metaDirty = false;
+  state.editor.snapshotsDirty = false;
   const std::string real = vcImageOf(path);
   const auto it = f.byName.find(filmLower(baseName(path)));
   if (it != f.byName.end())
@@ -180,16 +180,16 @@ inline void setSelectedObjectMap(std::shared_ptr<const ObjectMap> m) {
       if (auto *o = std::get_if<ObjectShape>(&mk.parts[part].shape))
         o->map = m;
   });
-  state.maskShowTint = true;
-  state.markDirty();
+  state.editor.maskShowTint = true;
+  state.editor.markDirty();
 }
 
 // The "Set test map" button's selection (not a segmenter): pixels brighter than
 // the picture's mean.
 inline std::shared_ptr<const ObjectMap> makeTestObjectMap() {
-  if (!state.original)
+  if (!state.editor.original)
     return nullptr;
-  const CanvasImage &im = *state.original;
+  const CanvasImage &im = *state.editor.original;
   const int k = std::max(
       1, (std::max(im.width, im.height) + kObjectMapEdge - 1) / kObjectMapEdge);
   const int w = std::max(1, im.width / k), h = std::max(1, im.height / k);
@@ -221,10 +221,10 @@ inline bool selectedIsObject() {
 // The prompts a new click builds on: the ones still being segmented for this
 // part, else the committed ones. Original-picture fractions.
 inline std::vector<ObjectPrompt> objectCurrentPrompts(int mask, int part) {
-  const MaskUi::ObjPending &p = state.mask.objPending;
+  const MaskUi::ObjPending &p = state.editor.mask.objPending;
   if (p.mask == mask && p.part == part)
     return p.prompts;
-  const MaskSet &ms = state.adjust.masks();
+  const MaskSet &ms = state.editor.adjust.masks();
   if (mask < 0 || mask >= static_cast<int>(ms.size()))
     return {};
   const Mask &m = ms[static_cast<size_t>(mask)];
@@ -238,7 +238,7 @@ inline std::vector<ObjectPrompt> objectCurrentPrompts(int mask, int part) {
 
 inline void clearSelectedObject() {
   workers().segment.invalidate();
-  state.mask.objPending = {};
+  state.editor.mask.objPending = {};
   const size_t part = static_cast<size_t>(selPart());
   maskEditDiscrete([part](Mask &m) {
     if (part < m.parts.size())
@@ -250,12 +250,12 @@ inline void clearSelectedObject() {
 }
 
 inline void objectPrefetch() {
-  if (!state.original || workers().segment.outstanding() ||
-      state.mask.encodedKey == state.imageSerial)
+  if (!state.editor.original || workers().segment.outstanding() ||
+      state.editor.mask.encodedKey == state.editor.imageSerial)
     return;
   SegmentRequest req;
-  req.image = state.original;
-  req.imageKey = state.imageSerial;
+  req.image = state.editor.original;
+  req.imageKey = state.editor.imageSerial;
   req.prefetch = true;
   workers().segment.submit(std::move(req));
   setStatus("Preparing object selection...", false);
@@ -265,17 +265,17 @@ inline void objectPrefetch() {
 // point (foreground, or background if "Click adds Background" is on);
 // right click adds the opposite kind; clicking an existing dot removes it.
 inline void objectPress(float lx, float ly, bool rightClick) {
-  state.openMenu = -1;
-  if (!maskToolActive() || !selectedIsObject() || !state.original)
+  state.ui.openMenu = -1;
+  if (!maskToolActive() || !selectedIsObject() || !state.editor.original)
     return;
   const int mask = selMask(), part = selPart();
-  const GeoFrame frame = state.adjust.geoFrame();
-  const float W = state.docWidth(), H = state.docHeight();
-  const float px = lx / state.zoom, py = ly / state.zoom;
+  const GeoFrame frame = state.editor.adjust.geoFrame();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
+  const float px = lx / state.editor.zoom, py = ly / state.editor.zoom;
   std::vector<ObjectPrompt> prompts = objectCurrentPrompts(mask, part);
 
   // Existing dot under the pointer -> remove it.
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   bool removed = false;
   for (size_t k = 0; k < prompts.size(); ++k) {
     double sx, sy;
@@ -294,7 +294,7 @@ inline void objectPress(float lx, float ly, bool rightClick) {
     ObjectPrompt p;
     p.x = static_cast<float>(ox / frame.origW);
     p.y = static_cast<float>(oy / frame.origH);
-    p.fg = (rightClick != state.mask.objBg) ? false : true;
+    p.fg = (rightClick != state.editor.mask.objBg) ? false : true;
     // left + objBg=false -> fg; left + objBg=true -> bg;
     // right + objBg=false -> bg; right + objBg=true -> fg
     prompts.push_back(p);
@@ -304,18 +304,18 @@ inline void objectPress(float lx, float ly, bool rightClick) {
     return;
   }
   SegmentRequest req;
-  req.image = state.original;
-  req.imageKey = state.imageSerial;
+  req.image = state.editor.original;
+  req.imageKey = state.editor.imageSerial;
   req.prompts = prompts;
   req.maskIdx = mask;
   req.part = part;
-  state.mask.objPending = {mask, part, std::move(prompts)};
+  state.editor.mask.objPending = {mask, part, std::move(prompts)};
   workers().segment.submit(std::move(req));
-  setStatus(state.mask.encodedKey == state.imageSerial
+  setStatus(state.editor.mask.encodedKey == state.editor.imageSerial
                 ? "Selecting object..."
                 : "Analyzing image (first selection takes a moment)...",
             false);
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // The starting shape of each kind of mask (nullopt for an unknown kind).
@@ -323,9 +323,9 @@ inline std::optional<MaskShape> newMaskShape(MaskType t) {
   switch (t) {
   case MaskType::Radial:
     // Centered on the picture as it is shown now.
-    return RadialShape::fromSource(RadialShape{}, state.adjust.geoFrame());
+    return RadialShape::fromSource(RadialShape{}, state.editor.adjust.geoFrame());
   case MaskType::Linear:
-    return LinearShape::fromSource(LinearShape{}, state.adjust.geoFrame());
+    return LinearShape::fromSource(LinearShape{}, state.editor.adjust.geoFrame());
   case MaskType::Brush:
     return BrushShape{}; // empty: the first drag on the image paints
   case MaskType::Luminosity:
@@ -336,7 +336,7 @@ inline std::optional<MaskShape> newMaskShape(MaskType t) {
     return ColorRangeShape{}; // nothing selected until a color is clicked
   case MaskType::Rectangle:
     // Centered on the picture as it is shown now.
-    return RectShape::fromSource(RectShape{}, state.adjust.geoFrame());
+    return RectShape::fromSource(RectShape{}, state.editor.adjust.geoFrame());
   case MaskType::Polygon:
     return PolygonShape{}; // empty: clicks on the image place the vertices
   default:
@@ -346,9 +346,9 @@ inline std::optional<MaskShape> newMaskShape(MaskType t) {
 
 
 inline void addMask(MaskType t) {
-  if (!state.original)
+  if (!state.editor.original)
     return;
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   if (ms.size() >= kMaxMasks) {
     setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
     return;
@@ -359,11 +359,11 @@ inline void addMask(MaskType t) {
   Mask m;
   m.parts.push_back(MaskPart{*shape, MaskOp::Add});
   ms.push_back(std::move(m));
-  state.adjust.setMasks(ms, -1);
+  state.editor.adjust.setMasks(ms, -1);
   selectMask(static_cast<int>(ms.size()) - 1);
-  state.mask.part = 0;
+  state.editor.mask.part = 0;
   // A new mask has no sliders moved yet, so no pixels change: overlay only.
-  state.markDirty();
+  state.editor.markDirty();
 
   if (t == MaskType::Object)
     objectPrefetch();
@@ -373,12 +373,12 @@ inline void deleteSelectedMask() {
   const int i = selMask();
   if (i < 0)
     return;
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   ms.erase(ms.begin() + i);
-  state.adjust.setMasks(ms, -1);
+  state.editor.adjust.setMasks(ms, -1);
   selectMask(std::min(i, static_cast<int>(ms.size()) - 1),
              /*force=*/true); // the next mask slid into index i
-  state.mask.part = 0;
+  state.editor.mask.part = 0;
   updateImageFromAdjustments();
-  state.markDirty();
+  state.editor.markDirty();
 }

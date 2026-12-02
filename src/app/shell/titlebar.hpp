@@ -13,7 +13,7 @@
 #include "app/compare.hpp"     // toggleBefore, toggleSplit
 #include "app/constants.hpp" // kTitlebarH, kZoomStep, kColorTitlebarBg, kColorTextDark,
                              // kColorMenuHover, kColorCloseHover
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/export.hpp"       // exportSelected, exportAllShown, stopExport
 #include "app/filmstrip.hpp" // filmStep, filmSelectAll, toggleFilmstrip, openFolder,
                              // starsText, kLabelDisplay
@@ -42,7 +42,7 @@ inline View buildTitlebar(LiteUI &ui) {
     if (e.button != MouseButton::Left)
       return;
     e.stopPropagation();
-    state.openMenu = -1;
+    state.ui.openMenu = -1;
     ui.requestMove();
   };
 
@@ -68,8 +68,8 @@ inline View buildTitlebar(LiteUI &ui) {
   titlebar.addChild(menuButton(
       "View", 1,
       {
-          {"Zoom In", [] { setZoom(state.zoomDev * kZoomStep); }, "Ctrl+="},
-          {"Zoom Out", [] { setZoom(state.zoomDev / kZoomStep); }, "Ctrl+-"},
+          {"Zoom In", [] { setZoom(state.editor.zoomDev * kZoomStep); }, "Ctrl+="},
+          {"Zoom Out", [] { setZoom(state.editor.zoomDev / kZoomStep); }, "Ctrl+-"},
           {"Actual Size (100%)", [] { setZoom(1.0f); }, "Ctrl+0"},
           {"Toggle Sidebar", toggleSidebar, "Ctrl+B"},
           {"Toggle Filmstrip", toggleFilmstrip, "F6"},
@@ -122,9 +122,9 @@ inline View buildTitlebar(LiteUI &ui) {
   titlebar.addChild(std::move(undoRedoGap));
 
   titlebar.addChild(
-      titlebarIconBtn("\u21B6", undo, [] { return state.adjust.canUndo(); }));
+      titlebarIconBtn("\u21B6", undo, [] { return state.editor.adjust.canUndo(); }));
   titlebar.addChild(
-      titlebarIconBtn("\u21B7", redo, [] { return state.adjust.canRedo(); }));
+      titlebarIconBtn("\u21B7", redo, [] { return state.editor.adjust.canRedo(); }));
 
   View titlebarSpacer;
   titlebarSpacer.style.flexGrow = 1;
@@ -135,7 +135,7 @@ inline View buildTitlebar(LiteUI &ui) {
       winButton("\u2500", kColorMenuHover, [&] { ui.requestMinimize(); }));
   titlebar.addChild(winButton("\u25A1", kColorMenuHover, [&] {
     ui.requestMaximize();
-    state.maximized = !state.maximized;
+    state.ui.maximized = !state.ui.maximized;
   }));
   titlebar.addChild(
       winButton("\u00D7", kColorCloseHover, [&] { ui.requestClose(); }));

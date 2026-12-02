@@ -11,8 +11,7 @@
                                   // refreshHistogramIfStale
 #include "app/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kHistTriHitPx,
                                 // kNeverSeenActivity
-#include "app/editor_state.hpp" // inline EditorState state, scopes::Kind (?)
-#include "app/ui_state.hpp"     // uiState
+#include "app/state/state.hpp"
 #include "app/widgets.hpp"      // closeMenus
 // Histogram of the picture as currently shown (see computeHistogram).
 // Pinned above every pane, like Lightroom. A click cycles it through the
@@ -22,7 +21,7 @@ inline View buildHistogramView() {
   histogram.isCanvas = true;
   histogram.style.width = Size::full();
   histogram.style.height = std::function<Size()>([] {
-    return Size::pixel(state.scopeKind == scopes::Kind::Histogram
+    return Size::pixel(state.ui.analysis.scopeKind == scopes::Kind::Histogram
                            ? kHistHeightPx
                            : kScopeHeightPx);
   });
@@ -36,15 +35,15 @@ inline View buildHistogramView() {
     e.stopPropagation();
     closeMenus();
     const float lx = e.x, ly = e.y;
-    if (!state.image)
+    if (!state.editor.image)
       return;
     // The top corners toggle the clipping overlays; anywhere else cycles the
     // view (histogram / waveform / vectorscope).
     if (ly <= kHistTriHitPx && lx <= kHistTriHitPx)
-      setClipping(!state.clipShadowsOn, state.clipHighlightsOn);
-    else if (ly <= kHistTriHitPx && uiState.hist.canvasW > 0.0f && // painted
-             lx >= uiState.hist.canvasW - kHistTriHitPx)
-      setClipping(state.clipShadowsOn, !state.clipHighlightsOn);
+      setClipping(!state.ui.analysis.clipShadowsOn, state.ui.analysis.clipHighlightsOn);
+    else if (ly <= kHistTriHitPx && state.ui.hist.canvasW > 0.0f && // painted
+             lx >= state.ui.hist.canvasW - kHistTriHitPx)
+      setClipping(state.ui.analysis.clipShadowsOn, !state.ui.analysis.clipHighlightsOn);
     else
       cycleScope();
   };
@@ -55,11 +54,11 @@ inline View buildHistogramView() {
     refreshHistogramIfStale();
     // Also repaint when the sidebar is switched or reopened, in case it
     // was hidden while the picture changed.
-    const bool tabChanged = state.activeActivity != lastActivity;
-    lastActivity = state.activeActivity;
-    if (state.histVersion == lastPainted && !tabChanged)
+    const bool tabChanged = state.ui.activeActivity != lastActivity;
+    lastActivity = state.ui.activeActivity;
+    if (state.ui.analysis.histVersion == lastPainted && !tabChanged)
       return false;
-    lastPainted = state.histVersion;
+    lastPainted = state.ui.analysis.histVersion;
     return true;
   };
 

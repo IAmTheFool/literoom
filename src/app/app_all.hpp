@@ -17,7 +17,7 @@
 
 #include "app/canvas_view.hpp"    // setDpr
 #include "app/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
-#include "app/editor_state.hpp"   // state.openMenu
+#include "app/state/state.hpp"
 #include "app/saved_edits.hpp"    // flushSidecar
 #include "app/startup_checks.hpp" // verifyAdjustmentSpecs
 #include "app/widgets.hpp"        // applyClickCursors

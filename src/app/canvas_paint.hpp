@@ -6,7 +6,7 @@
 #include "liteui.hpp"            // CanvasContext, CanvasImage, CanvasTexture
 
 #include "app/constants.hpp"     // kColor* palette
-#include "app/editor_state.hpp"  // state, CompareMode
+#include "app/state/state.hpp"
 
 #include "app/canvas_view.hpp"   // ViewGeo, viewGeo, viewOrigin, paintViewBars
 #include "app/compare.hpp"       // paintCompareOverlay
@@ -14,18 +14,19 @@
 #include "app/crop_overlay.hpp"  // paintCropOverlay
 #include "app/masks.hpp"         // maskToolActive
 #include "app/mask_overlays.hpp" // paintMaskOverlay
+#include "app/preview.hpp"   // showPreview
 
 // Red/blue clipping warning over the edited picture. The overlay image is
 // in document space (stretched to docW x docH like the preview), so it
 // lines up at any zoom. computeHistogram builds it.
 inline void computeHistogram();
 inline void paintClipOverlay(CanvasContext &ctx, float docW, float docH) {
-  if (!state.clipShadowsOn && !state.clipHighlightsOn)
+  if (!state.ui.analysis.clipShadowsOn && !state.ui.analysis.clipHighlightsOn)
     return;
-  if (state.histStale)
+  if (state.ui.analysis.histStale)
     computeHistogram(); // also rebuilds the overlay
-  if (state.clipOverlay)
-    ctx.drawImage(*state.clipOverlay, 0, 0, docW, docH);
+  if (state.ui.analysis.clipOverlay)
+    ctx.drawImage(*state.ui.analysis.clipOverlay, 0, 0, docW, docH);
 }
 
 // ---- The picture's GPU copies ----
@@ -80,7 +81,7 @@ previewTexture(const std::shared_ptr<CanvasImage> &img) {
 }
 
 inline void paintCanvas(CanvasContext &ctx) {
-  if (!state.image || state.image->width <= 0 || state.image->height <= 0) {
+  if (!state.editor.image || state.editor.image->width <= 0 || state.editor.image->height <= 0) {
     gImageTex = PictureTex{}; // no picture: let go of the GPU copies
     gSourceTex = PictureTex{};
     gPreviewTex = PictureTex{};
@@ -101,7 +102,7 @@ inline void paintCanvas(CanvasContext &ctx) {
   ctx.fillRect(ox, oy, vg.W, vg.H);
   // A straightened image with "Keep full canvas" has transparent corners;
   // a neutral backdrop keeps them from reading as part of a white picture.
-  if (state.adjust.expand() && state.adjust.angle() != 0.0f) {
+  if (state.editor.adjust.expand() && state.editor.adjust.angle() != 0.0f) {
     ctx.setFillColor(kColorEmptyCorner);
     ctx.fillRect(ox, oy, vg.W, vg.H);
   }
@@ -112,40 +113,40 @@ inline void paintCanvas(CanvasContext &ctx) {
   ctx.clip();
   ctx.translate(ox, oy);
   ctx.save();
-  ctx.scale(state.zoom, state.zoom);
-  const float docW = state.docWidth(), docH = state.docHeight();
+  ctx.scale(state.editor.zoom, state.editor.zoom);
+  const float docW = state.editor.docWidth(), docH = state.editor.docHeight();
   // The picture as edited.
   const auto drawAfter = [&]() {
-    if (state.showPreview()) {
+    if (showPreview()) {
       // Mid-drag (or awaiting the background full-res render) preview: smaller
       // image stretched to the full document size
       // (bilinear), so layout/zoom are unaffected by its lower resolution.
-      if (const auto &t = previewTexture(state.previewImage))
+      if (const auto &t = previewTexture(state.editor.previewImage))
         ctx.drawTexture(t, 0, 0, docW, docH);
       else
-        ctx.drawImage(*state.previewImage, 0, 0, docW, docH);
+        ctx.drawImage(*state.editor.previewImage, 0, 0, docW, docH);
     } else {
-      if (const auto &t = pictureTexture(gImageTex, state.image))
+      if (const auto &t = pictureTexture(gImageTex, state.editor.image))
         ctx.drawTexture(t, 0, 0);
       else
-        ctx.drawImage(*state.image, 0, 0);
+        ctx.drawImage(*state.editor.image, 0, 0);
     }
   };
   // The same picture with every edit off (crop and rotation kept).
   const auto drawBefore = [&]() {
-    if (state.source) {
-      if (const auto &t = pictureTexture(gSourceTex, state.source))
+    if (state.editor.source) {
+      if (const auto &t = pictureTexture(gSourceTex, state.editor.source))
         ctx.drawTexture(t, 0, 0, docW, docH);
       else
-        ctx.drawImage(*state.source, 0, 0, docW, docH);
+        ctx.drawImage(*state.editor.source, 0, 0, docW, docH);
     } else {
       drawAfter();
     }
   };
-  if (state.compare == CompareMode::Before) {
+  if (state.editor.compare == CompareMode::Before) {
     drawBefore();
-  } else if (state.compare == CompareMode::Split) {
-    const float x = docW * state.splitPos;
+  } else if (state.editor.compare == CompareMode::Split) {
+    const float x = docW * state.editor.splitPos;
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, x, docH);
@@ -167,11 +168,11 @@ inline void paintCanvas(CanvasContext &ctx) {
       paintMaskOverlay(ctx);
   }
   ctx.restore();
-  if (state.compare != CompareMode::Off)
+  if (state.editor.compare != CompareMode::Off)
     paintCompareOverlay(ctx); // labels and the split line (screen space)
   ctx.restore(); // the picture clip and offset
   // A hairline (one device pixel) just outside the picture.
-  const float hair = 1.0f / state.dpr;
+  const float hair = 1.0f / state.editor.dpr;
   ctx.setStrokeColor(kColorCanvasBorder);
   ctx.setLineWidth(hair);
   ctx.beginPath();

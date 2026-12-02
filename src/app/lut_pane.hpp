@@ -25,7 +25,7 @@
 #include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
 #include "app/constants.hpp"    // kLutRows, kLutsActivity
-#include "app/editor_state.hpp" // state, setStatus
+#include "app/state/state.hpp"
 #include "app/saved_edits.hpp"  // sidecarPath
 #include "app/workers.hpp"      // workers().lutPreview
 
@@ -102,7 +102,7 @@ inline void refreshLuts() {
     workers().lutPreview.cancel();
     gLutBuilt.valid = false;
   }
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // Where the open picture's LUT stands in the library. Looked up again only when
@@ -110,9 +110,9 @@ inline void refreshLuts() {
 inline LutStatus currentLutStatus() {
   static uint64_t forVersion = 0, forEpoch = 0;
   static LutStatus cached = LutStatus::None;
-  if (forVersion != state.adjust.version() || forEpoch != gLutCacheEpoch) {
-    cached = state.adjust.lutStatus();
-    forVersion = state.adjust.version();
+  if (forVersion != state.editor.adjust.version() || forEpoch != gLutCacheEpoch) {
+    cached = state.editor.adjust.lutStatus();
+    forVersion = state.editor.adjust.version();
     forEpoch = gLutCacheEpoch;
   }
   return cached;
@@ -122,7 +122,7 @@ inline LutStatus currentLutStatus() {
 // chosen: gone from the library, damaged, or a file that has changed since.
 // True if it said something.
 inline bool noteLutProblem() {
-  const std::string name = "\"" + state.adjust.lut().name + "\"";
+  const std::string name = "\"" + state.editor.adjust.lut().name + "\"";
   switch (currentLutStatus()) {
   case LutStatus::Missing:
     setStatus("LUT " + name +
@@ -150,22 +150,22 @@ inline std::string lutReason(const std::string &error) {
 
 // The previews match the picture and its edits as they are right now.
 inline bool lutPreviewsCurrent() {
-  return gLutBuilt.valid && gLutBuilt.source == state.source.get() &&
-         gLutBuilt.version == state.adjust.version();
+  return gLutBuilt.valid && gLutBuilt.source == state.editor.source.get() &&
+         gLutBuilt.version == state.editor.adjust.version();
 }
 // Call after a change made by the LUTs pane itself (`wasCurrent` =
 // lutPreviewsCurrent() just before it): the previews do not depend on it, so
 // they stay current. An unrelated edit made in between keeps them stale.
 inline void lutPreviewsFollow(bool wasCurrent) {
   if (wasCurrent)
-    gLutBuilt.version = state.adjust.version();
+    gLutBuilt.version = state.editor.adjust.version();
 }
 
 // The LUT Amount slider's setter. The previews show every LUT at 100 %,
 // whatever the amount is, so moving it keeps them current.
 inline void setLutAmount(float v) {
   const bool current = lutPreviewsCurrent();
-  state.adjust.set(AdjId::LutAmount, v);
+  state.editor.adjust.set(AdjId::LutAmount, v);
   lutPreviewsFollow(current);
 }
 
@@ -184,19 +184,19 @@ inline void pollLutPreviews() {
         row.error = std::move(r.error);
         row.warning = std::move(r.warning);
         row.paintVersion = ++gLutPaintCounter;
-        state.markDirty();
+        state.editor.markDirty();
         break;
       }
   }
-  if (state.activeActivity != kLutsActivity)
+  if (state.ui.activeActivity != kLutsActivity)
     return;
   if (!gLutsLoaded)
     refreshLuts();
-  if (!state.original || !state.source || state.dragging || gLuts.empty())
+  if (!state.editor.original || !state.editor.source || state.editor.dragging || gLuts.empty())
     return; // no picture: the list is just names
   if (lutPreviewsCurrent())
     return;
-  if (gLutBuilt.valid && gLutBuilt.source != state.source.get())
+  if (gLutBuilt.valid && gLutBuilt.source != state.editor.source.get())
     for (LutRow &row : gLuts) { // another picture: what is shown is wrong until
                                 // the new previews arrive
       row.thumb.reset();
@@ -204,19 +204,19 @@ inline void pollLutPreviews() {
     }
   LutPreviewJob job;
   job.serial = ++gLutSerial;
-  job.base = state.previewBase ? state.previewBase : state.source;
-  job.params = state.adjust.buildRenderParams();
+  job.base = state.editor.previewBase ? state.editor.previewBase : state.editor.source;
+  job.params = state.editor.adjust.buildRenderParams();
   for (const LutRow &row : gLuts)
     job.items.push_back(row.entry);
   workers().lutPreview.submit(std::move(job));
-  gLutBuilt = LutBuilt{true, state.source.get(), state.adjust.version()};
-  state.markDirty();
+  gLutBuilt = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
+  state.editor.markDirty();
 }
 
 // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
 // History.
 inline void applyLutRow(size_t i) {
-  if (state.dragging || !state.original || i >= gLuts.size())
+  if (state.editor.dragging || !state.editor.original || i >= gLuts.size())
     return;
   const LutRow &row = gLuts[i];
   if (!row.error.empty()) {
@@ -232,27 +232,27 @@ inline void applyLutRow(size_t i) {
     return;
   }
   const bool current = lutPreviewsCurrent();
-  if (!state.adjust.setLut(LutRef{row.entry.name, res.hash})) {
+  if (!state.editor.adjust.setLut(LutRef{row.entry.name, res.hash})) {
     setStatus("Already using the LUT " + row.entry.name, false);
     return;
   }
   lutPreviewsFollow(current);
-  state.markAdjustDirty(); // re-render through the normal (drag-safe) path
-  state.markDirty();
+  state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
+  state.editor.markDirty();
   setStatus("Applied LUT: " + row.entry.name, false);
 }
 
 // Takes the LUT off the picture (and its amount back to 0): one undo step,
 // "Remove LUT".
 inline void removeLut() {
-  if (state.dragging || !state.original)
+  if (state.editor.dragging || !state.editor.original)
     return;
   const bool current = lutPreviewsCurrent();
-  if (!state.adjust.setLut(LutRef{}))
+  if (!state.editor.adjust.setLut(LutRef{}))
     return;
   lutPreviewsFollow(current);
-  state.markAdjustDirty();
-  state.markDirty();
+  state.editor.markAdjustDirty();
+  state.editor.markDirty();
   setStatus("Removed the LUT", false);
 }
 
@@ -321,7 +321,7 @@ inline std::string lutRowDetail(size_t i) {
 
 // What the pane says about the picture's own LUT.
 inline std::string lutCurrentText() {
-  const LutRef &r = state.adjust.lut();
+  const LutRef &r = state.editor.adjust.lut();
   if (r.empty())
     return "No LUT on this picture";
   switch (currentLutStatus()) {
@@ -358,27 +358,27 @@ inline bool backUpIgnoredSidecar(const std::filesystem::path &sidecar) {
 //  * UNREADABLE: the file is there but can't be opened, read or checked
 //    (locked by another program, no permission, too big). Its content is
 //    unknown and can't be copied either, so the picture is opened with
-//    state.sidecarBlocked set: nothing may write its sidecar until the picture
+//    state.editor.sidecarBlocked set: nothing may write its sidecar until the picture
 //    is opened again (see the notes in saved_edits.hpp).
 //  * UNUSABLE: the file was read but can't be applied (damaged, written by a
 //    newer Literoom, made for a picture of another size, or its edits don't
 //    parse). It is copied to "<sidecar>.bak" first and the picture opens clean,
 //    as before. Only if even that copy fails does it count as unreadable.
 inline void loadSidecar() {
-  state.sidecarSaved = state.adjust.version(); // pristine unless loaded below
-  state.meta = PhotoMeta{}; // unrated unless the file says so
-  state.metaDirty = false;
-  state.snapshots.clear(); // none unless the file has some
-  state.snapshotsDirty = false;
-  state.sidecarBlocked = false; // set below if the file can't be touched safely
+  state.editor.sidecarSaved = state.editor.adjust.version(); // pristine unless loaded below
+  state.editor.meta = PhotoMeta{}; // unrated unless the file says so
+  state.editor.metaDirty = false;
+  state.editor.snapshots.clear(); // none unless the file has some
+  state.editor.snapshotsDirty = false;
+  state.editor.sidecarBlocked = false; // set below if the file can't be touched safely
   dropLutCache(); // a LUT file may have changed since the last picture was open
 
-  const std::filesystem::path sidecar = sidecarPath(state.imagePath);
+  const std::filesystem::path sidecar = sidecarPath(state.editor.imagePath);
 
   // setStatus cuts a message at 110 characters, so the part that matters
   // comes first.
   const auto blocked = [&](const std::string &why) {
-    state.sidecarBlocked = true;
+    state.editor.sidecarBlocked = true;
     setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
               true);
   };
@@ -391,7 +391,7 @@ inline void loadSidecar() {
   };
 
   std::string text, why;
-  switch (readSidecarFile(state.imagePath, &text, &why)) {
+  switch (readSidecarFile(state.editor.imagePath, &text, &why)) {
   case SidecarRead::Absent:
     return;                // no saved edits: the normal case
   case SidecarRead::Empty: // an empty file holds nothing to lose
@@ -406,7 +406,7 @@ inline void loadSidecar() {
   }
   // The reader has closed the file, so the backup below can copy it.
   SidecarHead head;
-  switch (sidecarCheckText(text, state.original->width, state.original->height,
+  switch (sidecarCheckText(text, state.editor.original->width, state.editor.original->height,
                            &head)) {
   case SidecarCheck::Ok:
     break;
@@ -424,14 +424,14 @@ inline void loadSidecar() {
   }
   const mj::Json &root = head.root;
   const mj::Json *edits = root.find("edits");
-  if (!edits || !state.adjust.loadJson(*edits)) {
+  if (!edits || !state.editor.adjust.loadJson(*edits)) {
     unusable("unreadable");
     return;
   }
-  state.sidecarSaved = state.adjust.version();
-  state.meta = sidecarMetaFromRoot(root);
-  state.snapshots = sidecarSnapshotsFromJson(
-      root.find("snapshots"), state.original->width, state.original->height);
+  state.editor.sidecarSaved = state.editor.adjust.version();
+  state.editor.meta = sidecarMetaFromRoot(root);
+  state.editor.snapshots = sidecarSnapshotsFromJson(
+      root.find("snapshots"), state.editor.original->width, state.editor.original->height);
   if (edits->dump() !=
       sidecarNeutralEditsDump()) // a rating alone isn't "edits"
     setStatus("Restored saved edits", false);

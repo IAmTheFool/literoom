@@ -13,9 +13,8 @@
 
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
 #include "app/constants.hpp"        // mixBandColor(), kColorTextMuted
-#include "app/editor_state.hpp"     // state
+#include "app/state/state.hpp"
 #include "app/render_update.hpp"    // enterDrag()
-#include "app/ui_state.hpp"         // uiState
 #include "app/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()
 #include "color/color_grade.hpp"    // ColorGrade, GradeWheel, GradeRange, kGradeRangeCount, gradeHueToRgb()
 #include "color/color_mix.hpp"      // MixChan, mixBandName(), kMixMin, kMixMax
@@ -29,8 +28,8 @@ inline View buildMixSlider(MixChan chan, size_t band) {
   s.name = mixBandName(band);
   s.lo = static_cast<float>(kMixMin);
   s.hi = static_cast<float>(kMixMax);
-  s.get = [chan, band] { return state.adjust.mix(chan, band); };
-  s.set = [chan, band](float v) { state.adjust.setMix(chan, band, v); };
+  s.get = [chan, band] { return state.editor.adjust.mix(chan, band); };
+  s.set = [chan, band](float v) { state.editor.adjust.setMix(chan, band, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
@@ -41,8 +40,8 @@ inline View buildMixSlider(MixChan chan, size_t band) {
 
 // Zeroes all 24 mixer sliders (one undo step).
 inline void resetColorMix() {
-  state.adjust.resetMix();
-  state.markAdjustDirty();
+  state.editor.adjust.resetMix();
+  state.editor.markAdjustDirty();
 }
 
 // ---------------- Color Grading UI ----------------
@@ -116,18 +115,18 @@ inline const CanvasImage &gradeWheelImage(int d, float brightness) {
 // Applies `fn` to a copy of the current grade and commits it (key: see
 // AdjustmentSet::setGrade).
 inline void gradeEdit(const std::function<void(ColorGrade &)> &fn, int key) {
-  ColorGrade g = state.adjust.grade();
+  ColorGrade g = state.editor.adjust.grade();
   fn(g);
-  state.adjust.setGrade(g, key);
+  state.editor.adjust.setGrade(g, key);
 }
 
 // Leaves the low-res drag preview and asks for one full-resolution render.
 inline void gradeEndDrag() {
-  state.adjust.endGradeEdit();
-  if (state.dragging) {
-    state.dragging = false;
-    state.dragIsAngle = false;
-    state.markAdjustDirty();
+  state.editor.adjust.endGradeEdit();
+  if (state.editor.dragging) {
+    state.editor.dragging = false;
+    state.editor.dragIsAngle = false;
+    state.editor.markAdjustDirty();
   }
 }
 
@@ -140,17 +139,17 @@ inline View buildGradeWheelSlider(const std::string &name, int range,
   s.lo = lo;
   s.hi = hi;
   s.trackW = trackW;
-  s.get = [range, field] { return state.adjust.grade().wheel[range].*field; };
+  s.get = [range, field] { return state.editor.adjust.grade().wheel[range].*field; };
   s.set = [range, field, keyBase](float v) {
     gradeEdit([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
               keyBase + range);
-    uiState.grade.active = range;
+    state.ui.grade.active = range;
   };
   s.format = [isSigned](float v) {
     const int i = static_cast<int>(std::lround(v));
     return isSigned && i > 0 ? "+" + std::to_string(i) : std::to_string(i);
   };
-  s.onEnd = [] { state.adjust.endGradeEdit(); };
+  s.onEnd = [] { state.editor.adjust.endGradeEdit(); };
   return buildSliderRow(s);
 }
 
@@ -165,7 +164,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
   c.style.flexShrink = 0;
 
   auto apply = [range, diameter, size](float lx, float ly, bool drag) {
-    if (!state.original)
+    if (!state.editor.original)
       return; // no image loaded yet — nothing to grade
     const float R = diameter / 2.0f, cx = size / 2.0f, cy = size / 2.0f;
     const float dx = lx - cx, dy = ly - cy;
@@ -182,10 +181,10 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
           }
         },
         range);
-    uiState.grade.active = range;
+    state.ui.grade.active = range;
     if (drag)
       enterDrag(false); // switches recompute+paint to the preview path
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   };
   bindDrag(
       c, [apply](float lx, float ly) { apply(lx, ly, false); },
@@ -194,7 +193,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
   c.onContextMenu =
       [range](PointerEvent &e) { // reset hue + sat, keep luminance
         e.stopPropagation();
-        if (!state.original)
+        if (!state.editor.original)
           return;
         gradeEdit(
             [&](ColorGrade &g) {
@@ -202,12 +201,12 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
               g.wheel[range].sat = 0.0f;
             },
             -1);
-        uiState.grade.active = range;
-        state.markAdjustDirty();
+        state.ui.grade.active = range;
+        state.editor.markAdjustDirty();
       };
 
   c.onPaint = [range, diameter](CanvasContext &ctx) {
-    const GradeWheel &w = state.adjust.grade().wheel[range];
+    const GradeWheel &w = state.editor.adjust.grade().wheel[range];
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const float R = diameter / 2.0f;
 
@@ -263,7 +262,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
   // Repaint only when this wheel changed (drag, undo/redo, reset, new image).
   auto last = std::make_shared<size_t>(~size_t{0});
   c.canvasDirtySource = [range, last]() -> bool {
-    const GradeWheel &w = state.adjust.grade().wheel[range];
+    const GradeWheel &w = state.editor.adjust.grade().wheel[range];
     size_t h = gradeHash(w.hue);
     h = gradeMix(h, gradeHash(w.sat));
     h = gradeMix(h, w.visible ? 1u : 0u);
@@ -283,17 +282,17 @@ inline View buildGradeEye(int range) {
   c.style.height = Size::pixel(14);
   c.style.flexShrink = 0;
   c.onClick = [range] {
-    if (!state.original)
+    if (!state.editor.original)
       return;
     gradeEdit(
         [&](ColorGrade &g) {
           g.wheel[range].visible = !g.wheel[range].visible;
         },
         -1);
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   };
   c.onPaint = [range](CanvasContext &ctx) {
-    const bool on = state.adjust.grade().wheel[range].visible;
+    const bool on = state.editor.adjust.grade().wheel[range].visible;
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const Color col = on ? Color{190, 190, 190} : Color{118, 118, 118};
     ctx.setStrokeColor(col);
@@ -316,7 +315,7 @@ inline View buildGradeEye(int range) {
   };
   auto last = std::make_shared<int>(-1);
   c.canvasDirtySource = [range, last]() -> bool {
-    const int now = state.adjust.grade().wheel[range].visible ? 1 : 0;
+    const int now = state.editor.adjust.grade().wheel[range].visible ? 1 : 0;
     if (now == *last)
       return false;
     *last = now;
@@ -395,11 +394,11 @@ inline View buildGradeSingle(int range) {
 
 // Resets every wheel, Blending and Balance (one undo step).
 inline void resetColorGrade() {
-  state.adjust.setGrade(ColorGrade{}, -1);
-  state.markAdjustDirty();
+  state.editor.adjust.setGrade(ColorGrade{}, -1);
+  state.editor.markAdjustDirty();
 }
 
 // Draws the crop selection over the image: dimmed surround, rule-of-thirds
 // guides, border, and eight drag handles. Expects the CTM to already be
-// scaled by state.zoom (so everything here is in image pixels), and divides
+// scaled by state.editor.zoom (so everything here is in image pixels), and divides
 // line widths / handle sizes by the zoom to keep them constant on screen.

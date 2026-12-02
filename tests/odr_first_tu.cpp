@@ -50,7 +50,7 @@ static OdrProbe odrProbeFirstTu() {
                   &kCropAspects,
                   reinterpret_cast<void (*)()>(&setStatus),
                   reinterpret_cast<void (*)()>(&currentLutStatus),
-                  &uiState,
+                  &state.ui,
                   &gAdjustTab,
                   &gTextFields};
 }

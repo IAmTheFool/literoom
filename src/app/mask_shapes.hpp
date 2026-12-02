@@ -5,7 +5,7 @@
 #include <cmath>     // std::cos, std::sin, std::hypot, std::fabs
 
 #include "app/constants.hpp"    // kMaskHitPx
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius
 #include "mask/mask_rect.hpp"   // RectShape
 
@@ -20,7 +20,7 @@ struct MaskGeom {
 
 inline MaskGeom radialGeom(const RadialShape &r) {
   MaskGeom g{};
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
   g.cx = r.cx * W;
   g.cy = r.cy * H;
@@ -45,7 +45,7 @@ enum {
 // body. The four handles sit on the rotated axes at the ellipse outline.
 inline int maskHit(const RadialShape &r, float px, float py, bool handles) {
   const MaskGeom g = radialGeom(r);
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
     const float hy[2] = {g.cy + g.rx * g.s, g.cy - g.rx * g.s};
@@ -80,7 +80,7 @@ struct LinGeom {
 
 inline LinGeom linearGeom(const LinearShape &l) {
   LinGeom g{};
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
   g.cx = l.cx * W;
   g.cy = l.cy * H;
@@ -95,7 +95,7 @@ inline LinGeom linearGeom(const LinearShape &l) {
 // body is the band between the lines.
 inline int linearHit(const LinearShape &l, float px, float py, bool handles) {
   const LinGeom g = linearGeom(l);
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     if (std::hypot(px - g.ex(), py - g.ey()) <= tol)
       return kMaskHitLinEnd;
@@ -111,7 +111,7 @@ inline int linearHit(const LinearShape &l, float px, float py, bool handles) {
 // and four handles on the axes (here at the middle of each side).
 inline MaskGeom rectGeom(const RectShape &r) {
   MaskGeom g{};
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
   g.cx = r.cx * W;
   g.cy = r.cy * H;
@@ -126,7 +126,7 @@ inline MaskGeom rectGeom(const RectShape &r) {
 // Handles (selected part only) win over the body, which is the rectangle.
 inline int rectHit(const RectShape &r, float px, float py, bool handles) {
   const MaskGeom g = rectGeom(r);
-  const float tol = kMaskHitPx / state.zoom;
+  const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
     const float hy[2] = {g.cy + g.rx * g.s, g.cy - g.rx * g.s};

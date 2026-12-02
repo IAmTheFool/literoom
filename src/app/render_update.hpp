@@ -8,7 +8,7 @@
 #include <string>    // std::string
 #include <utility>   // std::move
 
-#include "app/editor_state.hpp"      // inline EditorState state, setStatus, clearStatus
+#include "app/state/state.hpp"
 #include "app/workers.hpp"           // workers()
 #include "core/raster_ops.hpp"       // isLargeImage
 #include "render/render.hpp"         // renderAdjusted
@@ -33,10 +33,10 @@ inline void updatePreviewFromAdjustments(); // defined below
 // costs nothing.
 
 inline void adoptFullRender(RenderWorker::Result &&r) {
-  state.image = std::move(r.image);
-  state.previewImage.reset(); // the real thing replaces the stand-in
-  state.histStale = true;
-  state.markDirty();
+  state.editor.image = std::move(r.image);
+  state.editor.previewImage.reset(); // the real thing replaces the stand-in
+  state.ui.analysis.histStale = true;
+  state.editor.markDirty();
 }
 
 // Non-blocking; polled once per frame from flushPendingAdjust.
@@ -49,7 +49,7 @@ inline void collectFullRender() {
   }
 }
 
-// Blocking: makes `state.image` current. For the few places that need the
+// Blocking: makes `state.editor.image` current. For the few places that need the
 // real pixels *now* (export).
 inline void finishFullRender() {
   if (!workers().render.outstanding())
@@ -67,7 +67,7 @@ inline void finishFullRender() {
 
   case RenderWorker::WaitStatus::cancelled:
     // Do not adopt an obsolete or abandoned render.
-    // The caller must not assume state.image was refreshed.
+    // The caller must not assume state.editor.image was refreshed.
     throw std::runtime_error("Render was cancelled before it completed");
 
   case RenderWorker::WaitStatus::failed:
@@ -82,16 +82,16 @@ inline void finishFullRender() {
 // A drag starts (or continues) on the preview path. A full-resolution render
 // still in flight would be for values the drag is about to change, so drop it.
 inline void enterDrag(bool isAngle) {
-  if (!state.dragging)
+  if (!state.editor.dragging)
     workers().render.invalidate();
-  state.dragging = true; // switches recompute+paint to the preview path
-  state.dragIsAngle = isAngle;
+  state.editor.dragging = true; // switches recompute+paint to the preview path
+  state.editor.dragIsAngle = isAngle;
 }
 
-// Rebuilds `state.image` (what's drawn and exported) from the untouched
-// `state.source` pixels (the original, cropped if a crop is committed)
+// Rebuilds `state.editor.image` (what's drawn and exported) from the untouched
+// `state.editor.source` pixels (the original, cropped if a crop is committed)
 // using the current adjustment values. Called after every change to
-// `state.adjust` — a slider drag, undo, redo, a crop, or opening a new
+// `state.editor.adjust` — a slider drag, undo, redo, a crop, or opening a new
 // image.
 //
 // Two paths:
@@ -105,10 +105,10 @@ inline void enterDrag(bool isAngle) {
 //    `source`, `image`, the document size and the crop selection must all
 //    change together.
 inline void updateImageFromAdjustments() {
-  if (!state.original)
+  if (!state.editor.original)
     return;
   clearStatus(); // the image is about to change: an old message is stale
-  state.colorNoticePending = false;
+  state.editor.colorNoticePending = false;
   workers().render.invalidate(); // whatever was in flight is now out of date
 
   // Orient/straighten/crop are comparatively expensive at full resolution —
@@ -116,45 +116,45 @@ inline void updateImageFromAdjustments() {
   // the geometry worker instead of blocking here. geometryDirty() folds in
   // "a job is already running" (see its definition): either way, submit()
   // replaces whatever's in flight, so this is safe to call every time.
-  if (isLargeImage(*state.original) && geometryDirty()) {
+  if (isLargeImage(*state.editor.original) && geometryDirty()) {
     submitGeometryJob();
     return; // keep showing the current picture until the bundle lands
   }
 
-  const std::shared_ptr<CanvasImage> sourceBefore = state.source;
+  const std::shared_ptr<CanvasImage> sourceBefore = state.editor.source;
   syncSource(false); // picks up a crop change from apply/undo/redo
-  const bool sourceChanged = state.source != sourceBefore;
-  const bool canDefer = state.previewBase && !sourceChanged && state.image &&
-                        state.image->width == state.source->width &&
-                        state.image->height == state.source->height;
+  const bool sourceChanged = state.editor.source != sourceBefore;
+  const bool canDefer = state.editor.previewBase && !sourceChanged && state.editor.image &&
+                        state.editor.image->width == state.editor.source->width &&
+                        state.editor.image->height == state.editor.source->height;
   if (canDefer) {
     updatePreviewFromAdjustments(); // cheap stand-in, shown immediately
     workers().render.submit(RenderJob{
-        state.source, state.adjust.buildRenderParams(), state.source16});
+        state.editor.source, state.editor.adjust.buildRenderParams(), state.editor.source16});
     return;
   }
-  state.image = state.source16
-                    ? renderToDisplay(*state.source16, state.source.get(),
-                                      state.adjust.buildRenderParams())
-                    : renderAdjusted(state.adjust, *state.source);
-  state.previewImage.reset(); // superseded by the full-resolution result
-  state.previewDocW = state.previewDocH = 0.0f;
-  state.histStale = true;
-  state.markDirty();
+  state.editor.image = state.editor.source16
+                    ? renderToDisplay(*state.editor.source16, state.editor.source.get(),
+                                      state.editor.adjust.buildRenderParams())
+                    : renderAdjusted(state.editor.adjust, *state.editor.source);
+  state.editor.previewImage.reset(); // superseded by the full-resolution result
+  state.editor.previewDocW = state.editor.previewDocH = 0.0f;
+  state.ui.analysis.histStale = true;
+  state.editor.markDirty();
 }
 
 // Like updateImageFromAdjustments(), but applied to the small preview
-// instead of the full-resolution original. Only touches state.previewImage;
-// state.image (and so the document size, export, and info labels) is left
+// instead of the full-resolution original. Only touches state.editor.previewImage;
+// state.editor.image (and so the document size, export, and info labels) is left
 // alone until the drag ends.
 inline void updatePreviewFromAdjustments() {
-  if (!state.previewBase)
+  if (!state.editor.previewBase)
     return;
-  state.previewImage =
-      state.previewBase16
-          ? renderToDisplay(*state.previewBase16, state.previewBase.get(),
-                            state.adjust.buildRenderParams())
-          : renderAdjusted(state.adjust, *state.previewBase);
-  state.histStale = true;
-  state.markDirty();
+  state.editor.previewImage =
+      state.editor.previewBase16
+          ? renderToDisplay(*state.editor.previewBase16, state.editor.previewBase.get(),
+                            state.editor.adjust.buildRenderParams())
+          : renderAdjusted(state.editor.adjust, *state.editor.previewBase);
+  state.ui.analysis.histStale = true;
+  state.editor.markDirty();
 }

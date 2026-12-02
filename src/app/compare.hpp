@@ -7,34 +7,34 @@
 
 #include "liteui.hpp"            // CanvasContext, Color, FontWeight, TextAlign, TextBaseline
 #include "app/constants.hpp"     // kColorWhite
-#include "app/editor_state.hpp"  // state, CompareMode
+#include "app/state/state.hpp"
 
 // BEGIN compare
 // ---------------- Before / After ----------------
-// "Before" is state.source: the picture with its crop and rotation but none
+// "Before" is state.editor.source: the picture with its crop and rotation but none
 // of the slider, curve, color or mask edits. Keeping the geometry means the
 // canvas doesn't change size, so the comparison is pixel for pixel.
 inline void toggleBefore() {
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  state.compare = state.compare == CompareMode::Before ? CompareMode::Off
+  state.editor.compare = state.editor.compare == CompareMode::Before ? CompareMode::Off
                                                        : CompareMode::Before;
-  state.markDirty();
+  state.editor.markDirty();
 }
 inline void toggleSplit() {
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  state.compare = state.compare == CompareMode::Split ? CompareMode::Off
+  state.editor.compare = state.editor.compare == CompareMode::Split ? CompareMode::Off
                                                       : CompareMode::Split;
-  state.markDirty();
+  state.editor.markDirty();
 }
 // Dragging in the canvas moves the split line.
 inline void splitFromX(float localX) {
-  const float w = state.docWidth() * state.zoom;
+  const float w = state.editor.docWidth() * state.editor.zoom;
   if (w <= 0.0f)
     return;
-  state.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-  state.markDirty();
+  state.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
+  state.editor.markDirty();
 }
 
 // A small dark pill with `text`, its left (or, if alignRight, right) edge at x.
@@ -55,13 +55,13 @@ inline void paintCompareLabel(CanvasContext &ctx, const std::string &text,
 
 // Screen-space decoration over the canvas: labels and the split line.
 inline void paintCompareOverlay(CanvasContext &ctx) {
-  const float W = state.docWidth() * state.zoom;
-  const float H = state.docHeight() * state.zoom;
-  if (state.compare == CompareMode::Before) {
+  const float W = state.editor.docWidth() * state.editor.zoom;
+  const float H = state.editor.docHeight() * state.editor.zoom;
+  if (state.editor.compare == CompareMode::Before) {
     paintCompareLabel(ctx, "Before", 10.0f, 10.0f, false);
     return;
   }
-  const float x = std::floor(W * state.splitPos);
+  const float x = std::floor(W * state.editor.splitPos);
   ctx.setStrokeColor(kColorWhite);
   ctx.setLineWidth(2.0f);
   ctx.beginPath();

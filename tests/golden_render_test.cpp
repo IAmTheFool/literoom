@@ -1423,20 +1423,20 @@ namespace golden
         t += ' ' + std::to_string(v);
       t += '\n';
     };
-    row("R", state.histR);
-    row("G", state.histG);
-    row("B", state.histB);
-    row("L", state.histL);
-    t += "clipLo=" + std::to_string(static_cast<int>(state.histClipLo)) +
-         " clipHi=" + std::to_string(static_cast<int>(state.histClipHi)) + "\n";
+    row("R", state.ui.analysis.histR);
+    row("G", state.ui.analysis.histG);
+    row("B", state.ui.analysis.histB);
+    row("L", state.ui.analysis.histL);
+    t += "clipLo=" + std::to_string(static_cast<int>(state.ui.analysis.histClipLo)) +
+         " clipHi=" + std::to_string(static_cast<int>(state.ui.analysis.histClipHi)) + "\n";
     return t;
   }
 
   static void histogramRecord(const std::string &name)
   {
     putText(name + "/counts", histogramText());
-    if (state.clipOverlay)
-      putImage(name + "/overlay", *state.clipOverlay);
+    if (state.ui.analysis.clipOverlay)
+      putImage(name + "/overlay", *state.ui.analysis.clipOverlay);
     else
       putText(name + "/overlay", "null");
   }
@@ -1444,13 +1444,13 @@ namespace golden
   // flags: bit 0 shadows, bit 1 highlights, bit 2 per-channel
   static void histogramShot(const std::string &name, const CanvasImage &img, int flags)
   {
-    state.image = std::make_shared<CanvasImage>(img);
-    state.previewImage.reset();
-    state.dragging = false;
-    state.clipShadowsOn = (flags & 1) != 0;
-    state.clipHighlightsOn = (flags & 2) != 0;
-    state.clipPerChannel = (flags & 4) != 0;
-    state.histStale = true;
+    state.editor.image = std::make_shared<CanvasImage>(img);
+    state.editor.previewImage.reset();
+    state.editor.dragging = false;
+    state.ui.analysis.clipShadowsOn = (flags & 1) != 0;
+    state.ui.analysis.clipHighlightsOn = (flags & 2) != 0;
+    state.ui.analysis.clipPerChannel = (flags & 4) != 0;
+    state.ui.analysis.histStale = true;
     computeHistogram();
     histogramRecord(name);
   }
@@ -1522,29 +1522,29 @@ namespace golden
 
     // Nothing to count.
     histogramShot("histogram/empty_image", CanvasImage(), 3);
-    state.image.reset();
-    state.histStale = true;
-    state.clipShadowsOn = state.clipHighlightsOn = true;
+    state.editor.image.reset();
+    state.ui.analysis.histStale = true;
+    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
     computeHistogram();
     histogramRecord("histogram/no_image");
 
     // While a drag is in progress the preview stands in for the picture.
-    state.image = std::make_shared<CanvasImage>(img);
-    state.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
-    state.dragging = true;
-    state.clipShadowsOn = state.clipHighlightsOn = true;
-    state.clipPerChannel = false;
-    state.histStale = true;
+    state.editor.image = std::make_shared<CanvasImage>(img);
+    state.editor.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
+    state.editor.dragging = true;
+    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
+    state.ui.analysis.clipPerChannel = false;
+    state.ui.analysis.histStale = true;
     computeHistogram();
     histogramRecord("histogram/preview_dragging");
 
     // Leave the shared state as the other scenarios expect it.
-    state.image.reset();
-    state.previewImage.reset();
-    state.dragging = false;
-    state.clipShadowsOn = state.clipHighlightsOn = state.clipPerChannel = false;
-    state.clipOverlay.reset();
-    state.histStale = true;
+    state.editor.image.reset();
+    state.editor.previewImage.reset();
+    state.editor.dragging = false;
+    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = state.ui.analysis.clipPerChannel = false;
+    state.ui.analysis.clipOverlay.reset();
+    state.ui.analysis.histStale = true;
   }
 
   static void runAll()

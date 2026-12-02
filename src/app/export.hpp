@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "app/editor_state.hpp"     // state, setStatus(), FilmStrip
+#include "app/state/state.hpp"
 #include "app/saved_edits.hpp"      // pictureLabel(), flushSidecar()
 #include "app/workers.hpp"          // workers()
 #include "io/file_utils.hpp"        // baseName()
@@ -44,7 +44,7 @@ inline bool exportBusy() {
 // only the selected ones, or all of them.
 inline std::vector<std::string> exportTargets(bool selectedOnly) {
   std::vector<std::string> paths;
-  const FilmStrip &f = state.film;
+  const FilmStrip &f = state.library.film;
   for (const int i : f.view)
     if (i >= 0 && static_cast<size_t>(i) < f.files.size() &&
         (!selectedOnly || f.files[static_cast<size_t>(i)].selected))
@@ -53,7 +53,7 @@ inline std::vector<std::string> exportTargets(bool selectedOnly) {
 }
 
 inline void startExportBatch(std::vector<std::string> paths) {
-  if (state.dragging || exportBusy())
+  if (state.editor.dragging || exportBusy())
     return;
   if (paths.empty()) {
     setStatus(
@@ -67,14 +67,14 @@ inline void startExportBatch(std::vector<std::string> paths) {
     return;       // user cancelled
   flushSidecar(); // the open picture's latest edits must be on disk
   ExportSettings s;
-  s.jpeg = state.exportJpeg;
-  s.png16 = !state.exportJpeg && state.exportPng16;
-  s.quality = state.jpegQuality;
-  s.keepMetadata = state.keepMetadata;
-  s.removeGps = state.removeGps && state.keepMetadata;
-  s.resize = state.exportResize;
-  s.longEdge = state.exportLongEdge;
-  s.overwrite = state.exportOverwrite;
+  s.jpeg = state.exportCfg.jpeg;
+  s.png16 = !state.exportCfg.jpeg && state.exportCfg.png16;
+  s.quality = state.exportCfg.jpegQuality;
+  s.keepMetadata = state.exportCfg.keepMetadata;
+  s.removeGps = state.exportCfg.removeGps && state.exportCfg.keepMetadata;
+  s.resize = state.exportCfg.resize;
+  s.longEdge = state.exportCfg.longEdge;
+  s.overwrite = state.exportCfg.overwrite;
   s.folder = *dir;
   const size_t n = paths.size();
   if (!workers().exporter.start(std::move(paths), std::move(s)))

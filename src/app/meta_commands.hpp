@@ -14,7 +14,7 @@
 
 #include "app/constants.hpp"       // kNoActivity (?), kInfoActivity (?)
 #include "app/crop.hpp"            // syncSource
-#include "app/editor_state.hpp"    // state, FilmStrip, FilmEntry, setStatus,
+#include "app/state/state.hpp"
                                    // clearStatus, applyZoomDev
 #include "app/filmstrip.hpp"       // filmRebuildView, filmViewPos, filmLeave,
                                    // filmSync, filmAdoptFiles, filmQueueThumbs,
@@ -24,7 +24,6 @@
 #include "app/render_update.hpp" // updateImageFromAdjustments, finishFullRender
 #include "app/saved_edits.hpp"   // pictureLabel, flushSidecar, announceColorTag
 #include "app/sync.hpp"          // syncBusy
-#include "app/ui_state.hpp"      // uiState
 #include "app/workers.hpp"       // workers()
 #include "core/geometry.hpp"     // Dims
 #include "core/image16_convert.hpp" // toImageBuffer, exportPngOptions
@@ -42,9 +41,9 @@
 
 // ---------------- Rating, flag and color label (open picture + selection)
 // ---------------- Not edits: no undo step, no History label, adjust.version()
-// is not touched. The open picture's value lives in state.meta, is mirrored
+// is not touched. The open picture's value lives in state.editor.meta, is mirrored
 // into the strip's entry, and is saved in the sidecar's "meta" object
-// (autosaveSidecar / flushSidecar look at state.metaDirty).
+// (autosaveSidecar / flushSidecar look at state.editor.metaDirty).
 //
 // A command (applyMetaPatch) changes the open picture at once. If other
 // pictures are selected in the filmstrip it changes them too, on the Sync
@@ -55,11 +54,11 @@
 // result (set or clear) is then applied to every selected picture alike.
 inline void setPhotoMeta(const PhotoMeta &in, const std::string &message) {
   const PhotoMeta m = photoMetaSanitized(in);
-  if (m == state.meta)
+  if (m == state.editor.meta)
     return;
-  state.meta = m;
-  state.metaDirty = true;
-  FilmStrip &f = state.film;
+  state.editor.meta = m;
+  state.editor.metaDirty = true;
+  FilmStrip &f = state.library.film;
   if (f.current >= 0 && static_cast<size_t>(f.current) < f.files.size()) {
     FilmEntry &e = f.files[static_cast<size_t>(f.current)];
     e.meta = m;
@@ -73,7 +72,7 @@ inline void setPhotoMeta(const PhotoMeta &in, const std::string &message) {
 
 // The selected pictures other than the open one that the strip shows.
 inline std::vector<std::string> metaBatchTargets() {
-  const FilmStrip &f = state.film;
+  const FilmStrip &f = state.library.film;
   std::vector<std::string> paths;
   for (size_t i = 0; i < f.files.size(); ++i)
     if (f.files[i].selected && static_cast<int>(i) != f.current &&
@@ -83,14 +82,14 @@ inline std::vector<std::string> metaBatchTargets() {
 }
 
 inline void applyMetaPatch(const MetaPatch &patch, const std::string &message) {
-  if (!state.original || state.imagePath.empty()) {
+  if (!state.editor.original || state.editor.imagePath.empty()) {
     setStatus("Open a picture first", true);
     return;
   }
   std::vector<std::string> others = metaBatchTargets();
   if (!others.empty() && syncBusy()) // one batch at a time; nothing changes yet
     return;
-  setPhotoMeta(patch.applyTo(state.meta), message);
+  setPhotoMeta(patch.applyTo(state.editor.meta), message);
   if (others.empty())
     return;
   SyncJob job;
@@ -106,7 +105,7 @@ inline void applyMetaPatch(const MetaPatch &patch, const std::string &message) {
 
 inline void ratePhoto(int n) {
   n = std::clamp(n, 0, kMaxRating);
-  const int v = n == state.meta.rating ? 0 : n;
+  const int v = n == state.editor.meta.rating ? 0 : n;
   MetaPatch p;
   p.rating = v;
   applyMetaPatch(p, v > 0 ? "Rating: " + starsText(v)
@@ -115,7 +114,7 @@ inline void ratePhoto(int n) {
 
 // Pick or Reject toggles; PhotoFlag::None clears.
 inline void flagPhoto(PhotoFlag flag) {
-  const PhotoFlag v = flag == state.meta.flag ? PhotoFlag::None : flag;
+  const PhotoFlag v = flag == state.editor.meta.flag ? PhotoFlag::None : flag;
   MetaPatch p;
   p.flag = v;
   applyMetaPatch(p, v == PhotoFlag::Pick     ? "Flagged as pick"
@@ -126,7 +125,7 @@ inline void flagPhoto(PhotoFlag flag) {
 // 1..kLabelCount toggles that color; 0 clears.
 inline void labelPhoto(int c) {
   c = std::clamp(c, 0, kLabelCount);
-  const int v = c == state.meta.label ? 0 : c;
+  const int v = c == state.editor.meta.label ? 0 : c;
   MetaPatch p;
   p.label = v;
   applyMetaPatch(p, v > 0 ? std::string("Label: ") + kLabelDisplay[v - 1]
@@ -140,13 +139,13 @@ inline void adoptDecoded(DecodeWorker::Result &&r) {
                   (r.error.empty() ? std::string("unsupported or damaged image")
                                    : r.error),
               true);
-    state.film.target = state.film.current; // stay on the picture still open
-    state.film.dirty = true;
-    state.markDirty();
+    state.library.film.target = state.library.film.current; // stay on the picture still open
+    state.library.film.dirty = true;
+    state.editor.markDirty();
     return;
   }
-  state.wbPicking = false;      // a new picture: the picker must be armed again
-  uiState.resetForNewPicture(); // selections of the previous picture
+  state.editor.wbPicking = false;      // a new picture: the picker must be armed again
+  state.ui.resetForNewPicture(); // selections of the previous picture
   clearStatus();
   flushSidecar(); // the picture being replaced keeps its latest edits
   filmLeave();    // ...and its filmstrip thumbnail shows them
@@ -156,29 +155,29 @@ inline void adoptDecoded(DecodeWorker::Result &&r) {
   workers().render.invalidate();
   workers().geometry.invalidate();
   workers().segment.invalidate();
-  state.mask.objPending = {};
-  ++state.imageSerial;
+  state.editor.mask.objPending = {};
+  ++state.editor.imageSerial;
 
-  state.original = std::make_shared<CanvasImage>(std::move(*r.image));
-  state.original16 =
+  state.editor.original = std::make_shared<CanvasImage>(std::move(*r.image));
+  state.editor.original16 =
       std::move(r.wide); // null for an 8-bit file; syncSource(true) below
                          // rebuilds the twin chain
-  state.imagePath = std::move(r.path);
+  state.editor.imagePath = std::move(r.path);
   applyZoomDev(1.0f); // start fresh at 100% on every newly opened image
-  state.view.scrollX = state.view.scrollY = 0.0f; // centered
-  state.adjust.reset(); // and with no adjustment, crop or rotation applied yet
-  state.adjust.setOriginalSize(state.original->width, state.original->height);
-  state.maskSel = -1;
-  state.mask.part = 0;
+  state.editor.view.scrollX = state.editor.view.scrollY = 0.0f; // centered
+  state.editor.adjust.reset(); // and with no adjustment, crop or rotation applied yet
+  state.editor.adjust.setOriginalSize(state.editor.original->width, state.editor.original->height);
+  state.editor.maskSel = -1;
+  state.editor.mask.part = 0;
   loadSidecar(); // this picture's saved edits, if any (before syncSource: crop
                  // / rotation)
-  filmSync(state.imagePath); // the strip follows: folder, selection, thumbnails
-  state.dragging = false;
-  state.dragIsAngle = false;
-  state.image.reset(); // the old file's pixels: force the synchronous path
+  filmSync(state.editor.imagePath); // the strip follows: folder, selection, thumbnails
+  state.editor.dragging = false;
+  state.editor.dragIsAngle = false;
+  state.editor.image.reset(); // the old file's pixels: force the synchronous path
   syncSource(true); // source = original; builds previewBase, resets selection
-  updateImageFromAdjustments();    // builds state.image from state.source
-  state.colorNoticePending = true; // a large picture's geometry job would clear
+  updateImageFromAdjustments();    // builds state.editor.image from state.editor.source
+  state.editor.colorNoticePending = true; // a large picture's geometry job would clear
                                    // the notice when it lands
   announceColorTag();
 }
@@ -228,29 +227,29 @@ inline void openImage() {
 // Export pane's format choice only decides what the dialog offers first.
 
 inline void exportImage() {
-  if (!state.image)
+  if (!state.editor.image)
     return;            // nothing open to export
   finishGeometryJob(); // never export the stale (pre-rebuild) picture
   finishFullRender();  // never export the stale frame of a pending render
 
-  std::string stem = baseName(vcImageOf(state.imagePath));
+  std::string stem = baseName(vcImageOf(state.editor.imagePath));
   if (const auto dot = stem.find_last_of('.');
       dot != std::string::npos && dot > 0)
     stem.resize(dot);
   if (stem.empty())
     stem = "export";
-  if (const int n = vcCopyOf(state.imagePath); n > 0)
+  if (const int n = vcCopyOf(state.editor.imagePath); n > 0)
     stem += "-copy" + std::to_string(
                           n); // keeps a copy's export apart from the original's
 
-  const bool wantJpeg = state.exportJpeg;
+  const bool wantJpeg = state.exportCfg.jpeg;
   auto path =
       wantJpeg
           ? saveFilePicker(
                 "Export as JPEG", stem + "-edit.jpg",
                 {{"JPEG Image", "*.jpg;*.jpeg"}, {"PNG Image", "*.png"}}, "jpg")
           : saveFilePicker(
-                state.exportPng16 ? "Export as PNG (16-bit)" : "Export as PNG",
+                state.exportCfg.png16 ? "Export as PNG (16-bit)" : "Export as PNG",
                 stem + "-edit.png",
                 {{"PNG Image", "*.png"}, {"JPEG Image", "*.jpg;*.jpeg"}},
                 "png");
@@ -266,14 +265,14 @@ inline void exportImage() {
     out += jpeg ? ".jpg" : ".png";
   }
   // The file name decides the format; 16 bits only means something for PNG.
-  const bool png16 = !jpeg && state.exportPng16;
+  const bool png16 = !jpeg && state.exportCfg.png16;
 
   // The size that will be written: with "Resize", the long side is shrunk to
   // the chosen length (never enlarged). Checked here, before any work, so a
   // picture JPEG can't hold gets a message that says what to do about it.
   const Dims outSize =
-      fitLongEdge(state.image->width, state.image->height,
-                  state.exportResize ? state.exportLongEdge : 0);
+      fitLongEdge(state.editor.image->width, state.editor.image->height,
+                  state.exportCfg.resize ? state.exportCfg.longEdge : 0);
   if (jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(outSize.w),
                                         static_cast<uint32_t>(outSize.h))) {
     setStatus("Too large for JPEG (" +
@@ -283,7 +282,7 @@ inline void exportImage() {
     return;
   }
   const bool resized =
-      outSize.w != state.image->width || outSize.h != state.image->height;
+      outSize.w != state.editor.image->width || outSize.h != state.editor.image->height;
 
   std::string err;
   bool ok = false;
@@ -292,13 +291,13 @@ inline void exportImage() {
     // the same edits, rounded to 16 bits once at the end (render_core.hpp), and
     // scale it the same way.
     std::shared_ptr<Image16> big =
-        state.source16 ? renderToImage16(*state.source16, state.source.get(),
-                                         state.adjust.buildRenderParams())
-        : state.source
-            ? renderToImage16(*state.source, state.adjust.buildRenderParams())
+        state.editor.source16 ? renderToImage16(*state.editor.source16, state.editor.source.get(),
+                                         state.editor.adjust.buildRenderParams())
+        : state.editor.source
+            ? renderToImage16(*state.editor.source, state.editor.adjust.buildRenderParams())
             : nullptr;
     if (big && resized)
-      big = resizeToLongEdge(big, state.exportLongEdge);
+      big = resizeToLongEdge(big, state.exportCfg.longEdge);
     if (big) {
       const std::optional<ImageBuffer> buf = toImageBuffer(*big);
       ok = buf && liteui_image::encodePng(out, *buf, &err, exportPngOptions());
@@ -308,11 +307,11 @@ inline void exportImage() {
       err = "couldn't render the picture";
   } else {
     const std::shared_ptr<CanvasImage> outImage =
-        resized ? resizeToLongEdge(state.image, state.exportLongEdge)
-                : state.image;
+        resized ? resizeToLongEdge(state.editor.image, state.exportCfg.longEdge)
+                : state.editor.image;
     if (jpeg) {
-      ok = saveJpegFile(out, *outImage, state.jpegQuality, state.keepMetadata,
-                        state.removeGps, vcImageOf(state.imagePath), &err);
+      ok = saveJpegFile(out, *outImage, state.exportCfg.jpegQuality, state.exportCfg.keepMetadata,
+                        state.exportCfg.removeGps, vcImageOf(state.editor.imagePath), &err);
     } else {
       const std::optional<ImageBuffer> buf = toImageBuffer(*outImage);
       ok = buf && liteui_image::encodePng(out, *buf, &err, exportPngOptions());
@@ -327,11 +326,11 @@ inline void exportImage() {
   if (ok && !jpeg) {
     color_tag::dropEncoderColor(out); // only the source's tags may stay
     const std::string kept =
-        color_tag::carryColorToPng(out, vcImageOf(state.imagePath));
+        color_tag::carryColorToPng(out, vcImageOf(state.editor.imagePath));
     if (!kept.empty())
       tagNote = " [" + kept + " kept]";
-  } else if (ok && jpeg && !isJpegPath(vcImageOf(state.imagePath)) &&
-             !color_tag::colorTagOf(vcImageOf(state.imagePath)).srgb)
+  } else if (ok && jpeg && !isJpegPath(vcImageOf(state.editor.imagePath)) &&
+             !color_tag::colorTagOf(vcImageOf(state.editor.imagePath)).srgb)
     tagNote = " (color profile not carried into JPEG)";
   if (ok)
     setStatus("Exported " + baseName(out) +
@@ -347,7 +346,7 @@ inline void exportImage() {
 }
 
 inline void toggleSidebar() {
-  state.activeActivity =
-      (state.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
-  state.markDirty(); // the crop overlay shows only while the Crop pane is open
+  state.ui.activeActivity =
+      (state.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
+  state.editor.markDirty(); // the crop overlay shows only while the Crop pane is open
 }

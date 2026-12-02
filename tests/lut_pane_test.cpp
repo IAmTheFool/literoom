@@ -193,13 +193,13 @@ static void testLutPane()
 
   // The open picture.
   const auto pic = makePicture(300, 200);
-  state.adjust.reset();
-  state.adjust.setOriginalSize(300, 200);
-  state.original = pic;
-  state.source = pic;
-  state.previewBase = nullptr;
-  state.dragging = false;
-  state.activeActivity = kLutsActivity;
+  state.editor.adjust.reset();
+  state.editor.adjust.setOriginalSize(300, 200);
+  state.editor.original = pic;
+  state.editor.source = pic;
+  state.editor.previewBase = nullptr;
+  state.editor.dragging = false;
+  state.ui.activeActivity = kLutsActivity;
   gLutsLoaded = false;
 
   // ---- the list ----
@@ -234,45 +234,45 @@ static void testLutPane()
 
   // ---- applying a LUT ----
   CHECK(lutCurrentText() == "No LUT on this picture");
-  state.dirty = false;
+  state.editor.dirty = false;
   applyLutRow(indexOf("B warm"));
-  CHECK(state.adjust.lut().name == "B warm" && state.adjust.lut().hash == fileHash(b->entry.path));
-  CHECK(state.adjust.get(AdjId::LutAmount) == 100.0f && state.adjust.lutStatus() == LutStatus::Ok);
-  CHECK(state.statusMsg == "Applied LUT: B warm" && !state.statusIsError);
-  CHECK(state.adjustDirty && state.dirty); // the render and the repaint are asked for
+  CHECK(state.editor.adjust.lut().name == "B warm" && state.editor.adjust.lut().hash == fileHash(b->entry.path));
+  CHECK(state.editor.adjust.get(AdjId::LutAmount) == 100.0f && state.editor.adjust.lutStatus() == LutStatus::Ok);
+  CHECK(state.ui.statusMsg == "Applied LUT: B warm" && !state.ui.statusIsError);
+  CHECK(state.editor.adjustDirty && state.editor.dirty); // the render and the repaint are asked for
   CHECK(lutCurrentText() == "LUT: B warm");
-  CHECK(state.adjust.buildRenderParams().color.lut.any());
+  CHECK(state.editor.adjust.buildRenderParams().color.lut.any());
   pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
   CHECK(gLutSerial == serial0);
 
   // The very same LUT again: nothing happens.
-  state.adjustDirty = false;
+  state.editor.adjustDirty = false;
   applyLutRow(indexOf("B warm"));
-  CHECK(state.statusMsg == "Already using the LUT B warm" && !state.adjustDirty);
+  CHECK(state.ui.statusMsg == "Already using the LUT B warm" && !state.editor.adjustDirty);
   // A broken row can't be applied, and says why.
   applyLutRow(indexOf("D broken"));
-  CHECK(state.statusIsError && state.statusMsg.rfind("Can't use D broken: ", 0) == 0 &&
-        state.adjust.lut().name == "B warm");
+  CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Can't use D broken: ", 0) == 0 &&
+        state.editor.adjust.lut().name == "B warm");
   // Out-of-range rows and a busy drag are ignored.
   applyLutRow(1000);
-  state.dragging = true;
+  state.editor.dragging = true;
   applyLutRow(indexOf("A invert"));
-  state.dragging = false;
-  CHECK(state.adjust.lut().name == "B warm");
+  state.editor.dragging = false;
+  CHECK(state.editor.adjust.lut().name == "B warm");
 
   // Another LUT replaces it, keeping the amount the user had set.
   setLutAmount(60.0f); // as the slider does
   applyLutRow(indexOf("A invert"));
-  CHECK(state.adjust.lut().name == "A invert" && state.adjust.get(AdjId::LutAmount) == 60.0f);
+  CHECK(state.editor.adjust.lut().name == "A invert" && state.editor.adjust.get(AdjId::LutAmount) == 60.0f);
   pollLutPreviews();
   CHECK(gLutSerial == serial0); // still current: the slider and the pick are the pane's own changes
 
   // ---- an edit made elsewhere makes the previews stale ----
-  state.adjust.set(AdjId::Exposure, 15.0f);
-  state.dragging = true; // ...but not in the middle of a drag
+  state.editor.adjust.set(AdjId::Exposure, 15.0f);
+  state.editor.dragging = true; // ...but not in the middle of a drag
   pollLutPreviews();
   CHECK(gLutSerial == serial0);
-  state.dragging = false;
+  state.editor.dragging = false;
   pollLutPreviews();
   CHECK(gLutSerial == serial0 + 1);
   const uint64_t pv = gLuts[0].paintVersion;
@@ -280,50 +280,50 @@ static void testLutPane()
              { return gLuts[0].paintVersion != pv; })); // the new previews arrive
   const uint64_t serial1 = gLutSerial;
   // The pane's own change made BEFORE the stale one was handled does not hide it.
-  state.adjust.set(AdjId::Contrast, 10.0f); // elsewhere
+  state.editor.adjust.set(AdjId::Contrast, 10.0f); // elsewhere
   applyLutRow(indexOf("B warm"));           // the pane
   pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
   CHECK(pump(allSettled));
 
   // A closed pane or no picture: nothing is started.
-  state.adjust.set(AdjId::Contrast, 20.0f);
-  state.activeActivity = 0;
+  state.editor.adjust.set(AdjId::Contrast, 20.0f);
+  state.ui.activeActivity = 0;
   pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
-  state.activeActivity = kLutsActivity;
-  const auto keepOriginal = state.original;
-  state.original = nullptr;
+  state.ui.activeActivity = kLutsActivity;
+  const auto keepOriginal = state.editor.original;
+  state.editor.original = nullptr;
   pollLutPreviews();
   CHECK(gLutSerial == serial1 + 1);
-  state.original = keepOriginal;
+  state.editor.original = keepOriginal;
   pollLutPreviews(); // back: it catches up
   CHECK(gLutSerial == serial1 + 2);
   CHECK(pump(allSettled));
 
   // A different picture: the old previews are dropped at once, new ones come.
   const auto pic2 = makePicture(160, 120);
-  state.source = pic2;
-  state.original = pic2;
+  state.editor.source = pic2;
+  state.editor.original = pic2;
   pollLutPreviews();
   CHECK(gLutSerial == serial1 + 3);
   CHECK(!gLuts[0].thumb && !gLuts[1].thumb);
   CHECK(pump(allSettled));
   CHECK(gLuts[0].thumb && gLuts[0].thumb->width <= kFilmThumbW);
-  state.source = pic;
-  state.original = pic;
+  state.editor.source = pic;
+  state.editor.original = pic;
   pollLutPreviews();
   CHECK(pump(allSettled));
 
   // ---- removing it ----
-  const size_t before = state.adjust.historySize();
+  const size_t before = state.editor.adjust.historySize();
   removeLut();
-  CHECK(state.adjust.lut().empty() && state.adjust.get(AdjId::LutAmount) == 0.0f);
-  CHECK(state.statusMsg == "Removed the LUT" && state.adjust.historySize() == before + 1);
+  CHECK(state.editor.adjust.lut().empty() && state.editor.adjust.get(AdjId::LutAmount) == 0.0f);
+  CHECK(state.ui.statusMsg == "Removed the LUT" && state.editor.adjust.historySize() == before + 1);
   removeLut(); // nothing to remove
-  CHECK(state.adjust.historySize() == before + 1);
-  state.adjust.undo();
-  CHECK(state.adjust.lut().name == "B warm" && state.adjust.get(AdjId::LutAmount) == 60.0f);
+  CHECK(state.editor.adjust.historySize() == before + 1);
+  state.editor.adjust.undo();
+  CHECK(state.editor.adjust.lut().name == "B warm" && state.editor.adjust.get(AdjId::LutAmount) == 60.0f);
 
   // ---- importing ----
   const std::string good = other.path("D import.cube"), bad = other.path("junk.cube"), log = other.path("E SLog3 to 709.cube");
@@ -334,18 +334,18 @@ static void testLutPane()
   importLutPaths({});
   CHECK(gLuts.size() == 4 && gLutSerial == serial2); // nothing chosen: nothing happens
   importLutPaths({good});
-  CHECK(gLuts.size() == 5 && rowNamed("D import") && state.statusMsg == "Imported LUT: D import" && !state.statusIsError);
+  CHECK(gLuts.size() == 5 && rowNamed("D import") && state.ui.statusMsg == "Imported LUT: D import" && !state.ui.statusIsError);
   CHECK(fs::exists(fsPath(lutPath(lib.root(), "D import"))));
   importLutPaths({bad});
-  CHECK(state.statusIsError && state.statusMsg.rfind("Couldn't import: ", 0) == 0 && gLuts.size() == 5);
+  CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0 && gLuts.size() == 5);
   importLutPaths({other.path("Zed.cube"), other.path("Yee.cube")});
-  CHECK(state.statusIsError && state.statusMsg.rfind("Couldn't import: ", 0) == 0);
+  CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0);
   writeText(other.path("F second.cube"), sameCube(5));
   importLutPaths({other.path("F second.cube"), bad});
-  CHECK(!state.statusIsError || state.statusMsg.find("skipped") != std::string::npos);
-  CHECK(state.statusMsg.find("Imported LUT: F second") == 0 && state.statusMsg.find("1 skipped") != std::string::npos && gLuts.size() == 6);
+  CHECK(!state.ui.statusIsError || state.ui.statusMsg.find("skipped") != std::string::npos);
+  CHECK(state.ui.statusMsg.find("Imported LUT: F second") == 0 && state.ui.statusMsg.find("1 skipped") != std::string::npos && gLuts.size() == 6);
   importLutPaths({log});
-  CHECK(state.statusIsError && state.statusMsg == "E SLog3 to 709 may expect camera-log input and look wrong on this picture");
+  CHECK(state.ui.statusIsError && state.ui.statusMsg == "E SLog3 to 709 may expect camera-log input and look wrong on this picture");
   CHECK(gLuts.size() == 7 && rowNamed("E SLog3 to 709"));
   // The previews of the new list are made (the list changed, so everything is made again).
   CHECK(pump(allSettled));
@@ -353,7 +353,7 @@ static void testLutPane()
   // Importing the same file again changes nothing in the list.
   const size_t n = gLuts.size();
   importLutPaths({good});
-  CHECK(gLuts.size() == n && state.statusMsg == "Imported LUT: D import");
+  CHECK(gLuts.size() == n && state.ui.statusMsg == "Imported LUT: D import");
 
   // ---- re-reading an unchanged folder keeps what is known (the pane is opened again) ----
   const uint64_t serial3 = gLutSerial;
@@ -377,26 +377,26 @@ static void testLutPane()
   CHECK(pump(allSettled));
 
   // ---- a LUT the library doesn't have (or can't read, or that changed) ----
-  AdjustmentSet keep = state.adjust;
-  state.adjust.setLut(LutRef{"Gone", 7});
+  AdjustmentSet keep = state.editor.adjust;
+  state.editor.adjust.setLut(LutRef{"Gone", 7});
   dropLutCache();
   CHECK(currentLutStatus() == LutStatus::Missing);
   CHECK(lutCurrentText() == "LUT \"Gone\" is not in the library, so it has no effect");
-  CHECK(noteLutProblem() && state.statusIsError && state.statusMsg.find("is not in the LUT library") != std::string::npos);
+  CHECK(noteLutProblem() && state.ui.statusIsError && state.ui.statusMsg.find("is not in the LUT library") != std::string::npos);
   writeText(lutPath(lib.root(), "Gone"), "LUT_3D_SIZE 2\n1 2\n");
   dropLutCache();
   CHECK(currentLutStatus() == LutStatus::Unreadable);
   CHECK(lutCurrentText().find("can't be read") != std::string::npos);
-  CHECK(noteLutProblem() && state.statusMsg.find("can't be read") != std::string::npos);
-  state.adjust.setLut(LutRef{"A invert", fileHash(lutPath(lib.root(), "A invert")) + 1});
+  CHECK(noteLutProblem() && state.ui.statusMsg.find("can't be read") != std::string::npos);
+  state.editor.adjust.setLut(LutRef{"A invert", fileHash(lutPath(lib.root(), "A invert")) + 1});
   dropLutCache();
   CHECK(currentLutStatus() == LutStatus::HashChanged);
   CHECK(lutCurrentText() == "LUT: A invert (the file has changed since it was chosen)");
-  CHECK(noteLutProblem() && !state.statusIsError && state.statusMsg.find("has changed since it was chosen") != std::string::npos);
-  state.adjust.setLut(LutRef{"A invert", 0});
+  CHECK(noteLutProblem() && !state.ui.statusIsError && state.ui.statusMsg.find("has changed since it was chosen") != std::string::npos);
+  state.editor.adjust.setLut(LutRef{"A invert", 0});
   dropLutCache();
   CHECK(currentLutStatus() == LutStatus::Ok && !noteLutProblem());
-  state.adjust.setLut(LutRef{});
+  state.editor.adjust.setLut(LutRef{});
   CHECK(!noteLutProblem() && currentLutStatus() == LutStatus::None);
 
   // ---- clean up ----

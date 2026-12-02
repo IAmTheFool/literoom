@@ -13,7 +13,7 @@
 #include "render/histogram.hpp" // histogram::
 #include "render/scopes.hpp"    // scopes::
 
-#include "app/editor_state.hpp"    // state, setStatus, clipOverlay member
+#include "app/state/state.hpp"
 #include "app/geometry_worker.hpp" // geometryBusy, collectGeometryJob
 #include "app/render_update.hpp" // collectFullRender, updatePreviewFromAdjustments,
                                  // updateImageFromAdjustments
@@ -24,8 +24,7 @@
 #include "app/saved_edits.hpp"   // autosaveSidecar
 #include "app/segmentation.hpp"  // collectSegmentJob
 #include "app/sync.hpp"          // collectSyncJob
-#include "app/ui_state.hpp"      // uiState
-
+#include "app/preview.hpp"
 // ---------------- Auto Tone ----------------
 // The Adjust pane's Auto Tone button, the A key and Image > Auto Tone. The math
 // is solveAutoTone (core/auto_tone.hpp); the edit is AdjustmentSet::setAutoTone
@@ -37,13 +36,13 @@
 // would change every time Auto Tone ran. Reading `source` makes the answer the
 // same whatever the sliders say, so pressing it twice is a no-op.
 inline void autoTone() {
-  if (state.dragging || !state.source)
+  if (state.editor.dragging || !state.editor.source)
     return;
   if (geometryBusy()) {
     setStatus("Wait for the changes to finish applying", true);
     return;
   }
-  const histogram::Counts c = histogram::compute(state.source.get());
+  const histogram::Counts c = histogram::compute(state.editor.source.get());
   const AutoTone at = solveAutoTone(c.l);
   if (at.status == AutoToneStatus::NoPixels) {
     setStatus("Auto Tone: nothing to measure in this picture", true);
@@ -54,13 +53,13 @@ inline void autoTone() {
               true);
     return;
   }
-  if (!state.adjust.setAutoTone(at.exposure, at.contrast, at.whites,
+  if (!state.editor.adjust.setAutoTone(at.exposure, at.contrast, at.whites,
                                 at.blacks)) {
     setStatus("Auto Tone: the tone is already set for this picture", false);
     return;
   }
-  state.markAdjustDirty(); // re-render through the normal (drag-safe) path
-  state.markDirty();
+  state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
+  state.editor.markDirty();
   auto sgn = [](float v) {
     const int i = static_cast<int>(std::lround(v));
     return (i > 0 ? "+" : "") + std::to_string(i);
@@ -89,15 +88,15 @@ inline void flushPendingAdjust() {
   pollLutPreviews();  // LUT previews: results in, a new batch when the picture
                       // or its look changed
   autosaveSidecar();  // a finished change, once the mouse is released
-  if (!state.adjustDirty)
+  if (!state.editor.adjustDirty)
     return;
-  state.adjustDirty = false;
-  if (state.dragging && state.dragIsAngle && state.orientedPreview)
+  state.editor.adjustDirty = false;
+  if (state.editor.dragging && state.editor.dragIsAngle && state.editor.orientedPreview)
     updateAnglePreview(); // cheap: turns the small preview, mid-drag
-  else if (state.dragging && !state.dragIsAngle && state.previewBase)
+  else if (state.editor.dragging && !state.editor.dragIsAngle && state.editor.previewBase)
     updatePreviewFromAdjustments(); // cheap: small image, mid-drag
   else
-    updateImageFromAdjustments(); // full-res: rebuilds state.image
+    updateImageFromAdjustments(); // full-res: rebuilds state.editor.image
 }
 
 // Brings the shown image (and, if stale, the histogram) up to date. Several
@@ -110,19 +109,19 @@ inline void refreshHistogramIfStale();
 // and stores the results where the histogram and canvas painters read them.
 inline void computeHistogram() {
   const CanvasImage *img =
-      state.showPreview() ? state.previewImage.get() : state.image.get();
+      showPreview() ? state.editor.previewImage.get() : state.editor.image.get();
   const histogram::Counts c = histogram::compute(img);
-  state.histR = c.r;
-  state.histG = c.g;
-  state.histB = c.b;
-  state.histL = c.l;
-  state.histClipLo = c.clipLo;
-  state.histClipHi = c.clipHi;
-  state.clipOverlay = histogram::clipOverlay(
-      img, {state.clipShadowsOn, state.clipHighlightsOn, state.clipPerChannel});
-  state.scopeImage = scopes::render(state.scopeKind, img);
-  state.histStale = false;
-  ++state.histVersion;
+  state.ui.analysis.histR = c.r;
+  state.ui.analysis.histG = c.g;
+  state.ui.analysis.histB = c.b;
+  state.ui.analysis.histL = c.l;
+  state.ui.analysis.histClipLo = c.clipLo;
+  state.ui.analysis.histClipHi = c.clipHi;
+  state.ui.analysis.clipOverlay = histogram::clipOverlay(
+      img, {state.ui.analysis.clipShadowsOn, state.ui.analysis.clipHighlightsOn, state.ui.analysis.clipPerChannel});
+  state.ui.analysis.scopeImage = scopes::render(state.ui.analysis.scopeKind, img);
+  state.ui.analysis.histStale = false;
+  ++state.ui.analysis.histVersion;
 }
 
 // Luma as gray bars, R/G/B as thin colored outlines on top. Bar heights use
@@ -132,7 +131,7 @@ inline void paintHistogramBars(CanvasContext &ctx, float W, float H) {
   uint32_t peak = 1;
   for (int i = 1; i < 255; ++i)
     peak = std::max(
-        {peak, state.histL[i], state.histR[i], state.histG[i], state.histB[i]});
+        {peak, state.ui.analysis.histL[i], state.ui.analysis.histR[i], state.ui.analysis.histG[i], state.ui.analysis.histB[i]});
   const float invPeak = 1.0f / std::sqrt(static_cast<float>(peak));
   const float binW = W / 256.0f;
   auto heightOf = [&](uint32_t v) {
@@ -142,7 +141,7 @@ inline void paintHistogramBars(CanvasContext &ctx, float W, float H) {
 
   ctx.setFillColor(Color{170, 170, 175, 255});
   for (int i = 0; i < 256; ++i) {
-    const float h = heightOf(state.histL[i]);
+    const float h = heightOf(state.ui.analysis.histL[i]);
     if (h > 0.0f)
       ctx.fillRect(static_cast<float>(i) * binW, H - h, binW + 0.5f, h);
   }
@@ -161,9 +160,9 @@ inline void paintHistogramBars(CanvasContext &ctx, float W, float H) {
     }
     ctx.stroke();
   };
-  outline(state.histR, Color{235, 70, 70, 200});
-  outline(state.histG, Color{70, 200, 90, 200});
-  outline(state.histB, Color{80, 130, 255, 200});
+  outline(state.ui.analysis.histR, Color{235, 70, 70, 200});
+  outline(state.ui.analysis.histG, Color{70, 200, 90, 200});
+  outline(state.ui.analysis.histB, Color{80, 130, 255, 200});
 }
 
 // The two clipping triangles in the top corners of the pinned canvas. They
@@ -195,15 +194,15 @@ inline void paintClipTriangles(CanvasContext &ctx, float W) {
       ctx.stroke();
     }
   };
-  triangle(true, state.histClipLo, state.clipShadowsOn);
-  triangle(false, state.histClipHi, state.clipHighlightsOn);
+  triangle(true, state.ui.analysis.histClipLo, state.ui.analysis.clipShadowsOn);
+  triangle(false, state.ui.analysis.histClipHi, state.ui.analysis.clipHighlightsOn);
 }
 
 // Waveform or vectorscope: the picture scopes::render made, stretched over the
 // canvas (the waveform fills it, the vectorscope is a centered square), plus a
 // faint graticule and the view's name in the bottom-left corner.
 inline void paintScope(CanvasContext &ctx, float W, float H) {
-  const bool wave = state.scopeKind == scopes::Kind::Waveform;
+  const bool wave = state.ui.analysis.scopeKind == scopes::Kind::Waveform;
   float x0 = 0.0f, y0 = 0.0f, w = W, h = H;
   if (!wave) {
     const float side = std::min(W, H);
@@ -211,8 +210,8 @@ inline void paintScope(CanvasContext &ctx, float W, float H) {
     y0 = (H - side) / 2.0f;
     w = h = side;
   }
-  if (state.scopeImage)
-    ctx.drawImage(*state.scopeImage, x0, y0, w, h);
+  if (state.ui.analysis.scopeImage)
+    ctx.drawImage(*state.ui.analysis.scopeImage, x0, y0, w, h);
 
   ctx.setLineWidth(1.0f);
   ctx.setStrokeColor(Color{255, 255, 255, 40});
@@ -245,17 +244,17 @@ inline void paintScope(CanvasContext &ctx, float W, float H) {
   ctx.setTextAlign(TextAlign::Start);
   ctx.setTextBaseline(TextBaseline::Top);
   ctx.setFillColor(Color{255, 255, 255, 110});
-  ctx.fillText(scopes::kindName(state.scopeKind), 4.0f, H - 13.0f);
+  ctx.fillText(scopes::kindName(state.ui.analysis.scopeKind), 4.0f, H - 13.0f);
 }
 
 // The pinned canvas: the histogram, or the waveform / vectorscope picked with
 // a click (cycleScope), always with the clipping triangles on top.
 inline void paintHistogram(CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
-  uiState.hist.canvasW = W;
+  state.ui.hist.canvasW = W;
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
-  if (state.scopeKind == scopes::Kind::Histogram)
+  if (state.ui.analysis.scopeKind == scopes::Kind::Histogram)
     paintHistogramBars(ctx, W, H);
   else
     paintScope(ctx, W, H);
@@ -264,7 +263,7 @@ inline void paintHistogram(CanvasContext &ctx) {
 
 inline void refreshHistogramIfStale() {
   flushPendingAdjust();
-  if (state.histStale)
+  if (state.ui.analysis.histStale)
     computeHistogram();
 }
 
@@ -272,29 +271,29 @@ inline void refreshHistogramIfStale() {
 // rebuilds the overlay, bumps histVersion (so the histogram repaints its
 // triangles) and the canvas is told to repaint.
 inline void setClipping(bool shadows, bool highlights) {
-  state.clipShadowsOn = shadows;
-  state.clipHighlightsOn = highlights;
+  state.ui.analysis.clipShadowsOn = shadows;
+  state.ui.analysis.clipHighlightsOn = highlights;
   computeHistogram();
-  state.markDirty();
+  state.editor.markDirty();
 }
 // J: both on, or both off if either is currently on.
 inline void toggleClipping() {
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  const bool on = !(state.clipShadowsOn || state.clipHighlightsOn);
+  const bool on = !(state.ui.analysis.clipShadowsOn || state.ui.analysis.clipHighlightsOn);
   setClipping(on, on);
 }
 
 // Shift+J: switch between classic red/blue and per-channel colors. If no
 // overlay is on yet, turn both on so the key always shows something.
 inline void toggleChannelClipping() {
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  state.clipPerChannel = !state.clipPerChannel;
-  if (!state.clipShadowsOn && !state.clipHighlightsOn)
-    state.clipShadowsOn = state.clipHighlightsOn = true;
+  state.ui.analysis.clipPerChannel = !state.ui.analysis.clipPerChannel;
+  if (!state.ui.analysis.clipShadowsOn && !state.ui.analysis.clipHighlightsOn)
+    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
   computeHistogram(); // rebuild the overlay with the new coloring
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // A click on the pinned canvas (outside the clipping corners): Histogram ->
@@ -302,9 +301,9 @@ inline void toggleChannelClipping() {
 // picture for the new view and bumps histVersion, so the canvas repaints; its
 // height follows scopeKind (see where the canvas is built).
 inline void cycleScope() {
-  if (!state.image)
+  if (!state.editor.image)
     return;
-  state.scopeKind = scopes::nextKind(state.scopeKind);
+  state.ui.analysis.scopeKind = scopes::nextKind(state.ui.analysis.scopeKind);
   computeHistogram();
-  state.markDirty();
+  state.editor.markDirty();
 }

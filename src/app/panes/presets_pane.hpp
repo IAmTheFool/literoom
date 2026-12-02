@@ -10,11 +10,10 @@
                       // EdgeInsets, Color
 
 #include "app/constants.hpp"    // kPresetsActivity, kPresetRows, kColor*
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildPresetRow
 #include "app/presets.hpp"      // refreshPresets, filterPresetNameField,
                                 // saveCurrentPreset, deleteSelectedPreset
-#include "app/ui_state.hpp"     // uiState (.names, .presets)
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
 #include "io/preset.hpp"        // presetDir
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
@@ -27,7 +26,7 @@ inline View buildPresetsPane() {
   presetsPane.style.gap = 6.0f;
   presetsPane.style.display = std::function<Display()>([] {
     static bool wasShown = false;
-    const bool shown = state.activeActivity == kPresetsActivity;
+    const bool shown = state.ui.activeActivity == kPresetsActivity;
     if (shown && !wasShown)
       refreshPresets();
     wasShown = shown;
@@ -64,13 +63,13 @@ inline View buildPresetsPane() {
     ti.onSubmit = [](const std::string &) {
       saveCurrentPreset();
     }; // Enter saves, like the button
-    uiState.names.preset = ti.state;
+    state.ui.names.preset = ti.state;
     presetsPane.addChild(std::move(ti));
-    registerTextField(uiState.names.preset, presetsPane.children.back());
+    registerTextField(state.ui.names.preset, presetsPane.children.back());
   }
   presetsPane.addChild(sidebarButton("Save current look", saveCurrentPreset, {},
                                      true,
-                                     [] { return state.original != nullptr; }));
+                                     [] { return state.editor.original != nullptr; }));
 
   Text presetsEmpty;
   presetsEmpty.label =
@@ -79,7 +78,7 @@ inline View buildPresetsPane() {
   presetsEmpty.color = kColorTextMuted;
   presetsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
   presetsEmpty.style.display = std::function<Display()>([] {
-    return uiState.presets.list.empty() ? Display::Flex : Display::None;
+    return state.ui.presets.list.empty() ? Display::Flex : Display::None;
   });
   presetsPane.addChild(std::move(presetsEmpty));
 
@@ -88,9 +87,9 @@ inline View buildPresetsPane() {
 
   presetsPane.addChild(sidebarButton(
       "Delete selected preset", deleteSelectedPreset, {}, false, [] {
-        return uiState.presets.sel >= 0 &&
-               static_cast<size_t>(uiState.presets.sel) <
-                   uiState.presets.list.size();
+        return state.ui.presets.sel >= 0 &&
+               static_cast<size_t>(state.ui.presets.sel) <
+                   state.ui.presets.list.size();
       }));
 
   Text presetsFolder;

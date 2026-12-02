@@ -11,7 +11,7 @@
 #include "app/canvas_view.hpp" // setZoom
 #include "app/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
     // kColorStatusHover, kColorStatusError, kColorWhite
-#include "app/editor_state.hpp" // inline EditorState state, CompareMode
+#include "app/state/state.hpp"
 #include "app/saved_edits.hpp"  // pictureLabel
 
 // Status bar: image info on the left, zoom controls on the right.
@@ -28,23 +28,23 @@ inline View buildStatusBar() {
 
   Text statusLeft;
   statusLeft.label = std::function<std::string()>([] {
-    std::string s = state.image
-                        ? pictureLabel(state.imagePath) + "  —  " +
-                              std::to_string(state.image->width) + " x " +
-                              std::to_string(state.image->height) + " px"
+    std::string s = state.editor.image
+                        ? pictureLabel(state.editor.imagePath) + "  —  " +
+                              std::to_string(state.editor.image->width) + " x " +
+                              std::to_string(state.editor.image->height) + " px"
                         : std::string("No image open");
-    if (state.image && state.compare == CompareMode::Before)
+    if (state.editor.image && state.editor.compare == CompareMode::Before)
       s += "     •     Before (press \\ to return)";
-    else if (state.image && state.compare == CompareMode::Split)
+    else if (state.editor.image && state.editor.compare == CompareMode::Split)
       s += "     •     Before | After (Y to close, drag to move the line)";
-    if (!state.statusMsg.empty())
-      s += "     •     " + state.statusMsg;
+    if (!state.ui.statusMsg.empty())
+      s += "     •     " + state.ui.statusMsg;
     return s;
   });
   statusLeft.fontSize = 12.0f;
   statusLeft.wrap = TextWrap::NoWrap; // one line, even with a long message
   statusLeft.color = std::function<Color()>(
-      [] { return state.statusIsError ? kColorStatusError : kColorWhite; });
+      [] { return state.ui.statusIsError ? kColorStatusError : kColorWhite; });
   statusBar.addChild(std::move(statusLeft));
 
   // Right side of the status bar: zoom controls.
@@ -86,18 +86,18 @@ inline View buildStatusBar() {
   rgbSwatch.style.flexShrink = 0;
   rgbSwatch.style.borderRadius = 2.0f;
   rgbSwatch.style.backgroundColor = std::function<Color()>([]() -> Color {
-    return state.hoverValid
-               ? Color{state.hoverR, state.hoverG, state.hoverB, 255}
+    return state.ui.analysis.hoverValid
+               ? Color{state.ui.analysis.hoverR, state.ui.analysis.hoverG, state.ui.analysis.hoverB, 255}
                : Color{0, 0, 0, 0};
   });
   rgbReadout.addChild(std::move(rgbSwatch));
 
   Text rgbText;
   rgbText.label = std::function<std::string()>([] {
-    if (!state.hoverValid)
+    if (!state.ui.analysis.hoverValid)
       return std::string();
-    return "R " + std::to_string(state.hoverR) + "  G " +
-           std::to_string(state.hoverG) + "  B " + std::to_string(state.hoverB);
+    return "R " + std::to_string(state.ui.analysis.hoverR) + "  G " +
+           std::to_string(state.ui.analysis.hoverG) + "  B " + std::to_string(state.ui.analysis.hoverB);
   });
   rgbText.fontSize = 12.0f;
   rgbText.wrap = TextWrap::NoWrap;
@@ -106,11 +106,11 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(rgbReadout));
 
   zoomControls.addChild(
-      statusGlyphBtn("-", [] { setZoom(state.zoomDev / kZoomStep); }));
+      statusGlyphBtn("-", [] { setZoom(state.editor.zoomDev / kZoomStep); }));
 
   Text zoomLabel;
   zoomLabel.label = [] {
-    return std::to_string(static_cast<int>(state.zoomDev * 100.0f + 0.5f)) +
+    return std::to_string(static_cast<int>(state.editor.zoomDev * 100.0f + 0.5f)) +
            "%";
   };
   zoomLabel.fontSize = 12.0f;
@@ -119,7 +119,7 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(zoomLabel));
 
   zoomControls.addChild(
-      statusGlyphBtn("+", [] { setZoom(state.zoomDev * kZoomStep); }));
+      statusGlyphBtn("+", [] { setZoom(state.editor.zoomDev * kZoomStep); }));
 
   View zoomResetSpacer;
   zoomResetSpacer.style.width = Size::pixel(6);

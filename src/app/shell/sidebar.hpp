@@ -10,7 +10,7 @@
                       // FontWeight
 
 #include "app/constants.hpp" // Activity, kNoActivity, kColorPanelBg, kColorTextMuted
-#include "app/editor_state.hpp"         // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/panes/adjust_pane.hpp"    // buildAdjustPane
 #include "app/panes/crop_pane.hpp"      // buildCropPane
 #include "app/panes/curve_pane.hpp"     // buildCurvePane
@@ -40,7 +40,7 @@ inline View buildSidebar(const std::vector<Activity> &activities,
   sidebarShell.style.overflowX = Overflow::Hidden;
   sidebarShell.style.overflowY = Overflow::Visible;
   sidebarShell.style.width = std::function<Size()>([] {
-    return Size::pixel(state.activeActivity != kNoActivity ? state.sidebarWidth
+    return Size::pixel(state.ui.activeActivity != kNoActivity ? state.ui.sidebarWidth
                                                            : 0.0f);
   });
 
@@ -57,7 +57,7 @@ inline View buildSidebar(const std::vector<Activity> &activities,
   sidebarTitle.label =
       std::function<std::string()>([activities]() -> std::string {
         for (const auto &a : activities)
-          if (a.id == state.activeActivity)
+          if (a.id == state.ui.activeActivity)
             return a.title;
         return "";
       });

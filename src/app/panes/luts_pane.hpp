@@ -10,7 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
 #include "app/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/lut_pane.hpp" // gLuts, refreshLuts, importLuts, lutCurrentText,
                             // setLutAmount, removeLut
 #include "app/mask_widgets.hpp" // buildLutRow
@@ -30,7 +30,7 @@ inline View buildLutsPane() {
   lutsPane.style.gap = 6.0f;
   lutsPane.style.display = std::function<Display()>([] {
     static bool wasShown = false;
-    const bool shown = state.activeActivity == kLutsActivity;
+    const bool shown = state.ui.activeActivity == kLutsActivity;
     if (shown && !wasShown)
       refreshLuts();
     wasShown = shown;
@@ -64,7 +64,7 @@ inline View buildLutsPane() {
     s.name = "LUT Amount";
     s.lo = 0.0f;
     s.hi = 100.0f;
-    s.get = [] { return state.adjust.get(AdjId::LutAmount); };
+    s.get = [] { return state.editor.adjust.get(AdjId::LutAmount); };
     s.set = [](float v) { setLutAmount(v); };
     s.format = [](float v) {
       return std::to_string(static_cast<int>(std::lround(v)));
@@ -73,13 +73,13 @@ inline View buildLutsPane() {
     amountBox.style.width = Size::full();
     amountBox.style.direction = FlexDirection::Column;
     amountBox.style.display = std::function<Display()>([] {
-      return state.adjust.lut().empty() ? Display::None : Display::Flex;
+      return state.editor.adjust.lut().empty() ? Display::None : Display::Flex;
     });
     amountBox.addChild(buildSliderRow(s));
     lutsPane.addChild(std::move(amountBox));
   }
   lutsPane.addChild(sidebarButton("Remove LUT", removeLut, {}, false, [] {
-    return !state.adjust.lut().empty() && !state.dragging;
+    return !state.editor.adjust.lut().empty() && !state.editor.dragging;
   }));
 
   Text lutsEmpty;

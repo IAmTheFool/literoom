@@ -14,7 +14,7 @@
 #include "app/constants.hpp"      // kAdjustActivity, kColorActivityHover,
                                   // kColorActivityActive, kColorTransparent,
                                   // kColorTextDark, kColorTextMuted
-#include "app/editor_state.hpp"   // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/wb_picker.hpp"      // toggleWbPicker, wbPickerActive
 #include "app/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
 #include "core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
@@ -84,7 +84,7 @@ inline View buildAdjustPane() {
   adjustPane.style.direction = FlexDirection::Column;
   adjustPane.style.gap = 12.0f;
   adjustPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kAdjustActivity ? Display::Flex
+    return state.ui.activeActivity == kAdjustActivity ? Display::Flex
                                                    : Display::None;
   });
 
@@ -107,7 +107,7 @@ inline View buildAdjustPane() {
   page(AdjustTab::Tone)
       .addChild(sidebarButton(
           "Auto Tone (A)", [] { autoTone(); }, {}, false,
-          [] { return state.source != nullptr && !state.dragging; }));
+          [] { return state.editor.source != nullptr && !state.editor.dragging; }));
 
   bool pastGreyscale = false;
   for (const auto &spec : kAdjustmentSpecs) {
@@ -125,7 +125,7 @@ inline View buildAdjustPane() {
       dst.addChild(sidebarButton(
           "Pick White Balance (W)", [] { toggleWbPicker(); },
           [] { return wbPickerActive(); }, false,
-          [] { return state.image != nullptr && !state.dragging; }));
+          [] { return state.editor.image != nullptr && !state.editor.dragging; }));
     dst.addChild(buildAdjustmentSlider(spec));
   }
 

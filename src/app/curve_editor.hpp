@@ -10,9 +10,8 @@
 
 #include "liteui.hpp"             // CanvasContext, Color
 #include "app/constants.hpp"      // kCurveSizePx/PadPx/HitPx/PointPx, kColorWhite, kColorDividerHover
-#include "app/editor_state.hpp"   // state (adjust, original, dragging, hist*)
+#include "app/state/state.hpp"
 #include "app/render_update.hpp"  // enterDrag()
-#include "app/ui_state.hpp"       // uiState (curve.*)
 #include "color/curves.hpp"       // CurvePoint(s), CurveChannel, kCurveMaxPoints, kCurveChannelCount,
                                   // curveInsert/MovePoint/Remove, identityCurve, curveToLut
 
@@ -50,18 +49,18 @@ inline int curveHit(const CurvePoints &pts, float lx, float ly) {
 }
 
 inline const CurvePoints &curveActiveCurve() {
-  return state.adjust.curve(uiState.curve.channel);
+  return state.editor.adjust.curve(state.ui.curve.channel);
 }
 inline void curvePress(float lx, float ly) {
-  if (!state.original)
+  if (!state.editor.original)
     return;
   CurvePoints pts = curveActiveCurve();
   int hit = curveHit(pts, lx, ly);
-  uiState.curve.grabDx = uiState.curve.grabDy = 0.0f;
+  state.ui.curve.grabDx = state.ui.curve.grabDy = 0.0f;
   if (hit >= 0) {
     const CurvePoint m = curveFromLocal(lx, ly);
-    uiState.curve.grabDx = pts[hit].x - m.x;
-    uiState.curve.grabDy = pts[hit].y - m.y;
+    state.ui.curve.grabDx = pts[hit].x - m.x;
+    state.ui.curve.grabDy = pts[hit].y - m.y;
   } else {
     if (pts.size() >= kCurveMaxPoints)
       return;
@@ -70,72 +69,72 @@ inline void curvePress(float lx, float ly) {
     if (hit < 0)
       return;
     // coalesce = true: the drag that follows folds into this same undo step.
-    state.adjust.setCurve(uiState.curve.channel, pts, true);
+    state.editor.adjust.setCurve(state.ui.curve.channel, pts, true);
     // One full-resolution recompute for the click itself; the preview path
     // only starts once the point actually moves (see curveDrag), so a plain
     // click can never leave the view stuck on the low-res preview.
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   }
-  uiState.curve.active = hit;
-  uiState.curve.uiDirty = true; // show the selected point
+  state.ui.curve.active = hit;
+  state.ui.curve.uiDirty = true; // show the selected point
 }
 
 inline void curveDrag(float lx, float ly) {
-  if (uiState.curve.active < 0 || !state.original)
+  if (state.ui.curve.active < 0 || !state.editor.original)
     return;
   CurvePoints pts = curveActiveCurve();
-  if (uiState.curve.active >= static_cast<int>(pts.size()))
+  if (state.ui.curve.active >= static_cast<int>(pts.size()))
     return;
   const CurvePoint m = curveFromLocal(lx, ly);
-  curveMovePoint(pts, uiState.curve.active, m.x + uiState.curve.grabDx, m.y + uiState.curve.grabDy);
+  curveMovePoint(pts, state.ui.curve.active, m.x + state.ui.curve.grabDx, m.y + state.ui.curve.grabDy);
   if (pts == curveActiveCurve())
     return;
-  state.adjust.setCurve(uiState.curve.channel, pts, true);
+  state.editor.adjust.setCurve(state.ui.curve.channel, pts, true);
   enterDrag(false); // switches recompute+paint to the preview path
-  state.markAdjustDirty();
+  state.editor.markAdjustDirty();
 }
 
 inline void curveEnd() {
-  uiState.curve.active = -1;
-  uiState.curve.uiDirty = true;
-  state.adjust.endCurveEdit();
-  if (state.dragging) { // leave preview mode: one full-resolution recompute
-    state.dragging = false;
-    state.dragIsAngle = false;
-    state.markAdjustDirty();
+  state.ui.curve.active = -1;
+  state.ui.curve.uiDirty = true;
+  state.editor.adjust.endCurveEdit();
+  if (state.editor.dragging) { // leave preview mode: one full-resolution recompute
+    state.editor.dragging = false;
+    state.editor.dragIsAngle = false;
+    state.editor.markAdjustDirty();
   }
 }
 
 inline void curveRightPress(float lx, float ly) {
-  if (!state.original)
+  if (!state.editor.original)
     return;
   CurvePoints pts = curveActiveCurve();
   if (curveRemove(pts, curveHit(pts, lx, ly))) {
-    state.adjust.setCurve(uiState.curve.channel, pts, false);
-    state.markAdjustDirty();
+    state.editor.adjust.setCurve(state.ui.curve.channel, pts, false);
+    state.editor.markAdjustDirty();
   }
 }
 
 inline void setCurveChannel(CurveChannel ch) {
-  uiState.curve.active = -1;
-  uiState.curve.channel = ch;
-  uiState.curve.uiDirty = true;
+  state.ui.curve.active = -1;
+  state.ui.curve.channel = ch;
+  state.ui.curve.uiDirty = true;
 }
 
 // Resets the curve being edited (one undo step).
 inline void resetCurve() {
-  uiState.curve.active = -1;
-  state.adjust.setCurve(uiState.curve.channel, identityCurve(), false);
-  uiState.curve.uiDirty = true;
-  state.markAdjustDirty();
+  state.ui.curve.active = -1;
+  state.editor.adjust.setCurve(state.ui.curve.channel, identityCurve(), false);
+  state.ui.curve.uiDirty = true;
+  state.editor.markAdjustDirty();
 }
 
 // Resets all four curves (one undo step).
 inline void resetAllCurves() {
-  uiState.curve.active = -1;
-  state.adjust.resetAllCurves();
-  uiState.curve.uiDirty = true;
-  state.markAdjustDirty();
+  state.ui.curve.active = -1;
+  state.editor.adjust.resetAllCurves();
+  state.ui.curve.uiDirty = true;
+  state.editor.markAdjustDirty();
 }
 
 inline const char *curveChannelName(CurveChannel ch) {
@@ -169,13 +168,13 @@ inline Color curveChannelColor(CurveChannel ch, uint8_t alpha) {
 inline const std::array<uint32_t, 256> &curveHistogram(CurveChannel ch) {
   switch (ch) {
   case CurveChannel::Red:
-    return state.histR;
+    return state.ui.analysis.histR;
   case CurveChannel::Green:
-    return state.histG;
+    return state.ui.analysis.histG;
   case CurveChannel::Blue:
-    return state.histB;
+    return state.ui.analysis.histB;
   default:
-    return state.histL;
+    return state.ui.analysis.histL;
   }
 }
 
@@ -188,12 +187,12 @@ inline void paintCurve(CanvasContext &ctx) {
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
 
-  const auto &hist = curveHistogram(uiState.curve.channel);
+  const auto &hist = curveHistogram(state.ui.curve.channel);
   uint32_t peak = 1;
   for (int i = 1; i < 255; ++i)
     peak = std::max(peak, hist[i]);
   const float invPeak = 1.0f / std::sqrt(static_cast<float>(peak));
-  ctx.setFillColor(curveChannelColor(uiState.curve.channel, 45));
+  ctx.setFillColor(curveChannelColor(state.ui.curve.channel, 45));
   for (int i = 0; i < 256; ++i) {
     const float hh =
         std::min(1.0f, std::sqrt(static_cast<float>(hist[i])) * invPeak) * plot;
@@ -223,7 +222,7 @@ inline void paintCurve(CanvasContext &ctx) {
   // Draws one curve as a polyline. Non-edited, non-straight curves first (dim),
   // so the edited curve ends up on top.
   auto strokeCurve = [&](CurveChannel ch, uint8_t alpha, float width) {
-    const auto lut = curveToLut(state.adjust.curve(ch));
+    const auto lut = curveToLut(state.editor.adjust.curve(ch));
     ctx.setStrokeColor(curveChannelColor(ch, alpha));
     ctx.setLineWidth(width);
     ctx.beginPath();
@@ -240,17 +239,17 @@ inline void paintCurve(CanvasContext &ctx) {
   const CurvePoints straight = identityCurve();
   for (int c = 0; c < static_cast<int>(kCurveChannelCount); ++c) {
     const auto ch = static_cast<CurveChannel>(c);
-    if (ch != uiState.curve.channel && !(state.adjust.curve(ch) == straight))
+    if (ch != state.ui.curve.channel && !(state.editor.adjust.curve(ch) == straight))
       strokeCurve(ch, 110, 1.0f);
   }
-  strokeCurve(uiState.curve.channel, 255, 1.75f);
+  strokeCurve(state.ui.curve.channel, 255, 1.75f);
 
   const CurvePoints &pts = curveActiveCurve();
   ctx.setLineWidth(1.0f);
   for (size_t i = 0; i < pts.size(); ++i) {
     float lx, ly;
     curveToLocal(pts[i].x, pts[i].y, lx, ly);
-    const bool active = static_cast<int>(i) == uiState.curve.active;
+    const bool active = static_cast<int>(i) == state.ui.curve.active;
     ctx.setFillColor(active ? kColorDividerHover : kColorWhite);
     ctx.setStrokeColor(Color{20, 20, 20, 255});
     ctx.fillRect(lx - kCurvePointPx / 2.0f, ly - kCurvePointPx / 2.0f,

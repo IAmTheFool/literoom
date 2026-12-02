@@ -6,7 +6,7 @@
 #include <string>       // std::string, std::to_string
 #include <system_error> // std::error_code
 
-#include "app/editor_state.hpp" // inline EditorState state, setStatus, MaskUi
+#include "app/state/state.hpp"
 #include "io/color_tag.hpp"     // color_tag::ColorTag, colorTagOf
 #include "io/exif.hpp"          // exif::PhotoInfo
 #include "io/file_utils.hpp"    // baseName
@@ -52,13 +52,13 @@ inline std::string pictureLabel(const std::string &path) {
 // the render pipeline. A picture with no readable camera data (a PNG, a JPEG
 // without EXIF) gives an empty PhotoInfo.
 inline const exif::PhotoInfo &currentPhotoInfo() {
-  if (state.photoInfoSerial != state.imageSerial) {
-    state.photoInfoSerial = state.imageSerial;
-    state.photoInfo = exif::PhotoInfo{};
-    if (!state.imagePath.empty())
-      photoInfoOf(state.imagePath, &state.photoInfo);
+  if (state.editor.photoInfoSerial != state.editor.imageSerial) {
+    state.editor.photoInfoSerial = state.editor.imageSerial;
+    state.editor.photoInfo = exif::PhotoInfo{};
+    if (!state.editor.imagePath.empty())
+      photoInfoOf(state.editor.imagePath, &state.editor.photoInfo);
   }
-  return state.photoInfo;
+  return state.editor.photoInfo;
 }
 
 // What the open file says its color space is, for the Info pane and the status
@@ -66,13 +66,13 @@ inline const exif::PhotoInfo &currentPhotoInfo() {
 // chunks, or a JPEG's ICC profile). The editor converts nothing: it edits the
 // file's numbers as they are and carries the tag into PNG exports.
 inline const color_tag::ColorTag &currentColorTag() {
-  if (state.colorTagSerial != state.imageSerial) {
-    state.colorTagSerial = state.imageSerial;
-    state.colorTag = color_tag::ColorTag{};
-    if (!state.imagePath.empty())
-      state.colorTag = color_tag::colorTagOf(vcImageOf(state.imagePath));
+  if (state.editor.colorTagSerial != state.editor.imageSerial) {
+    state.editor.colorTagSerial = state.editor.imageSerial;
+    state.editor.colorTag = color_tag::ColorTag{};
+    if (!state.editor.imagePath.empty())
+      state.editor.colorTag = color_tag::colorTagOf(vcImageOf(state.editor.imagePath));
   }
-  return state.colorTag;
+  return state.editor.colorTag;
 }
 
 // The status-bar notice for the file just opened: what it says its color space
@@ -95,29 +95,29 @@ inline void announceColorTag() {
 // the status bar says so; the change still counts as "seen" so a failing
 // disk isn't retried every frame, only on the next edit.
 inline void saveSidecar() {
-  if (!state.original || state.imagePath.empty())
+  if (!state.editor.original || state.editor.imagePath.empty())
     return;
-  const bool editsChanged = state.adjust.version() != state.sidecarSaved;
-  state.sidecarSaved = state.adjust.version();
-  state.metaDirty = false;
-  state.snapshotsDirty = false;
+  const bool editsChanged = state.editor.adjust.version() != state.editor.sidecarSaved;
+  state.editor.sidecarSaved = state.editor.adjust.version();
+  state.editor.metaDirty = false;
+  state.editor.snapshotsDirty = false;
 
   // The file is there but loadSidecar could not read it, so what it holds is
   // unknown: writing now would replace it with this picture's (possibly empty)
   // edits. Same policy as a failing disk: the change counts as "seen" (not
   // retried every frame, only on the next edit), and the bar says why.
-  if (state.sidecarBlocked) {
+  if (state.editor.sidecarBlocked) {
     setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
               true);
     return;
   }
 
   const std::string text =
-      sidecarFileText(baseName(vcImageOf(state.imagePath)),
-                      state.original->width, state.original->height,
-                      state.adjust.latestToJson(), state.meta, state.snapshots);
+      sidecarFileText(baseName(vcImageOf(state.editor.imagePath)),
+                      state.editor.original->width, state.editor.original->height,
+                      state.editor.adjust.latestToJson(), state.editor.meta, state.editor.snapshots);
 
-  const std::filesystem::path path = sidecarPath(state.imagePath);
+  const std::filesystem::path path = sidecarPath(state.editor.imagePath);
   std::filesystem::path tmp = path;
   tmp += ".tmp";
   std::error_code ec;
@@ -128,7 +128,7 @@ inline void saveSidecar() {
     if (!f) {
       f.close();
       std::filesystem::remove(tmp, ec);
-      setStatus("Couldn't save edits next to " + pictureLabel(state.imagePath),
+      setStatus("Couldn't save edits next to " + pictureLabel(state.editor.imagePath),
                 true);
       return;
     }
@@ -139,24 +139,24 @@ inline void saveSidecar() {
     std::filesystem::remove(tmp, ignore);
     setStatus("Couldn't save edits: " + ec.message(), true);
   } else if (editsChanged)
-    filmMarkEdited(state.imagePath); // the strip's "has edits" dot (a rating
+    filmMarkEdited(state.editor.imagePath); // the strip's "has edits" dot (a rating
                                      // alone doesn't set it)
 }
 
 // Saves now if anything changed since the last save / load.
 inline void flushSidecar() {
-  if (state.original && (state.adjust.version() != state.sidecarSaved ||
-                         state.metaDirty || state.snapshotsDirty))
+  if (state.editor.original && (state.editor.adjust.version() != state.editor.sidecarSaved ||
+                         state.editor.metaDirty || state.editor.snapshotsDirty))
     saveSidecar();
 }
 
 // Per frame: saves a finished change, but not while the mouse is still
 // dragging a slider or a mask (that would write on every frame).
 inline void autosaveSidecar() {
-  if (!state.original || (state.adjust.version() == state.sidecarSaved &&
-                          !state.metaDirty && !state.snapshotsDirty))
+  if (!state.editor.original || (state.editor.adjust.version() == state.editor.sidecarSaved &&
+                          !state.editor.metaDirty && !state.editor.snapshotsDirty))
     return;
-  if (state.dragging || state.mask.drag != MaskUi::Drag::None)
+  if (state.editor.dragging || state.editor.mask.drag != MaskUi::Drag::None)
     return;
   saveSidecar();
 }

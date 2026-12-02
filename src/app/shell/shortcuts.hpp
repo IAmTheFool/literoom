@@ -12,7 +12,7 @@
 #include "app/constants.hpp"    // kZoomStep
 #include "app/crop.hpp"         // cropToolActive
 #include "app/crop_tool.hpp"    // applyCrop
-#include "app/editor_state.hpp" // inline EditorState state, clearStatus
+#include "app/state/state.hpp"
 #include "app/export.hpp"       // exportSelected
 #include "app/filmstrip.hpp" // filmSelectAll, filmStep, toggleFilmstrip, openFolder
 #include "app/masks.hpp"     // maskToolActive, typingInTextField
@@ -47,7 +47,7 @@ inline void installShortcuts(LiteUI &ui) {
   // being held): changing the image under the drag would fight it.
   auto idle = [](std::function<void()> fn) {
     return [fn = std::move(fn)] {
-      if (!state.dragging)
+      if (!state.editor.dragging)
         fn();
     };
   };
@@ -68,8 +68,8 @@ inline void installShortcuts(LiteUI &ui) {
         fn();
     };
   };
-  auto zoomIn = [] { setZoom(state.zoomDev * kZoomStep); };
-  auto zoomOut = [] { setZoom(state.zoomDev / kZoomStep); };
+  auto zoomIn = [] { setZoom(state.editor.zoomDev * kZoomStep); };
+  auto zoomOut = [] { setZoom(state.editor.zoomDev / kZoomStep); };
 
   ui.addShortcut(ctrlShift, Key::C, notTyping(copySettings));
   ui.addShortcut(ctrlShift, Key::V, notTyping(idle(pasteSettings)));
@@ -124,11 +124,11 @@ inline void installShortcuts(LiteUI &ui) {
     ui.addShortcut(none, static_cast<Key>(static_cast<int>(Key::N0) + 5 + c),
                    notTyping([c] { labelPhoto(c); }));
   ui.addShortcut(none, Key::Escape, [] {
-    state.openMenu = -1;
-    if (state.wbPicking) {
-      state.wbPicking = false; // cancel the picker
+    state.ui.openMenu = -1;
+    if (state.editor.wbPicking) {
+      state.editor.wbPicking = false; // cancel the picker
       clearStatus();
-      state.markDirty();
+      state.editor.markDirty();
     }
   });
   ui.addShortcut(none, Key::Delete, fieldFirst(Key::Delete, notTyping([] {

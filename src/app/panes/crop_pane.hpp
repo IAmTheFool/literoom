@@ -13,7 +13,7 @@
 #include "app/constants.hpp"    // kCropActivity, kColorTextMuted, kColorTextMid
 #include "app/crop.hpp"         // resetCropSelection, setCropAspect
 #include "app/crop_tool.hpp"    // applyCrop, removeCrop
-#include "app/editor_state.hpp" // inline EditorState state, kCropAspects
+#include "app/state/state.hpp"
 #include "app/geometry_worker.hpp" // geometryBusy
 #include "app/widgets.hpp"         // sidebarButton
 
@@ -26,13 +26,13 @@ inline View buildCropPane() {
   cropPane.style.direction = FlexDirection::Column;
   cropPane.style.gap = 6.0f;
   cropPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kCropActivity ? Display::Flex
+    return state.ui.activeActivity == kCropActivity ? Display::Flex
                                                  : Display::None;
   });
 
   Text cropHint;
   cropHint.label = std::function<std::string()>([]() -> std::string {
-    return state.image
+    return state.editor.image
                ? "Drag on the image to choose an area. Drag the handles to "
                  "resize, or the inside to move."
                : "Open an image to crop it.";
@@ -52,14 +52,14 @@ inline View buildCropPane() {
   for (size_t i = 0; i < kCropAspects.size(); ++i)
     cropPane.addChild(sidebarButton(
         kCropAspects[i].label, [i] { setCropAspect(i); },
-        [i] { return state.crop.aspectIdx == i; }));
+        [i] { return state.editor.crop.aspectIdx == i; }));
 
   Text cropInfo;
   cropInfo.label = std::function<std::string()>([]() -> std::string {
-    if (!state.image)
+    if (!state.editor.image)
       return std::string();
-    const int w = static_cast<int>(std::lround(state.crop.r - state.crop.l));
-    const int h = static_cast<int>(std::lround(state.crop.b - state.crop.t));
+    const int w = static_cast<int>(std::lround(state.editor.crop.r - state.editor.crop.l));
+    const int h = static_cast<int>(std::lround(state.editor.crop.b - state.editor.crop.t));
     return "Selection: " + std::to_string(w) + " x " + std::to_string(h) +
            " px";
   });
@@ -72,7 +72,7 @@ inline View buildCropPane() {
                                   [] { return !geometryBusy(); }));
   cropPane.addChild(sidebarButton("Reset Selection", [] {
     resetCropSelection();
-    state.markDirty();
+    state.editor.markDirty();
   }));
   cropPane.addChild(sidebarButton("Remove Crop", removeCrop, {}, false,
                                   [] { return !geometryBusy(); }));

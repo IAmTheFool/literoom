@@ -7,10 +7,10 @@
 
 #include "liteui.hpp"               // CanvasContext, kScrollbarThickness
 #include "app/constants.hpp"        // kColorTrack, kColorScrollThumb
-#include "app/editor_state.hpp"     // EditorState, inline EditorState state, applyZoomDev
+#include "app/state/state.hpp"
 // ---- The canvas view: where the picture sits inside the canvas ----
-// The picture is state.docWidth() x docHeight() image pixels shown at
-// state.zoom logical units per pixel, with kViewPad of margin all round. If it
+// The picture is state.editor.docWidth() x docHeight() image pixels shown at
+// state.editor.zoom logical units per pixel, with kViewPad of margin all round. If it
 // fits an axis it is centered there; otherwise that axis scrolls.
 using ViewDrag = decltype(EditorState::view)::Drag;
 inline constexpr float kViewPad = 24.0f;
@@ -28,10 +28,10 @@ struct ViewGeo {
 // Geometry of the view; also keeps the scroll offsets inside their range
 // (the picture can change size under us: crop, rotate, a new zoom).
 inline ViewGeo viewGeo(bool clampScroll = true) {
-  auto &v = state.view;
+  auto &v = state.editor.view;
   ViewGeo g;
-  g.W = state.docWidth() * state.zoom;
-  g.H = state.docHeight() * state.zoom;
+  g.W = state.editor.docWidth() * state.editor.zoom;
+  g.H = state.editor.docHeight() * state.editor.zoom;
   g.cw = g.W + 2.0f * kViewPad;
   g.ch = g.H + 2.0f * kViewPad;
   g.hbar = g.cw > v.w + 0.5f;
@@ -50,12 +50,12 @@ inline ViewGeo viewGeo(bool clampScroll = true) {
 // The picture's top-left corner in canvas coordinates, on a whole device pixel
 // so a 100% picture is drawn pixel-exact at any display scale.
 inline void viewOrigin(const ViewGeo &g, float &ox, float &oy) {
-  const float d = state.dpr;
-  ox = std::round((g.baseX - state.view.scrollX) * d) / d;
-  oy = std::round((g.baseY - state.view.scrollY) * d) / d;
+  const float d = state.editor.dpr;
+  ox = std::round((g.baseX - state.editor.view.scrollX) * d) / d;
+  oy = std::round((g.baseY - state.editor.view.scrollY) * d) / d;
 }
 // Canvas coordinates -> picture-local coordinates (what the crop, mask, picker
-// and readout code take: divide by state.zoom to get image pixels).
+// and readout code take: divide by state.editor.zoom to get image pixels).
 inline void viewLocal(float x, float y, float &lx, float &ly) {
   float ox, oy;
   viewOrigin(viewGeo(), ox, oy);
@@ -66,35 +66,35 @@ inline void viewLocal(float x, float y, float &lx, float &ly) {
 // Changes the display scale and/or the device-pixel zoom, keeping the image
 // point under canvas position (ax, ay) where it is.
 inline void changeView(float newDpr, float newZoomDev, float ax, float ay) {
-  auto &v = state.view;
-  const bool have = state.image && state.zoom > 0.0f;
+  auto &v = state.editor.view;
+  const bool have = state.editor.image && state.editor.zoom > 0.0f;
   float ix = 0, iy = 0; // image-pixel point under the anchor
   if (have) {
     const ViewGeo g = viewGeo();
-    ix = (ax - (g.baseX - v.scrollX)) / state.zoom;
-    iy = (ay - (g.baseY - v.scrollY)) / state.zoom;
+    ix = (ax - (g.baseX - v.scrollX)) / state.editor.zoom;
+    iy = (ay - (g.baseY - v.scrollY)) / state.editor.zoom;
   }
-  state.dpr = std::max(1.0f, newDpr);
+  state.editor.dpr = std::max(1.0f, newDpr);
   applyZoomDev(newZoomDev);
   if (have) {
     const ViewGeo g = viewGeo(false);
-    v.scrollX = g.baseX + ix * state.zoom - ax;
-    v.scrollY = g.baseY + iy * state.zoom - ay;
+    v.scrollX = g.baseX + ix * state.editor.zoom - ax;
+    v.scrollY = g.baseY + iy * state.editor.zoom - ay;
   }
   viewGeo(); // clamp
-  state.markDirty();
+  state.editor.markDirty();
 }
 inline void zoomAbout(float zoomDev, float ax, float ay) {
-  changeView(state.dpr, zoomDev, ax, ay);
+  changeView(state.editor.dpr, zoomDev, ax, ay);
 }
 // Zooms about the middle of the canvas (menus, buttons, shortcuts).
 inline void setZoom(float zoomDev) {
-  zoomAbout(zoomDev, state.view.w / 2.0f, state.view.h / 2.0f);
+  zoomAbout(zoomDev, state.editor.view.w / 2.0f, state.editor.view.h / 2.0f);
 }
 // The display scale changed (first known at startup, or the window moved to
 // another monitor): keep the same device zoom, so 100% stays 100%.
 inline void setDpr(float dpr) {
-  changeView(dpr, state.zoomDev, state.view.w / 2.0f, state.view.h / 2.0f);
+  changeView(dpr, state.editor.zoomDev, state.editor.view.w / 2.0f, state.editor.view.h / 2.0f);
 }
 
 // Scrollbar thumb along a track of length `track`.
@@ -112,9 +112,9 @@ inline ViewThumb viewThumb(float track, float content, float scroll,
 // A press at canvas position (x, y): starts a scrollbar drag, or pages the
 // view when it lands on a track. Returns true if it landed on a bar.
 inline bool viewBarPress(float x, float y) {
-  if (!state.image)
+  if (!state.editor.image)
     return false;
-  auto &v = state.view;
+  auto &v = state.editor.view;
   const ViewGeo g = viewGeo();
   const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
   const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
@@ -127,7 +127,7 @@ inline bool viewBarPress(float x, float y) {
     } else {
       v.scrollY += (y < t.pos ? -availH : availH);
       viewGeo();
-      state.markDirty();
+      state.editor.markDirty();
     }
     return true;
   }
@@ -140,14 +140,14 @@ inline bool viewBarPress(float x, float y) {
     } else {
       v.scrollX += (x < t.pos ? -availW : availW);
       viewGeo();
-      state.markDirty();
+      state.editor.markDirty();
     }
     return true;
   }
   return false;
 }
 inline void viewPanBegin(float x, float y) {
-  auto &v = state.view;
+  auto &v = state.editor.view;
   v.drag = ViewDrag::Pan;
   v.dragX = x;
   v.dragY = y;
@@ -155,8 +155,8 @@ inline void viewPanBegin(float x, float y) {
   v.dragScrollY = v.scrollY;
 }
 inline void viewDragTo(float x, float y) {
-  auto &v = state.view;
-  if (!state.image || v.drag == ViewDrag::None)
+  auto &v = state.editor.view;
+  if (!state.editor.image || v.drag == ViewDrag::None)
     return;
   const ViewGeo g = viewGeo();
   const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
@@ -184,10 +184,10 @@ inline void viewDragTo(float x, float y) {
     break;
   }
   viewGeo(); // clamp
-  state.markDirty();
+  state.editor.markDirty();
 }
 inline void paintViewBars(CanvasContext &ctx, const ViewGeo &g) {
-  auto &v = state.view;
+  auto &v = state.editor.view;
   const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
   const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
   if (g.vbar) {

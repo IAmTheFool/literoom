@@ -63,7 +63,7 @@ int main() {
   // (e.g. the canvas, or blank sidebar space) closes an open menu too.
   workspace.onPointerDown = [](PointerEvent &e) {
     if (e.button == MouseButton::Left)
-      state.openMenu = -1;
+      state.ui.openMenu = -1;
   };
 
   workspace.addChild(buildActivityBar(activities));

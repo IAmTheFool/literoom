@@ -5,7 +5,7 @@
 #include <string>  // std::string, std::to_string
 #include <utility> // std::move
 
-#include "app/editor_state.hpp" // inline EditorState state, FilmStrip, setStatus
+#include "app/state/state.hpp"
 #include "app/filmstrip.hpp"    // filmApplyMeta, filmMarkEdited, filmViewPos
 #include "app/saved_edits.hpp"  // pictureLabel
 #include "app/sync_busy.hpp"    // syncBusy (new, see below)
@@ -49,9 +49,9 @@ inline void collectSyncJob() {
 
 // Image > Sync Settings to Selected.
 inline void syncSettings() {
-  if (state.dragging || !state.original || syncBusy())
+  if (state.editor.dragging || !state.editor.original || syncBusy())
     return;
-  const FilmStrip &f = state.film;
+  const FilmStrip &f = state.library.film;
   SyncJob job;
   for (size_t i = 0; i < f.files.size(); ++i)
     if (f.files[i].selected && static_cast<int>(i) != f.current &&
@@ -63,7 +63,7 @@ inline void syncSettings() {
         true);
     return;
   }
-  job.look = state.adjust.currentPreset(std::string());
+  job.look = state.editor.adjust.currentPreset(std::string());
   const size_t n = job.paths.size();
   workers().sync.submit(std::move(job));
   setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);

@@ -23,7 +23,7 @@
     // kColorActivityHover, kColorAccent, kColorAccentHover,
     // kColorDividerHover, kColorWhite, kTitlebarH,
     // kTrackFill, kTrackEdge, kThumbFill, kThumbEdge
-#include "app/editor_state.hpp"  // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/render_update.hpp" // enterDrag
 #include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
 
@@ -39,7 +39,7 @@
 
 // Closes the open titlebar dropdown. Presses that stopPropagation() never reach
 // the workspace's own "close the menu" handler, so they call this themselves.
-inline void closeMenus() { state.openMenu = -1; }
+inline void closeMenus() { state.ui.openMenu = -1; }
 
 // A press on this view belongs to it alone. Used on titlebar widgets: without
 // it the press would bubble to the titlebar's onPointerDown, which closes menus
@@ -166,9 +166,9 @@ inline View menuButton(const std::string &label, int id,
   btn.style.alignItems = Align::Center;
   btn.style.hoverColor = kColorMenuHover;
   btn.style.backgroundColor = std::function<Color()>([id] {
-    return state.openMenu == id ? kColorMenuHover : kColorTransparent;
+    return state.ui.openMenu == id ? kColorMenuHover : kColorTransparent;
   });
-  btn.onClick = [id] { state.openMenu = (state.openMenu == id) ? -1 : id; };
+  btn.onClick = [id] { state.ui.openMenu = (state.ui.openMenu == id) ? -1 : id; };
   swallowPress(
       btn); // also covers the dropdown rows (they are btn's descendants)
 
@@ -191,7 +191,7 @@ inline View menuButton(const std::string &label, int id,
   dropdown.style.padding = EdgeInsets::all(4.0f);
   dropdown.style.zIndex = 100;
   dropdown.style.display = std::function<Display()>(
-      [id] { return state.openMenu == id ? Display::Flex : Display::None; });
+      [id] { return state.ui.openMenu == id ? Display::Flex : Display::None; });
 
   for (auto &item : items) {
     View row;
@@ -205,7 +205,7 @@ inline View menuButton(const std::string &label, int id,
     std::function<void()> action = item.action;
     row.onClick = [action] {
       action();
-      state.openMenu = -1;
+      state.ui.openMenu = -1;
     };
 
     Text t;
@@ -434,20 +434,20 @@ inline View buildSliderRow(const SliderSpec &spec) {
 
   auto thumbPress = [grabX](float lx, float) { *grabX = lx; };
   auto thumbDrag = [grabX, s, thumbXFor, lo, hi, kMaxThumbX](float lx, float) {
-    if (!state.original)
+    if (!state.editor.original)
       return; // no image loaded yet — nothing to adjust
     float newThumbX =
         std::clamp(thumbXFor(s.get()) + (lx - *grabX), 0.0f, kMaxThumbX);
     s.set(lo + (newThumbX / kMaxThumbX) * (hi - lo));
     if (!s.affectsPixels) {
-      state.markDirty(); // just repaint (an overlay may show the setting)
+      state.editor.markDirty(); // just repaint (an overlay may show the setting)
       return;
     }
     enterDrag(s.isAngle); // switches recompute+paint to the preview path
     // Cheap: just records the new value and asks for a recompute before
     // the next frame paints (see canvasDirtySource) — doesn't itself touch
     // a single pixel, so it stays fast no matter how often the drag fires.
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   };
   // Drag finished: leave preview mode and request one full-resolution
   // recompute (deferred to the next canvasDirtySource poll like any other
@@ -456,11 +456,11 @@ inline View buildSliderRow(const SliderSpec &spec) {
   auto thumbEnd = [s] {
     if (s.onEnd)
       s.onEnd();
-    if (!state.dragging)
+    if (!state.editor.dragging)
       return;
-    state.dragging = false;
-    state.dragIsAngle = false;
-    state.markAdjustDirty();
+    state.editor.dragging = false;
+    state.editor.dragIsAngle = false;
+    state.editor.markAdjustDirty();
   };
   bindDrag(thumb, thumbPress, thumbDrag, thumbEnd, nullptr, Cursor::Grab,
            Cursor::Grabbing);
@@ -478,8 +478,8 @@ inline View buildAdjustmentSlider(const AdjustmentSpec &spec) {
   s.name = spec.label;
   s.lo = spec.min;
   s.hi = spec.max;
-  s.get = [id] { return state.adjust.get(id); };
-  s.set = [id](float v) { state.adjust.set(id, v); };
+  s.get = [id] { return state.editor.adjust.get(id); };
+  s.set = [id](float v) { state.editor.adjust.set(id, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };

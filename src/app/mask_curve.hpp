@@ -10,11 +10,10 @@
 #include "app/constants.hpp"      // kCurvePadPx, kCurveHitPx, kCurvePointPx,
                                   // kColorWhite, kColorDividerHover
 #include "app/curve_editor.hpp"   // curveChannelColor
-#include "app/editor_state.hpp"   // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/mask_effects.hpp"   // kMaskCurveSizePx, kMaskCtlCurve
 #include "app/masks.hpp"          // selMask, selectedMask, maskEdit
 #include "app/render_update.hpp"  // enterDrag
-#include "app/ui_state.hpp"       // uiState
 #include "app/widgets.hpp"        // bindDrag
 #include "color/curves.hpp"       // CurvePoint, CurvePoints, CurveChannel, kCurveChannelCount,
                                   // kCurveMaxPoints, curveInsert, curveMovePoint,
@@ -55,26 +54,26 @@ inline int mcHit(const CurvePoints &pts, float lx, float ly) {
 // The curve being edited, copied (empty list if no mask is selected).
 inline CurvePoints maskCurveCopy() {
   const Mask *m = selectedMask();
-  return m ? m->curves[static_cast<size_t>(uiState.maskPane.curveCh)] : CurvePoints{};
+  return m ? m->curves[static_cast<size_t>(state.ui.maskPane.curveCh)] : CurvePoints{};
 }
 // coalesce = true folds a drag into one undo step; false = its own step.
 inline void maskCurveCommit(const CurvePoints &pts, bool coalesce) {
-  const CurveChannel ch = uiState.maskPane.curveCh;
+  const CurveChannel ch = state.ui.maskPane.curveCh;
   maskEdit(
       selMask(), [&](Mask &m) { m.curves[static_cast<size_t>(ch)] = pts; },
       coalesce ? kMaskCtlCurve + static_cast<int>(ch) : -1);
 }
 
 inline void maskCurvePress(float lx, float ly) {
-  if (!state.original || !selectedMask())
+  if (!state.editor.original || !selectedMask())
     return;
   CurvePoints pts = maskCurveCopy();
   int hit = mcHit(pts, lx, ly);
-  uiState.maskPane.curveGrabDx = uiState.maskPane.curveGrabDy = 0.0f;
+  state.ui.maskPane.curveGrabDx = state.ui.maskPane.curveGrabDy = 0.0f;
   if (hit >= 0) {
     const CurvePoint m = mcFromLocal(lx, ly);
-    uiState.maskPane.curveGrabDx = pts[static_cast<size_t>(hit)].x - m.x;
-    uiState.maskPane.curveGrabDy = pts[static_cast<size_t>(hit)].y - m.y;
+    state.ui.maskPane.curveGrabDx = pts[static_cast<size_t>(hit)].x - m.x;
+    state.ui.maskPane.curveGrabDy = pts[static_cast<size_t>(hit)].y - m.y;
   } else {
     if (pts.size() >= kCurveMaxPoints)
       return;
@@ -83,47 +82,47 @@ inline void maskCurvePress(float lx, float ly) {
     if (hit < 0)
       return;
     maskCurveCommit(pts, true); // the drag that follows folds into this step
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   }
-  uiState.maskPane.curveActive = hit;
-  uiState.maskPane.curveUiDirty = true;
+  state.ui.maskPane.curveActive = hit;
+  state.ui.maskPane.curveUiDirty = true;
 }
 
 inline void maskCurveDrag(float lx, float ly) {
-  if (uiState.maskPane.curveActive < 0 || !state.original || !selectedMask())
+  if (state.ui.maskPane.curveActive < 0 || !state.editor.original || !selectedMask())
     return;
   CurvePoints pts = maskCurveCopy();
-  if (uiState.maskPane.curveActive >= static_cast<int>(pts.size()))
+  if (state.ui.maskPane.curveActive >= static_cast<int>(pts.size()))
     return;
   const CurvePoint m = mcFromLocal(lx, ly);
   const CurvePoints before = pts;
-  curveMovePoint(pts, uiState.maskPane.curveActive, m.x + uiState.maskPane.curveGrabDx,
-                 m.y + uiState.maskPane.curveGrabDy);
+  curveMovePoint(pts, state.ui.maskPane.curveActive, m.x + state.ui.maskPane.curveGrabDx,
+                 m.y + state.ui.maskPane.curveGrabDy);
   if (pts == before)
     return;
   maskCurveCommit(pts, true);
   enterDrag(false); // switches recompute+paint to the preview path
-  state.markAdjustDirty();
+  state.editor.markAdjustDirty();
 }
 
 inline void maskCurveEnd() {
-  uiState.maskPane.curveActive = -1;
-  uiState.maskPane.curveUiDirty = true;
-  state.adjust.endMaskEdit();
-  if (state.dragging) { // leave preview mode: one full-resolution recompute
-    state.dragging = false;
-    state.dragIsAngle = false;
-    state.markAdjustDirty();
+  state.ui.maskPane.curveActive = -1;
+  state.ui.maskPane.curveUiDirty = true;
+  state.editor.adjust.endMaskEdit();
+  if (state.editor.dragging) { // leave preview mode: one full-resolution recompute
+    state.editor.dragging = false;
+    state.editor.dragIsAngle = false;
+    state.editor.markAdjustDirty();
   }
 }
 
 inline void maskCurveRightPress(float lx, float ly) {
-  if (!state.original || !selectedMask())
+  if (!state.editor.original || !selectedMask())
     return;
   CurvePoints pts = maskCurveCopy();
   if (curveRemove(pts, mcHit(pts, lx, ly))) {
     maskCurveCommit(pts, false);
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   }
 }
 
@@ -171,17 +170,17 @@ inline void paintMaskCurve(CanvasContext &ctx) {
   const CurvePoints straight = identityCurve();
   for (int c = 0; c < static_cast<int>(kCurveChannelCount); ++c) {
     const auto ch = static_cast<CurveChannel>(c);
-    if (ch != uiState.maskPane.curveCh && !(m->curves[static_cast<size_t>(c)] == straight))
+    if (ch != state.ui.maskPane.curveCh && !(m->curves[static_cast<size_t>(c)] == straight))
       strokeCurve(ch, 110, 1.0f);
   }
-  strokeCurve(uiState.maskPane.curveCh, 255, 1.75f);
+  strokeCurve(state.ui.maskPane.curveCh, 255, 1.75f);
 
-  const CurvePoints &pts = m->curves[static_cast<size_t>(uiState.maskPane.curveCh)];
+  const CurvePoints &pts = m->curves[static_cast<size_t>(state.ui.maskPane.curveCh)];
   ctx.setLineWidth(1.0f);
   for (size_t i = 0; i < pts.size(); ++i) {
     float lx, ly;
     mcToLocal(pts[i].x, pts[i].y, lx, ly);
-    const bool active = static_cast<int>(i) == uiState.maskPane.curveActive;
+    const bool active = static_cast<int>(i) == state.ui.maskPane.curveActive;
     ctx.setFillColor(active ? kColorDividerHover : kColorWhite);
     ctx.setStrokeColor(Color{20, 20, 20, 255});
     ctx.fillRect(lx - kCurvePointPx / 2.0f, ly - kCurvePointPx / 2.0f,
@@ -204,11 +203,11 @@ inline View buildMaskCurveCanvas() {
     // selected point).
     static uint64_t lastVer = ~0ull;
     static int lastSel = -2, lastTabs = -2;
-    const uint64_t ver = state.adjust.version();
+    const uint64_t ver = state.editor.adjust.version();
     const int sel = selMask();
-    const int tabs = state.maskTab * 10 + state.maskFx;
-    const bool ui = uiState.maskPane.curveUiDirty;
-    uiState.maskPane.curveUiDirty = false;
+    const int tabs = state.ui.maskTab * 10 + state.ui.maskFx;
+    const bool ui = state.ui.maskPane.curveUiDirty;
+    state.ui.maskPane.curveUiDirty = false;
     if (ver == lastVer && sel == lastSel && tabs == lastTabs && !ui)
       return false;
     lastVer = ver;

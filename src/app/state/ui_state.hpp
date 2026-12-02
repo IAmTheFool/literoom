@@ -1,6 +1,9 @@
-// app/ui_state.hpp: UI-only state: tabs, selections, clipboards (`uiState`)
+// app/state/ui_state.hpp: UI-only state: shell, tabs, selections, clipboards,
+// status line, histogram / scopes (`state.ui`; was the global `uiState`)
 #pragma once
 
+#include <array>    // std::array
+#include <cstdint>  // uint8_t, uint32_t
 #include <memory>   // std::shared_ptr
 #include <optional> // std::optional
 #include <string>   // std::string
@@ -13,13 +16,16 @@
 #include "color/curves.hpp"      // CurveChannel, CurveSet, identityCurves
 #include "core/adjustments.hpp"  // AdjValues
 #include "io/preset.hpp"         // Preset
+#include "render/scopes.hpp"      // scopes::Kind
+#include "ui/activity.hpp"        // kInfoActivity
 
 // ---------------- UI-only state ----------------
 // What the panes remember that is neither an edit nor part of the picture:
 // which tab is showing, which list row was clicked, the Copy Settings
 // clipboard, the name fields' text state. The edits live in state.adjust and
-// the picture in `state`; this is only how the UI is showing them. Touched by
-// the UI thread only (workers never see it). One instance: `uiState`.
+// the picture in `state.editor`; this is only how the UI is showing them.
+// Touched by the UI thread only (workers never see it). One instance:
+// `state.ui`.
 
 // One row of the Presets list: a preset file and what it holds.
 struct PresetEntry {
@@ -38,6 +44,59 @@ struct MaskEffects {
 };
 
 struct UiState {
+  // ---- Shell (moved from the old EditorState) ----
+  int activeActivity = kInfoActivity; // kNoActivity = sidebar closed
+  float sidebarWidth = 220.0f;
+  float maskPanelW = 300.0f; // right-hand mask panel (Masks pane only)
+  int maskTab = 0;           // its tab: 0 Effect, 1 Shape, 2 Parts
+  int maskFx = 0;            // Effect tab: 0 Basic, 1 Mix, 2 Grade, 3 Curve
+  int openMenu = -1;         // -1 = no dropdown open, else its menu id
+  bool maximized = false;    // mirrors our own toggle (no getter in LiteUI)
+
+  // One-line message shown in the status bar after the image info: open and
+  // export failures, and export success. Cleared by the next open, export or
+  // edit (see clearStatus's callers). Set through setStatus() (state.hpp).
+  std::string statusMsg;
+  bool statusIsError = false;
+
+  // ---- What the picture looks like: histogram, scopes, clipping, readout ----
+  // Derived from the picture on screen; recomputed lazily by the histogram
+  // canvas's dirty poll. Nothing here is saved or undoable.
+  struct Analysis {
+    // Histogram of what is currently shown (the mid-drag preview while a
+    // slider is held, else the full-resolution result). Recomputed when
+    // `histStale` is set; `histVersion` bumps on every recompute so that
+    // canvas knows to repaint. The render code sets histStale when a new
+    // picture lands.
+    std::array<uint32_t, 256> histR{}, histG{}, histB{}, histL{};
+    bool histStale = true;
+    uint32_t histVersion = 0;
+
+    // What the pinned canvas above the panes shows; a click on it cycles
+    // Histogram -> Waveform -> Vectorscope (cycleScope). scopeImage is the
+    // waveform or vectorscope picture, rebuilt by computeHistogram() together
+    // with the histogram; it is null while the histogram itself is showing
+    // (and for an empty picture), so the histogram mode costs nothing extra.
+    scopes::Kind scopeKind = scopes::Kind::Histogram;
+    std::shared_ptr<CanvasImage> scopeImage;
+
+    // Clipping warnings. The flags say which overlays are on; histClipLo/Hi
+    // are the channels (bit 0/1/2 = R/G/B) that have any clipped pixel in the
+    // shown picture (drives the triangle colors). clipPerChannel colors the
+    // overlay by clipped channel (Shift+J) instead of classic red/blue.
+    // clipOverlay is rebuilt by computeHistogram and is null while both
+    // overlays are off.
+    bool clipShadowsOn = false, clipHighlightsOn = false;
+    uint8_t histClipLo = 0, histClipHi = 0;
+    bool clipPerChannel = false;
+    std::shared_ptr<CanvasImage> clipOverlay;
+
+    // RGB readout under the cursor (status bar). hoverValid is false while
+    // the pointer isn't over a picture pixel.
+    bool hoverValid = false;
+    uint8_t hoverR = 0, hoverG = 0, hoverB = 0;
+  } analysis;
+
   // Color Mixer pane
   struct Mix {
     MixChan chan = MixChan::Hue; // which of Hue / Sat / Lum is shown
@@ -142,4 +201,3 @@ struct UiState {
     vcDeleteArmed.clear();
   }
 };
-inline UiState uiState;

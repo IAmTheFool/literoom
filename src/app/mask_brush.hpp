@@ -16,7 +16,7 @@
 #include "liteui.hpp" // CanvasContext, CanvasImage, CanvasGradient, Color
 
 #include "app/constants.hpp"    // kMaskHitPx, kMaskHandlePx, kColorWhite
-#include "app/editor_state.hpp" // inline EditorState state, MaskUi
+#include "app/state/state.hpp"
 #include "app/mask_polygon.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
 #include "app/mask_shapes.hpp" // MaskGeom, LinGeom, radialGeom, rectGeom, linearGeom,
                                // maskHit, linearHit, rectHit, kMaskHit*
@@ -47,9 +47,9 @@ inline bool brushPinHit(const BrushShape &b, float px, float py) {
   if (b.strokes.empty() || b.strokes.front().pts.empty())
     return false;
   const BrushPt &p = b.strokes.front().pts.front();
-  const float tol = kMaskHitPx / state.zoom;
-  return std::hypot(px - p.x * state.docWidth(),
-                    py - p.y * state.docHeight()) <= tol;
+  const float tol = kMaskHitPx / state.editor.zoom;
+  return std::hypot(px - p.x * state.editor.docWidth(),
+                    py - p.y * state.editor.docHeight()) <= tol;
 }
 
 inline void brushBegin(float px, float py) {
@@ -57,9 +57,9 @@ inline void brushBegin(float px, float py) {
   if (i < 0)
     return;
   const size_t part = static_cast<size_t>(selPart());
-  const float W = state.docWidth(), H = state.docHeight();
-  const GeoFrame frame = state.adjust.geoFrame();
-  const MaskUi &u = state.mask;
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
+  const GeoFrame frame = state.editor.adjust.geoFrame();
+  const MaskUi &u = state.editor.mask;
   BrushStroke st;
   st.erase = u.brushErase;
   st.size = BrushShape::sizeFromSource(u.brushSize, frame);
@@ -89,29 +89,29 @@ inline void brushBegin(float px, float py) {
               true);
     return;
   }
-  state.mask.drag = MaskUi::Drag::Paint;
-  state.mask.lastX = state.mask.curX = px;
-  state.mask.lastY = state.mask.curY = py;
+  state.editor.mask.drag = MaskUi::Drag::Paint;
+  state.editor.mask.lastX = state.editor.mask.curX = px;
+  state.editor.mask.lastY = state.editor.mask.curY = py;
   enterDrag(false); // recompute on the cheap preview path while held
-  state.markAdjustDirty();
-  state.markDirty();
+  state.editor.markAdjustDirty();
+  state.editor.markDirty();
 }
 
 inline void brushDragTo(float px, float py) {
   const int i = selMask();
   if (i < 0)
     return;
-  MaskUi &u = state.mask;
+  MaskUi &u = state.editor.mask;
   const size_t part = static_cast<size_t>(selPart());
   u.curX = px;
   u.curY = py;
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float rad = u.brushSize * std::min(W, H);
   // Skip points closer than a fraction of the radius: they add nothing to the
   // rendered stroke and would only bloat it (and every undo snapshot).
-  const float gap = std::max(rad * kBrushPointGap, 0.5f / state.zoom);
+  const float gap = std::max(rad * kBrushPointGap, 0.5f / state.editor.zoom);
   if (std::hypot(px - u.lastX, py - u.lastY) >= gap) {
-    const GeoFrame frame = state.adjust.geoFrame();
+    const GeoFrame frame = state.editor.adjust.geoFrame();
     const BrushPt pt =
         BrushShape::pointFromSource(BrushPt{px / W, py / H}, frame);
     maskEdit(
@@ -130,9 +130,9 @@ inline void brushDragTo(float px, float py) {
     u.lastX = px;
     u.lastY = py;
     enterDrag(false);
-    state.markAdjustDirty();
+    state.editor.markAdjustDirty();
   }
-  state.markDirty(); // the cursor ring follows the pointer
+  state.editor.markDirty(); // the cursor ring follows the pointer
 }
 
 // Defined in app/mask_overlays.hpp. That header includes this one, so the
@@ -143,15 +143,15 @@ inline std::shared_ptr<CanvasImage> lumTintBase();
 // it stands just BEFORE mask `sel`: the same pixels ColorRangeEval sees.
 inline std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx,
                                                               float fy) {
-  const MaskSet &ms = state.adjust.masks();
+  const MaskSet &ms = state.editor.adjust.masks();
   const auto base = lumTintBase();
   if (!base || sel < 0 || sel >= static_cast<int>(ms.size()))
     return std::nullopt;
-  RenderParams rp = state.adjust.buildRenderParams();
+  RenderParams rp = state.editor.adjust.buildRenderParams();
   rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
-                             state.adjust.geoFrame());
+                             state.editor.adjust.geoFrame());
   const auto pre = renderWith(*base, rp);
   const int x =
       std::clamp(static_cast<int>(fx * pre->width), 0, pre->width - 1);
@@ -175,7 +175,7 @@ inline std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx,
 }
 
 inline void colorRangePress(float px, float py) {
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   if (W <= 0 || H <= 0)
     return;
   const auto c = samplePreMaskColor(selMask(), px / W, py / H);
@@ -196,10 +196,10 @@ inline void colorRangePress(float px, float py) {
 inline void maskPress(float lx, float ly) {
   if (!maskToolActive())
     return;
-  state.mask.drag = MaskUi::Drag::None;
-  const MaskSet &ms = state.adjust.masks();
-  const GeoFrame frame = state.adjust.geoFrame();
-  const float px = lx / state.zoom, py = ly / state.zoom;
+  state.editor.mask.drag = MaskUi::Drag::None;
+  const MaskSet &ms = state.editor.adjust.masks();
+  const GeoFrame frame = state.editor.adjust.geoFrame();
+  const float px = lx / state.editor.zoom, py = ly / state.editor.zoom;
   const int sel = selMask();
   const int selP = selPart();
   const int nMasks = static_cast<int>(ms.size());
@@ -221,8 +221,8 @@ inline void maskPress(float lx, float ly) {
         if (const auto bv = brushInView(partAt(i, j), frame))
           if (brushPinHit(*bv, px, py)) {
             selectMask(i);
-            state.mask.part = j;
-            state.markDirty();
+            state.editor.mask.part = j;
+            state.editor.markDirty();
             picked = true;
           }
       }
@@ -267,8 +267,8 @@ inline void maskPress(float lx, float ly) {
       if (!brushPinHit(*bv, px, py))
         return false;
       selectMask(i);
-      state.mask.part = j;
-      state.markDirty();
+      state.editor.mask.part = j;
+      state.editor.markDirty();
       return true;
     } else if (const auto qv = rectInView(m, frame)) {
       hit = rectHit(*qv, px, py, isSelected);
@@ -280,28 +280,28 @@ inline void maskPress(float lx, float ly) {
       if (!polygonBodyHit(*pv, px, py))
         return false;
       selectMask(i);
-      state.mask.part = j;
-      state.markDirty();
+      state.editor.mask.part = j;
+      state.editor.markDirty();
       return true;
     }
     if (hit == kMaskHitNone)
       return false;
     selectMask(i);
-    state.mask.part = j;
+    state.editor.mask.part = j;
     if (hit == kMaskHitX) {
-      state.mask.drag = MaskUi::Drag::ResizeX;
+      state.editor.mask.drag = MaskUi::Drag::ResizeX;
     } else if (hit == kMaskHitY) {
-      state.mask.drag = MaskUi::Drag::ResizeY;
+      state.editor.mask.drag = MaskUi::Drag::ResizeY;
     } else if (hit == kMaskHitLinEnd) {
-      state.mask.drag = MaskUi::Drag::LinEnd;
+      state.editor.mask.drag = MaskUi::Drag::LinEnd;
     } else if (hit == kMaskHitLinStart) {
-      state.mask.drag = MaskUi::Drag::LinStart;
+      state.editor.mask.drag = MaskUi::Drag::LinStart;
     } else {
-      state.mask.drag = MaskUi::Drag::Move;
-      state.mask.grabX = px - shapeCx * state.docWidth();
-      state.mask.grabY = py - shapeCy * state.docHeight();
+      state.editor.mask.drag = MaskUi::Drag::Move;
+      state.editor.mask.grabX = px - shapeCx * state.editor.docWidth();
+      state.editor.mask.grabY = py - shapeCy * state.editor.docHeight();
     }
-    state.markDirty();
+    state.editor.markDirty();
     return true;
   };
   if (sel >= 0 && partCount(sel) > 0 && tryPart(sel, selP, true))
@@ -323,14 +323,14 @@ inline void maskPress(float lx, float ly) {
 }
 
 inline void maskDrag(float lx, float ly) {
-  if (!maskToolActive() || state.mask.drag == MaskUi::Drag::None)
+  if (!maskToolActive() || state.editor.mask.drag == MaskUi::Drag::None)
     return;
   const int i = selMask();
   if (i < 0)
     return;
-  const float W = state.docWidth(), H = state.docHeight();
-  const float px = lx / state.zoom, py = ly / state.zoom;
-  const MaskUi::Drag d = state.mask.drag;
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
+  const float px = lx / state.editor.zoom, py = ly / state.editor.zoom;
+  const MaskUi::Drag d = state.editor.mask.drag;
   if (d == MaskUi::Drag::Paint) {
     brushDragTo(px, py);
     return;
@@ -340,8 +340,8 @@ inline void maskDrag(float lx, float ly) {
     polygonDragTo(px, py, d);
     return;
   }
-  const float grabX = state.mask.grabX, grabY = state.mask.grabY;
-  const GeoFrame frame = state.adjust.geoFrame();
+  const float grabX = state.editor.mask.grabX, grabY = state.editor.mask.grabY;
+  const GeoFrame frame = state.editor.adjust.geoFrame();
   const size_t part = static_cast<size_t>(selPart());
   maskEdit(
       i,
@@ -402,15 +402,15 @@ inline void maskDrag(float lx, float ly) {
       : d == MaskUi::Drag::LinEnd  ? kMaskCtlLinEnd
                                    : kMaskCtlLinStart);
   enterDrag(false); // recompute on the cheap preview path while held
-  state.markAdjustDirty();
-  state.markDirty(); // the overlay follows the pointer
+  state.editor.markAdjustDirty();
+  state.editor.markDirty(); // the overlay follows the pointer
 }
 
 // Red tint showing the mask's weight (1 = solid, 0 = clear) over the picture.
 inline void paintRadialTint(CanvasContext &ctx, const RadialShape &r,
                             bool invert) {
   const MaskGeom g = radialGeom(r);
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float inner = r.innerFrac();
   const Color on = maskTintColor(120), off = maskTintColor(0);
   ctx.save();
@@ -436,7 +436,7 @@ inline void paintRadialTint(CanvasContext &ctx, const RadialShape &r,
 inline void paintRadialOutline(CanvasContext &ctx, const RadialShape &r,
                                bool selected) {
   const MaskGeom g = radialGeom(r);
-  const float px = 1.0f / state.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
 
   ctx.beginPath();
@@ -491,7 +491,7 @@ inline void paintRadialOutline(CanvasContext &ctx, const RadialShape &r,
 inline void paintRectOutline(CanvasContext &ctx, const RectShape &r,
                              bool selected) {
   const MaskGeom g = rectGeom(r);
-  const float px = 1.0f / state.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   // The rectangle `k` times the half-sizes, as a closed path.
   const auto path = [&](float k) {
@@ -557,7 +557,7 @@ inline void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view,
   if (view.pts.empty())
     return;
   const std::vector<PolyPt> dp = polyDocPts(view);
-  const float px = 1.0f / state.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   const auto path = [&] {
     ctx.beginPath();
     ctx.moveTo(dp[0].x, dp[0].y);
@@ -594,7 +594,7 @@ inline void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view,
 inline void paintLinearTint(CanvasContext &ctx, const LinearShape &l,
                             bool invert) {
   const LinGeom g = linearGeom(l);
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const auto alphaAt = [invert](float t) -> Color {
     float w = 1.0f - t * t * (3.0f - 2.0f * t);
     if (invert)
@@ -618,9 +618,9 @@ inline void paintLinearTint(CanvasContext &ctx, const LinearShape &l,
 inline void paintLinearOutline(CanvasContext &ctx, const LinearShape &l,
                                bool selected) {
   const LinGeom g = linearGeom(l);
-  const float px = 1.0f / state.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
-  const float W = state.docWidth(), H = state.docHeight();
+  const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float R = W + H;             // long enough to cross the document
   const float vx = -g.uy, vy = g.ux; // along the lines
   const auto line = [&](float ax, float ay) {

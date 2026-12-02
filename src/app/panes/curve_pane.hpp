@@ -17,8 +17,7 @@
                                   // curveDrag, curveEnd, curveRightPress,
                                   // curveActiveCurve, curveChannelName,
                                   // resetCurve, resetAllCurves
-#include "app/editor_state.hpp"   // inline EditorState state
-#include "app/ui_state.hpp"       // uiState (.curve)
+#include "app/state/state.hpp"
 #include "app/widgets.hpp"        // bindDrag, sidebarButton
 #include "color/curves.hpp" // CurveChannel, kCurveChannelCount, identityCurve
 
@@ -33,7 +32,7 @@ inline View buildCurvePane() {
   curvePane.style.direction = FlexDirection::Column;
   curvePane.style.gap = 8.0f;
   curvePane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kCurveActivity ? Display::Flex
+    return state.ui.activeActivity == kCurveActivity ? Display::Flex
                                                   : Display::None;
   });
 
@@ -55,11 +54,11 @@ inline View buildCurvePane() {
     tab.style.alignItems = Align::Center;
     tab.style.hoverColor = kColorActivityHover;
     tab.style.backgroundColor = std::function<Color()>([ch]() -> Color {
-      return uiState.curve.channel == ch ? kColorDropdownRowHover
+      return state.ui.curve.channel == ch ? kColorDropdownRowHover
                                          : kColorActivityBarBg;
     });
     tab.style.borderWidth = std::function<float()>(
-        [ch] { return uiState.curve.channel == ch ? 1.0f : 0.0f; });
+        [ch] { return state.ui.curve.channel == ch ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
     tab.onClick = [ch] { setCurveChannel(ch); };
 
@@ -69,7 +68,7 @@ inline View buildCurvePane() {
                          : ch == CurveChannel::Red   ? "R"
                          : ch == CurveChannel::Green ? "G"
                                                      : "B";
-      if (!(state.adjust.curve(ch) == identityCurve()))
+      if (!(state.editor.adjust.curve(ch) == identityCurve()))
         name += " \u2022";
       return name;
     });
@@ -96,14 +95,14 @@ inline View buildCurvePane() {
     // Every image recompute bumps histVersion, which covers curve edits,
     // undo/redo, and a newly opened image.
     refreshHistogramIfStale();
-    const bool tabChanged = state.activeActivity != lastActivity;
-    lastActivity = state.activeActivity;
+    const bool tabChanged = state.ui.activeActivity != lastActivity;
+    lastActivity = state.ui.activeActivity;
     const bool uiDirty =
-        uiState.curve.uiDirty; // channel switch / point selection
-    uiState.curve.uiDirty = false;
-    if (state.histVersion == lastPainted && !tabChanged && !uiDirty)
+        state.ui.curve.uiDirty; // channel switch / point selection
+    state.ui.curve.uiDirty = false;
+    if (state.ui.analysis.histVersion == lastPainted && !tabChanged && !uiDirty)
       return false;
-    lastPainted = state.histVersion;
+    lastPainted = state.ui.analysis.histVersion;
     return true;
   };
   bindDrag(
@@ -115,15 +114,15 @@ inline View buildCurvePane() {
   Text curveInfo;
   curveInfo.label = std::function<std::string()>([]() -> std::string {
     const auto &p = curveActiveCurve();
-    const std::string name = curveChannelName(uiState.curve.channel);
-    if (uiState.curve.active >= 0 &&
-        uiState.curve.active < static_cast<int>(p.size()))
+    const std::string name = curveChannelName(state.ui.curve.channel);
+    if (state.ui.curve.active >= 0 &&
+        state.ui.curve.active < static_cast<int>(p.size()))
       return name + ": In " +
              std::to_string(
-                 static_cast<int>(std::lround(p[uiState.curve.active].x))) +
+                 static_cast<int>(std::lround(p[state.ui.curve.active].x))) +
              "  Out " +
              std::to_string(
-                 static_cast<int>(std::lround(p[uiState.curve.active].y)));
+                 static_cast<int>(std::lround(p[state.ui.curve.active].y)));
     return name + ": " + std::to_string(p.size()) + " points";
   });
   curveInfo.fontSize = 13.0f;

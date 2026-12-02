@@ -14,11 +14,10 @@
 #include "app/constants.hpp" // kHistoryActivity, kMaskTrackW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextMuted, kColorTextDark
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/masks.hpp" // selectedMask, selectedPart, selMask, selPart, maskEdit,
                          // shapeInView, editShapeInView, kMaskCtlAdj
 #include "app/render_update.hpp" // updateImageFromAdjustments
-#include "app/ui_state.hpp"      // inline UiState uiState
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
 #include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
 #include "core/geometry.hpp"     // GeoFrame
@@ -29,16 +28,16 @@
 // the bottom. There are kMaxUndoSteps + 1 rows, shown only for steps that
 // exist (the view tree is built once, like the mask list).
 inline size_t historyStepForRow(size_t r) {
-  const size_t n = state.adjust.historySize();
+  const size_t n = state.editor.adjust.historySize();
   return r < n ? n - 1 - r : n; // n = "no such step"
 }
 
 inline void jumpToHistory(size_t step) {
-  if (state.dragging || step >= state.adjust.historySize() ||
-      step == state.adjust.historyIndex())
+  if (state.editor.dragging || step >= state.editor.adjust.historySize() ||
+      step == state.editor.adjust.historyIndex())
     return;
-  state.adjust.goToHistory(step);
-  uiState.dropCurveSelections();
+  state.editor.adjust.goToHistory(step);
+  state.ui.dropCurveSelections();
   updateImageFromAdjustments(); // same follow-up as undo() / redo()
 }
 
@@ -53,13 +52,13 @@ inline View buildHistoryRow(size_t r) {
   b.style.overflowX = Overflow::Hidden;
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([r] {
-    return state.activeActivity == kHistoryActivity &&
-                   r < state.adjust.historySize()
+    return state.ui.activeActivity == kHistoryActivity &&
+                   r < state.editor.adjust.historySize()
                ? Display::Flex
                : Display::None;
   });
   const auto isCur = [r] {
-    return historyStepForRow(r) == state.adjust.historyIndex();
+    return historyStepForRow(r) == state.editor.adjust.historyIndex();
   };
   b.style.backgroundColor = std::function<Color()>([isCur]() -> Color {
     return isCur() ? kColorDropdownRowHover : kColorActivityBarBg;
@@ -72,17 +71,17 @@ inline View buildHistoryRow(size_t r) {
   Text t;
   t.label = std::function<std::string()>([r]() -> std::string {
     // Skip the diffing entirely while the pane is closed.
-    if (state.activeActivity != kHistoryActivity)
+    if (state.ui.activeActivity != kHistoryActivity)
       return std::string();
     const size_t s = historyStepForRow(r);
-    return s < state.adjust.historySize() ? state.adjust.historyLabel(s)
+    return s < state.editor.adjust.historySize() ? state.editor.adjust.historyLabel(s)
                                           : std::string();
   });
   t.fontSize = 13.0f;
   t.wrap = TextWrap::NoWrap;
   // Steps ahead of the current one (what Redo would bring back) are dimmed.
   t.color = std::function<Color()>([r]() -> Color {
-    return historyStepForRow(r) > state.adjust.historyIndex() ? kColorTextMuted
+    return historyStepForRow(r) > state.editor.adjust.historyIndex() ? kColorTextMuted
                                                               : kColorTextDark;
   });
   b.addChild(std::move(t));
@@ -116,8 +115,8 @@ inline View buildPartRow(size_t j) {
       std::function<float()>([isSel] { return isSel() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
   b.onClick = [j] {
-    state.mask.part = static_cast<int>(j);
-    state.markDirty(); // move the handles to it
+    state.editor.mask.part = static_cast<int>(j);
+    state.editor.markDirty(); // move the handles to it
   };
 
   Text t;
@@ -153,11 +152,11 @@ inline SliderSpec maskShapeSlider(const char *name, float lo, float hi,
   s.get = [get] {
     const MaskPart *p = selectedPart();
     const auto r =
-        p ? shapeInView<Shape>(*p, state.adjust.geoFrame()) : std::nullopt;
+        p ? shapeInView<Shape>(*p, state.editor.adjust.geoFrame()) : std::nullopt;
     return r ? get(*r) : 0.0f;
   };
   s.set = [set, control](float v) {
-    const GeoFrame frame = state.adjust.geoFrame();
+    const GeoFrame frame = state.editor.adjust.geoFrame();
     const size_t part = static_cast<size_t>(selPart());
     maskEdit(
         selMask(),
@@ -169,7 +168,7 @@ inline SliderSpec maskShapeSlider(const char *name, float lo, float hi,
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  s.onEnd = [] { state.adjust.endMaskEdit(); };
+  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
   return s;
 }
 inline SliderSpec
@@ -209,6 +208,6 @@ inline View buildMaskAdjustmentSlider(const AdjustmentSpec &spec) {
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  s.onEnd = [] { state.adjust.endMaskEdit(); };
+  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
   return buildSliderRow(s);
 }

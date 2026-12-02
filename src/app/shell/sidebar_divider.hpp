@@ -8,7 +8,7 @@
 
 #include "app/constants.hpp"    // kColorDivider, kColorDividerHover, kDividerW,
                                 // kNoActivity, kMinSidebarW, kMaxSidebarW
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/widgets.hpp"      // bindDrag
 
 // ---- Vertical divider — drag to resize the sidebar ----
@@ -19,12 +19,12 @@ inline View buildSidebarDivider() {
   vDivider.style.backgroundColor = kColorDivider;
   vDivider.style.hoverColor = kColorDividerHover;
   vDivider.style.width = std::function<Size()>([] {
-    return Size::pixel(state.activeActivity != kNoActivity ? kDividerW : 0.0f);
+    return Size::pixel(state.ui.activeActivity != kNoActivity ? kDividerW : 0.0f);
   });
 
   auto updateSidebarWidth = [](float localX) {
-    float next = state.sidebarWidth + localX - kDividerW / 2.0f;
-    state.sidebarWidth = std::clamp(next, kMinSidebarW, kMaxSidebarW);
+    float next = state.ui.sidebarWidth + localX - kDividerW / 2.0f;
+    state.ui.sidebarWidth = std::clamp(next, kMinSidebarW, kMaxSidebarW);
   };
   {
     auto resize = [updateSidebarWidth](float localX, float) {

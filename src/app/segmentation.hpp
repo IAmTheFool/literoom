@@ -5,7 +5,7 @@
 #include <utility> // std::move
 #include <variant> // std::get_if
 
-#include "app/editor_state.hpp"     // inline EditorState state, setStatus, clearStatus
+#include "app/state/state.hpp"
 #include "app/workers.hpp"          // workers()
 #include "mask/mask.hpp"            // Mask, MaskSet
 #include "mask/mask_object.hpp"     // ObjectShape
@@ -20,21 +20,21 @@ inline void adoptSegment(SegmentWorker::Result &&r) {
     if (!r.error.empty())
       setStatus("Object selection unavailable: " + r.error, true);
     else {
-      state.mask.encodedKey = r.req.imageKey;
+      state.editor.mask.encodedKey = r.req.imageKey;
       clearStatus();
     }
-    state.markDirty();
+    state.editor.markDirty();
     return;
   }
-  state.mask.objPending = {};
-  state.markDirty();
+  state.editor.mask.objPending = {};
+  state.editor.markDirty();
   if (!r.map) {
     setStatus("Object selection failed" +
                   (r.error.empty() ? std::string() : ": " + r.error),
               true);
     return;
   }
-  MaskSet ms = state.adjust.masks();
+  MaskSet ms = state.editor.adjust.masks();
   if (r.req.maskIdx < 0 || r.req.maskIdx >= static_cast<int>(ms.size()))
     return;
   Mask &m = ms[static_cast<size_t>(r.req.maskIdx)];
@@ -46,10 +46,10 @@ inline void adoptSegment(SegmentWorker::Result &&r) {
     return;
   o->map = r.map;
   o->prompts = std::move(r.req.prompts);
-  state.mask.encodedKey = r.req.imageKey;
-  state.adjust.setMasks(ms, -1);
+  state.editor.mask.encodedKey = r.req.imageKey;
+  state.editor.adjust.setMasks(ms, -1);
   clearStatus();
-  state.markAdjustDirty(); // re-render through the normal (drag-safe) path
+  state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
 }
 
 // Polled once per frame from flushPendingAdjust.

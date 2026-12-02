@@ -21,7 +21,7 @@
 #include "app/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
 #include "app/crop.hpp"        // cropToolActive
 #include "app/crop_tool.hpp"   // cropPress, cropDrag
-#include "app/editor_state.hpp" // inline EditorState state, CompareMode, CropUi, MaskUi
+#include "app/state/state.hpp"
 #include "app/filmstrip.hpp" // kFilmH, kFilmCellW, filmstripShown, paintFilmstrip,
                              // collectThumbJobs, filmClick, filmScrollBy
 #include "app/mask_brush.hpp"     // maskPress, maskDrag
@@ -52,11 +52,11 @@ inline View buildCenterColumn() {
   canvas.style.width = Size::full();
   canvas.style.flexGrow = 1;
   canvas.style.display = std::function<Display()>(
-      [] { return state.image ? Display::Flex : Display::None; });
+      [] { return state.editor.image ? Display::Flex : Display::None; });
   // The final size, on every relayout (window resize included).
   canvas.onLayout = [](float, float, float w, float h) {
-    state.view.w = w;
-    state.view.h = h;
+    state.editor.view.w = w;
+    state.editor.view.h = h;
     viewGeo(); // keep the scroll offsets in range
   };
 
@@ -67,15 +67,15 @@ inline View buildCenterColumn() {
     // once per frame, no matter how many pointer-move events fired since the
     // last poll.
     flushPendingAdjust();
-    bool d = state.dirty;
-    state.dirty = false;
+    bool d = state.editor.dirty;
+    state.editor.dirty = false;
     return d;
   };
   // RGB readout under the cursor. Pointer moves have no return value; a
   // change just marks the canvas dirty so the next poll repaints it.
   canvas.onPointerLeave = [](PointerEvent &) {
     if (hoverClear())
-      state.dirty = true;
+      state.editor.dirty = true;
   };
   // Crop-selection dragging (no-ops unless the Crop pane is open).
   // Each is a no-op unless its own pane is open (crop: 2, masks: 7).
@@ -94,7 +94,7 @@ inline View buildCenterColumn() {
     if (*viewPointer)
       return; // another pointer is already moving the view
     if (e.button == MouseButton::Left && viewBarPress(e.x, e.y)) {
-      if (state.view.drag != ViewDrag::None)
+      if (state.editor.view.drag != ViewDrag::None)
         *viewPointer = e.pointerId;
       return;
     }
@@ -108,7 +108,7 @@ inline View buildCenterColumn() {
     float lx, ly;
     viewLocal(e.x, e.y, lx, ly);
     if (e.button == MouseButton::Right) {
-      if (state.compare == CompareMode::Off) {
+      if (state.editor.compare == CompareMode::Off) {
         objectPress(lx, ly, true);
         polygonRightPress(lx, ly);
       }
@@ -119,8 +119,8 @@ inline View buildCenterColumn() {
     if (*pressed)
       return; // another pointer is already dragging on the canvas
     *pressed = e.pointerId;
-    if (state.compare != CompareMode::Off) {
-      if (state.compare == CompareMode::Split)
+    if (state.editor.compare != CompareMode::Off) {
+      if (state.editor.compare == CompareMode::Split)
         splitFromX(lx);
       return;
     }
@@ -132,7 +132,7 @@ inline View buildCenterColumn() {
       return;
     }
     if (wbPress(lx, ly)) {
-      state.openMenu = -1; // same as cropPress: a canvas press closes any menu
+      state.ui.openMenu = -1; // same as cropPress: a canvas press closes any menu
       return;
     }
     cropPress(lx, ly);
@@ -146,11 +146,11 @@ inline View buildCenterColumn() {
     float lx, ly;
     viewLocal(e.x, e.y, lx, ly);
     if (hoverSample(lx, ly))
-      state.dirty = true;
+      state.editor.dirty = true;
     if (*pressed != e.pointerId || !e.held(MouseButton::Left))
       return;
-    if (state.compare != CompareMode::Off) {
-      if (state.compare == CompareMode::Split)
+    if (state.editor.compare != CompareMode::Off) {
+      if (state.editor.compare == CompareMode::Split)
         splitFromX(lx);
       return;
     }
@@ -161,15 +161,15 @@ inline View buildCenterColumn() {
     if (*pressed != e.pointerId)
       return;
     pressed->reset();
-    state.crop.drag = CropUi::Drag::None;
-    if (state.mask.drag != MaskUi::Drag::None)
+    state.editor.crop.drag = CropUi::Drag::None;
+    if (state.editor.mask.drag != MaskUi::Drag::None)
       maskEndDrag();
   };
   auto endViewDrag = [viewPointer](const PointerEvent &e) {
     if (*viewPointer != e.pointerId)
       return;
     viewPointer->reset();
-    state.view.drag = ViewDrag::None;
+    state.editor.view.drag = ViewDrag::None;
   };
   canvas.onPointerUp = [endCanvasDrag, endViewDrag](PointerEvent &e) {
     endViewDrag(e);
@@ -182,9 +182,9 @@ inline View buildCenterColumn() {
   };
   // Cursor: the split line drags sideways; the tools and the picker aim.
   canvas.style.cursor = std::function<Cursor()>([]() -> Cursor {
-    if (state.compare == CompareMode::Split)
+    if (state.editor.compare == CompareMode::Split)
       return Cursor::ResizeEW;
-    if (state.compare != CompareMode::Off)
+    if (state.editor.compare != CompareMode::Off)
       return Cursor::Default;
     if (wbPickerActive() || cropToolActive() || maskToolActive())
       return Cursor::Crosshair;
@@ -197,7 +197,7 @@ inline View buildCenterColumn() {
       return;
     const float f = e.precise ? std::pow(kZoomStep, -e.dy / 40.0f)
                               : (e.dy < 0.0f ? kZoomStep : 1.0f / kZoomStep);
-    zoomAbout(state.zoomDev * f, e.x, e.y); // the point under the pointer stays
+    zoomAbout(state.editor.zoomDev * f, e.x, e.y); // the point under the pointer stays
     e.stopPropagation();
   };
 
@@ -210,7 +210,7 @@ inline View buildCenterColumn() {
   noImagePlaceholder.style.justifyContent = Justify::Center;
   noImagePlaceholder.style.alignItems = Align::Center;
   noImagePlaceholder.style.display = std::function<Display()>(
-      [] { return state.image ? Display::None : Display::Flex; });
+      [] { return state.editor.image ? Display::None : Display::Flex; });
 
   Text noImageText;
   noImageText.label = std::string("No image selected");
@@ -233,8 +233,8 @@ inline View buildCenterColumn() {
   filmstrip.style.cursor = Cursor::Pointer;
   filmstrip.canvasDirtySource = [] {
     collectThumbJobs();
-    const bool d = state.film.dirty;
-    state.film.dirty = false;
+    const bool d = state.library.film.dirty;
+    state.library.film.dirty = false;
     return d;
   };
   filmstrip.onPointerDown = [](PointerEvent &e) {

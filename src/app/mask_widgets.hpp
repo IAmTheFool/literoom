@@ -19,12 +19,11 @@
                                     // kColorTextDark, kColorTextMuted, kColorTrack,
                                     // kLutRowH, kLutRowNamesH, kPresetsActivity,
                                     // kSnapshotsActivity, kLutsActivity
-#include "app/editor_state.hpp"     // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/lut_pane.hpp"         // gLuts, applyLutRow, lutRowDetail
 #include "app/masks.hpp"            // selMask, selectMask
 #include "app/presets.hpp"          // applyPresetEntry
 #include "app/snapshots.hpp"        // applySnapshotEntry
-#include "app/ui_state.hpp"         // uiState (.presets, .snapshots)
 #include "color/lut3d.hpp"          // LutRef
 #include "io/file_utils.hpp"        // filmLower
 #include "mask/mask.hpp"            // Mask, MaskSet, maskNameBlank, maskTypeName
@@ -60,7 +59,7 @@ inline View buildMaskRow(size_t i) {
   b.style.padding = EdgeInsets{0, 10, 0, 10};
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i] {
-    return i < state.adjust.masks().size() ? Display::Flex : Display::None;
+    return i < state.editor.adjust.masks().size() ? Display::Flex : Display::None;
   });
   const auto isSel = [i] { return selMask() == static_cast<int>(i); };
   b.style.backgroundColor = std::function<Color()>([isSel]() -> Color {
@@ -70,15 +69,15 @@ inline View buildMaskRow(size_t i) {
       std::function<float()>([isSel] { return isSel() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
   b.onClick = [i] {
-    if (state.maskSel != static_cast<int>(i))
-      state.mask.part = 0; // a different mask: start on its first part
+    if (state.editor.maskSel != static_cast<int>(i))
+      state.editor.mask.part = 0; // a different mask: start on its first part
     selectMask(static_cast<int>(i));
-    state.markDirty(); // move the overlay to it
+    state.editor.markDirty(); // move the overlay to it
   };
 
   Text t;
   t.label = std::function<std::string()>([i]() -> std::string {
-    const MaskSet &ms = state.adjust.masks();
+    const MaskSet &ms = state.editor.adjust.masks();
     if (i >= ms.size())
       return std::string();
     const Mask &m = ms[i];
@@ -107,11 +106,11 @@ inline View buildPresetRow(size_t i) {
   b.style.overflowX = Overflow::Hidden;
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i] {
-    return state.activeActivity == kPresetsActivity && i < uiState.presets.list.size()
+    return state.ui.activeActivity == kPresetsActivity && i < state.ui.presets.list.size()
                ? Display::Flex
                : Display::None;
   });
-  const auto isSel = [i] { return uiState.presets.sel == static_cast<int>(i); };
+  const auto isSel = [i] { return state.ui.presets.sel == static_cast<int>(i); };
   b.style.backgroundColor = std::function<Color()>([isSel]() -> Color {
     return isSel() ? kColorDropdownRowHover : kColorActivityBarBg;
   });
@@ -122,7 +121,7 @@ inline View buildPresetRow(size_t i) {
 
   Text t;
   t.label = std::function<std::string()>([i]() -> std::string {
-    return i < uiState.presets.list.size() ? uiState.presets.list[i].name : std::string();
+    return i < state.ui.presets.list.size() ? state.ui.presets.list[i].name : std::string();
   });
   t.fontSize = 13.0f;
   t.wrap = TextWrap::NoWrap;
@@ -135,9 +134,9 @@ inline View buildPresetRow(size_t i) {
 // a line about the file. Click applies it (undoable). With no picture open a
 // row is just the name.
 inline View buildLutRow(size_t i) {
-  const auto withPicture = [] { return state.original != nullptr; };
+  const auto withPicture = [] { return state.editor.original != nullptr; };
   const auto isCur = [i] {
-    const LutRef &r = state.adjust.lut();
+    const LutRef &r = state.editor.adjust.lut();
     return i < gLuts.size() && !r.empty() &&
            filmLower(r.name) == filmLower(gLuts[i].entry.name);
   };
@@ -156,7 +155,7 @@ inline View buildLutRow(size_t i) {
   b.style.overflowX = Overflow::Hidden;
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i] {
-    return state.activeActivity == kLutsActivity && i < gLuts.size()
+    return state.ui.activeActivity == kLutsActivity && i < gLuts.size()
                ? Display::Flex
                : Display::None;
   });
@@ -192,7 +191,7 @@ inline View buildLutRow(size_t i) {
   thumb.canvasDirtySource = [i, last, withPicture]() -> bool {
     const std::array<uint64_t, 3> now{
         i < gLuts.size() ? gLuts[i].paintVersion : 0, withPicture() ? 1u : 0u,
-        state.activeActivity == kLutsActivity ? 1u : 0u};
+        state.ui.activeActivity == kLutsActivity ? 1u : 0u};
     if (now == *last)
       return false;
     *last = now;
@@ -239,12 +238,12 @@ inline View buildSnapshotRow(size_t i) {
   b.style.overflowX = Overflow::Hidden;
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i] {
-    return state.activeActivity == kSnapshotsActivity &&
-                   i < state.snapshots.size()
+    return state.ui.activeActivity == kSnapshotsActivity &&
+                   i < state.editor.snapshots.size()
                ? Display::Flex
                : Display::None;
   });
-  const auto isSel = [i] { return uiState.snapshots.sel == static_cast<int>(i); };
+  const auto isSel = [i] { return state.ui.snapshots.sel == static_cast<int>(i); };
   b.style.backgroundColor = std::function<Color()>([isSel]() -> Color {
     return isSel() ? kColorDropdownRowHover : kColorActivityBarBg;
   });
@@ -255,7 +254,7 @@ inline View buildSnapshotRow(size_t i) {
 
   Text t;
   t.label = std::function<std::string()>([i]() -> std::string {
-    return i < state.snapshots.size() ? state.snapshots[i].name : std::string();
+    return i < state.editor.snapshots.size() ? state.editor.snapshots[i].name : std::string();
   });
   t.fontSize = 13.0f;
   t.wrap = TextWrap::NoWrap;

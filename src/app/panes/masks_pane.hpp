@@ -16,7 +16,7 @@
 
 #include "app/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
 #include "app/curve_editor.hpp" // curveChannelName
-#include "app/editor_state.hpp" // inline EditorState state, MaskUi
+#include "app/state/state.hpp"
 #include "app/history_panel.hpp" // buildPartRow, maskShapeSlider, maskRadialSlider,
                                  // maskLinearSlider, buildMaskAdjustmentSlider
 #include "app/mask_curve.hpp"   // maskCurveCopy, buildMaskCurveCanvas
@@ -33,7 +33,6 @@
     // renameSelectedMask, maskEditDiscrete,
     // editShapeInView, kMaskCtl*
 #include "app/panes/pane_helpers.hpp" // sectionLabel
-#include "app/ui_state.hpp"           // uiState (.names, .maskPane)
 #include "app/virtual_copies.hpp" // addMask, deleteSelectedMask, makeTestObjectMap,
                                   // setSelectedObjectMap, clearSelectedObject
 #include "app/widgets.hpp"        // SliderSpec, buildSliderRow, sidebarButton,
@@ -73,13 +72,13 @@ inline MaskPaneViews buildMaskPanes() {
   maskPane.style.direction = FlexDirection::Column;
   maskPane.style.gap = 6.0f;
   maskPane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kMasksActivity ? Display::Flex
+    return state.ui.activeActivity == kMasksActivity ? Display::Flex
                                                   : Display::None;
   });
 
   Text maskHint;
   maskHint.label = std::function<std::string()>([]() -> std::string {
-    return state.image
+    return state.editor.image
                ? "Add a mask, then adjust it in the panel on the right. "
                  "Drag the shape on the image to move it, or its square "
                  "handles to resize (on a linear gradient they also turn "
@@ -97,28 +96,28 @@ inline MaskPaneViews buildMaskPanes() {
   // One button per kind of mask.
   maskPane.addChild(sidebarButton(
       "+ Radial Gradient", [] { addMask(MaskType::Radial); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Linear Gradient", [] { addMask(MaskType::Linear); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Rectangle", [] { addMask(MaskType::Rectangle); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Polygon / Lasso", [] { addMask(MaskType::Polygon); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Brush", [] { addMask(MaskType::Brush); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Luminosity Range", [] { addMask(MaskType::Luminosity); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Object", [] { addMask(MaskType::Object); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Color Range", [] { addMask(MaskType::ColorRange); }, {}, true,
-      [] { return state.original != nullptr; }));
+      [] { return state.editor.original != nullptr; }));
 
   for (size_t i = 0; i < kMaxMasks; ++i)
     maskPane.addChild(buildMaskRow(i));
@@ -195,7 +194,7 @@ inline MaskPaneViews buildMaskPanes() {
       [] {
         bool &flag = tintFlag();
         flag = !flag;
-        state.markDirty();
+        state.editor.markDirty();
       },
       [] { return tintFlag(); }));
 
@@ -224,11 +223,11 @@ inline MaskPaneViews buildMaskPanes() {
     ti.style.backgroundColor = kColorActivityBarBg;
     ti.onChange = [](const std::string &s) { renameSelectedMask(s); };
     ti.onSubmit = [](const std::string &) {
-      state.adjust.endMaskEdit();
+      state.editor.adjust.endMaskEdit();
     }; // Enter closes the undo step
-    uiState.names.mask = ti.state;
+    state.ui.names.mask = ti.state;
     maskNameRow.addChild(std::move(ti));
-    registerTextField(uiState.names.mask, maskNameRow.children.back());
+    registerTextField(state.ui.names.mask, maskNameRow.children.back());
   }
   maskEditor.addChild(std::move(maskNameRow));
 
@@ -242,17 +241,17 @@ inline MaskPaneViews buildMaskPanes() {
   for (int k = 0; k < kMaskTintCount; ++k)
     maskTintRow.addChild(maskChip(
         kMaskTintPalette[k].name, kMaskTintCount, [k] { setMaskTintColor(k); },
-        [k] { return state.maskTintColor == k; }));
+        [k] { return state.editor.maskTintColor == k; }));
   maskEditor.addChild(std::move(maskTintRow));
 
-  // The three tab bodies. Only the one picked in state.maskTab is shown.
+  // The three tab bodies. Only the one picked in state.ui.maskTab is shown.
   const auto maskTabView = [](int tab) {
     View v;
     v.style.width = Size::full();
     v.style.direction = FlexDirection::Column;
     v.style.gap = 12.0f;
     v.style.display = std::function<Display()>([tab]() -> Display {
-      return state.maskTab == tab ? Display::Flex : Display::None;
+      return state.ui.maskTab == tab ? Display::Flex : Display::None;
     });
     return v;
   };
@@ -381,7 +380,7 @@ inline MaskPaneViews buildMaskPanes() {
       const MaskPart *p = selectedPart();
       const auto *s = p ? std::get_if<PolygonShape>(&p->shape) : nullptr;
       const size_t n = s ? s->pts.size() : 0;
-      if (state.mask.polyLasso)
+      if (state.editor.mask.polyLasso)
         return "Drag on the picture to draw an outline (it replaces the "
                "current one)";
       if (n == 0)
@@ -405,13 +404,13 @@ inline MaskPaneViews buildMaskPanes() {
   polyShape.addChild(sidebarButton(
       "Freehand lasso",
       [] {
-        state.mask.polyLasso = !state.mask.polyLasso;
-        state.markDirty();
+        state.editor.mask.polyLasso = !state.editor.mask.polyLasso;
+        state.editor.markDirty();
       },
-      [] { return state.mask.polyLasso; }));
+      [] { return state.editor.mask.polyLasso; }));
   polyShape.addChild(sidebarButton("Clear points", [] {
     const size_t part = static_cast<size_t>(selPart());
-    const GeoFrame frame = state.adjust.geoFrame();
+    const GeoFrame frame = state.editor.adjust.geoFrame();
     maskEditDiscrete([&](Mask &m) {
       editShapeInView<PolygonShape>(m, part, frame,
                                     [](PolygonShape &s) { s.pts.clear(); });
@@ -527,31 +526,31 @@ inline MaskPaneViews buildMaskPanes() {
   brushShape.addChild(sidebarButton(
       "Erase",
       [] {
-        state.mask.brushErase = !state.mask.brushErase;
-        state.markDirty();
+        state.editor.mask.brushErase = !state.editor.mask.brushErase;
+        state.editor.markDirty();
       },
-      [] { return state.mask.brushErase; }));
+      [] { return state.editor.mask.brushErase; }));
   brushShape.addChild(brushSlider(
       "Size", 1.0f, kBrushMaxSize * 100.0f,
-      [] { return state.mask.brushSize * 100.0f; },
+      [] { return state.editor.mask.brushSize * 100.0f; },
       [](float v) {
-        state.mask.brushSize =
+        state.editor.mask.brushSize =
             std::clamp(v / 100.0f, kBrushMinSize, kBrushMaxSize);
       }));
   brushShape.addChild(brushSlider(
-      "Feather", 0.0f, 100.0f, [] { return state.mask.brushFeather * 100.0f; },
+      "Feather", 0.0f, 100.0f, [] { return state.editor.mask.brushFeather * 100.0f; },
       [](float v) {
-        state.mask.brushFeather = std::clamp(v / 100.0f, 0.0f, 1.0f);
+        state.editor.mask.brushFeather = std::clamp(v / 100.0f, 0.0f, 1.0f);
       }));
   brushShape.addChild(brushSlider(
-      "Density", 1.0f, 100.0f, [] { return state.mask.brushDensity * 100.0f; },
+      "Density", 1.0f, 100.0f, [] { return state.editor.mask.brushDensity * 100.0f; },
       [](float v) {
-        state.mask.brushDensity = std::clamp(v / 100.0f, 0.01f, 1.0f);
+        state.editor.mask.brushDensity = std::clamp(v / 100.0f, 0.01f, 1.0f);
       }));
   brushShape.addChild(brushSlider(
-      "Flow", 1.0f, 100.0f, [] { return state.mask.brushFlow * 100.0f; },
+      "Flow", 1.0f, 100.0f, [] { return state.editor.mask.brushFlow * 100.0f; },
       [](float v) {
-        state.mask.brushFlow = std::clamp(v / 100.0f, 0.01f, 1.0f);
+        state.editor.mask.brushFlow = std::clamp(v / 100.0f, 0.01f, 1.0f);
       }));
   brushShape.addChild(sidebarButton("Clear Strokes", [] {
     const size_t part = static_cast<size_t>(selPart());
@@ -589,10 +588,10 @@ inline MaskPaneViews buildMaskPanes() {
   objectShape.addChild(sidebarButton(
       "Click adds: Background",
       [] {
-        state.mask.objBg = !state.mask.objBg;
-        state.markDirty();
+        state.editor.mask.objBg = !state.editor.mask.objBg;
+        state.editor.markDirty();
       },
-      [] { return state.mask.objBg; }));
+      [] { return state.editor.mask.objBg; }));
   objectShape.addChild(sidebarButton("Clear selection", clearSelectedObject));
   {
     Text segInfo;
@@ -619,7 +618,7 @@ inline MaskPaneViews buildMaskPanes() {
     v.style.direction = FlexDirection::Column;
     v.style.gap = 12.0f;
     v.style.display = std::function<Display()>([fx]() -> Display {
-      return state.maskFx == fx ? Display::Flex : Display::None;
+      return state.ui.maskFx == fx ? Display::Flex : Display::None;
     });
     return v;
   };
@@ -675,8 +674,8 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          3, [chan] { uiState.maskPane.mixChan = chan; },
-          [chan] { return uiState.maskPane.mixChan == chan; }));
+          3, [chan] { state.ui.maskPane.mixChan = chan; },
+          [chan] { return state.ui.maskPane.mixChan == chan; }));
     }
     fxMix.addChild(std::move(chanRow));
     for (int c = 0; c < static_cast<int>(kMixChanCount); ++c) {
@@ -686,7 +685,7 @@ inline MaskPaneViews buildMaskPanes() {
       group.style.direction = FlexDirection::Column;
       group.style.gap = 12.0f;
       group.style.display = std::function<Display()>([chan]() -> Display {
-        return uiState.maskPane.mixChan == chan ? Display::Flex : Display::None;
+        return state.ui.maskPane.mixChan == chan ? Display::Flex : Display::None;
       });
       for (size_t band = 0; band < kMixBandCount; ++band)
         group.addChild(buildMaskMixSlider(chan, band));
@@ -712,8 +711,8 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          4, [r] { uiState.maskPane.gradeRange = r; },
-          [r] { return uiState.maskPane.gradeRange == r; }));
+          4, [r] { state.ui.maskPane.gradeRange = r; },
+          [r] { return state.ui.maskPane.gradeRange == r; }));
     fxGrade.addChild(std::move(rangeRow));
     for (int r = 0; r < static_cast<int>(kGradeRangeCount); ++r) {
       View group;
@@ -721,7 +720,7 @@ inline MaskPaneViews buildMaskPanes() {
       group.style.direction = FlexDirection::Column;
       group.style.gap = 12.0f;
       group.style.display = std::function<Display()>([r]() -> Display {
-        return uiState.maskPane.gradeRange == r ? Display::Flex : Display::None;
+        return state.ui.maskPane.gradeRange == r ? Display::Flex : Display::None;
       });
       group.addChild(buildMaskGradeSlider("Hue", r, &GradeWheel::hue, 0, 0.0f,
                                           359.0f, false));
@@ -756,11 +755,11 @@ inline MaskPaneViews buildMaskPanes() {
           },
           4,
           [ch] {
-            uiState.maskPane.curveActive = -1;
-            uiState.maskPane.curveCh = ch;
-            uiState.maskPane.curveUiDirty = true;
+            state.ui.maskPane.curveActive = -1;
+            state.ui.maskPane.curveCh = ch;
+            state.ui.maskPane.curveUiDirty = true;
           },
-          [ch] { return uiState.maskPane.curveCh == ch; }));
+          [ch] { return state.ui.maskPane.curveCh == ch; }));
     }
     fxCurve.addChild(std::move(chRow));
     fxCurve.addChild(buildMaskCurveCanvas());
@@ -768,15 +767,15 @@ inline MaskPaneViews buildMaskPanes() {
     Text curveInfo;
     curveInfo.label = std::function<std::string()>([]() -> std::string {
       const CurvePoints p = maskCurveCopy();
-      const std::string name = curveChannelName(uiState.maskPane.curveCh);
-      if (uiState.maskPane.curveActive >= 0 &&
-          uiState.maskPane.curveActive < static_cast<int>(p.size()))
+      const std::string name = curveChannelName(state.ui.maskPane.curveCh);
+      if (state.ui.maskPane.curveActive >= 0 &&
+          state.ui.maskPane.curveActive < static_cast<int>(p.size()))
         return name + ": In " +
                std::to_string(static_cast<int>(std::lround(
-                   p[static_cast<size_t>(uiState.maskPane.curveActive)].x))) +
+                   p[static_cast<size_t>(state.ui.maskPane.curveActive)].x))) +
                "  Out " +
                std::to_string(static_cast<int>(std::lround(
-                   p[static_cast<size_t>(uiState.maskPane.curveActive)].y)));
+                   p[static_cast<size_t>(state.ui.maskPane.curveActive)].y)));
       return name + ": " + std::to_string(p.size()) + " points";
     });
     curveInfo.fontSize = 13.0f;
@@ -791,16 +790,16 @@ inline MaskPaneViews buildMaskPanes() {
     fxCurve.addChild(std::move(curveHint));
 
     fxCurve.addChild(sidebarButton("Reset Curve", [] {
-      uiState.maskPane.curveActive = -1;
-      uiState.maskPane.curveUiDirty = true;
+      state.ui.maskPane.curveActive = -1;
+      state.ui.maskPane.curveUiDirty = true;
       maskEditDiscrete([](Mask &m) {
-        m.curves[static_cast<size_t>(uiState.maskPane.curveCh)] =
+        m.curves[static_cast<size_t>(state.ui.maskPane.curveCh)] =
             identityCurve();
       });
     }));
     fxCurve.addChild(sidebarButton("Reset All Curves", [] {
-      uiState.maskPane.curveActive = -1;
-      uiState.maskPane.curveUiDirty = true;
+      state.ui.maskPane.curveActive = -1;
+      state.ui.maskPane.curveUiDirty = true;
       maskEditDiscrete([](Mask &m) { m.curves = identityCurves(); });
     }));
   }
@@ -835,7 +834,7 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          4, [t] { state.maskFx = t; }, [t] { return state.maskFx == t; }));
+          4, [t] { state.ui.maskFx = t; }, [t] { return state.ui.maskFx == t; }));
   }
   maskTabEffect.addChild(std::move(fxTabs));
   maskTabEffect.addChild(std::move(fxBasic));
@@ -852,8 +851,8 @@ inline MaskPaneViews buildMaskPanes() {
     const char *const tabNames[3] = {"Effect", "Shape", "Parts"};
     for (int t = 0; t < 3; ++t)
       maskTabs.addChild(maskChip(
-          tabNames[t], 3, [t] { state.maskTab = t; },
-          [t] { return state.maskTab == t; }));
+          tabNames[t], 3, [t] { state.ui.maskTab = t; },
+          [t] { return state.ui.maskTab == t; }));
   }
   maskEditor.addChild(std::move(maskTabs));
   maskEditor.addChild(std::move(maskTabEffect));

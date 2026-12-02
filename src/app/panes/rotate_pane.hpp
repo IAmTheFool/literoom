@@ -10,7 +10,7 @@
                       // FontWeight, Display, EdgeInsets
 
 #include "app/constants.hpp"       // kRotateActivity, kColor*
-#include "app/editor_state.hpp"    // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/geometry_worker.hpp" // geometryBusy
 #include "app/rotate.hpp"  // applyGeoOp, resetOrientation, setAngleFromSlider,
                            // setAngleDiscrete, nudgeAngle, setCornerMode
@@ -25,13 +25,13 @@ inline View buildRotatePane() {
   rotatePane.style.direction = FlexDirection::Column;
   rotatePane.style.gap = 6.0f;
   rotatePane.style.display = std::function<Display()>([] {
-    return state.activeActivity == kRotateActivity ? Display::Flex
+    return state.ui.activeActivity == kRotateActivity ? Display::Flex
                                                    : Display::None;
   });
 
   Text rotateHint;
   rotateHint.label = std::function<std::string()>([]() -> std::string {
-    return state.image ? "Turn or flip the whole image, or straighten it with "
+    return state.editor.image ? "Turn or flip the whole image, or straighten it with "
                          "the angle slider. Straightening clears any crop."
                        : "Open an image to rotate it.";
   });
@@ -69,7 +69,7 @@ inline View buildRotatePane() {
   angleSlider.name = "Angle";
   angleSlider.lo = -kAngleMax;
   angleSlider.hi = kAngleMax;
-  angleSlider.get = [] { return state.adjust.angle(); };
+  angleSlider.get = [] { return state.editor.adjust.angle(); };
   angleSlider.set = setAngleFromSlider;
   angleSlider.format = [](float v) {
     char buf[32];
@@ -118,10 +118,10 @@ inline View buildRotatePane() {
 
   rotatePane.addChild(sidebarButton(
       "Auto-crop empty corners", [] { setCornerMode(false); },
-      [] { return !state.adjust.expand(); }));
+      [] { return !state.editor.adjust.expand(); }));
   rotatePane.addChild(sidebarButton(
       "Keep full canvas", [] { setCornerMode(true); },
-      [] { return state.adjust.expand(); }));
+      [] { return state.editor.adjust.expand(); }));
   rotatePane.addChild(
       sidebarButton("Reset Angle", [] { setAngleDiscrete(0.0f); }));
 

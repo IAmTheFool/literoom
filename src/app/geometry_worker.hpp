@@ -13,13 +13,13 @@
 #include <utility>   // std::move
 
 #include "app/crop.hpp"             // resetCropSelection
-#include "app/editor_state.hpp"     // inline EditorState state, setStatus, clearStatus
+#include "app/state/state.hpp"
 #include "app/saved_edits.hpp"      // announceColorTag
 #include "app/workers.hpp"          // workers()
 #include "workers/geometry_job.hpp" // GeometryJob, GeometryBundle, GeometryWorker
 
-// True when state.adjust's committed orientation/angle/expand/crop hasn't
-// been rendered into state.oriented/rotated/source yet — mirrors syncSource's
+// True when state.editor.adjust's committed orientation/angle/expand/crop hasn't
+// been rendered into state.editor.oriented/rotated/source yet — mirrors syncSource's
 // own dirty checks, but as a read-only predicate (no rebuilding). Folds in
 // "a geometry job is already running" too: that can only be true right after
 // this function itself returned true and a submit followed, so the two are
@@ -29,25 +29,25 @@
 inline bool geometryDirty() {
   if (workers().geometry.outstanding())
     return true;
-  if (!state.oriented || !state.rotated)
+  if (!state.editor.oriented || !state.editor.rotated)
     return true;
-  const Orient orient = state.adjust.orient();
-  const float angle = state.adjust.angle();
-  const bool expand = state.adjust.expand();
-  if (orient != state.orientedFor)
+  const Orient orient = state.editor.adjust.orient();
+  const float angle = state.editor.adjust.angle();
+  const bool expand = state.editor.adjust.expand();
+  if (orient != state.editor.orientedFor)
     return true;
-  if (angle != state.rotatedAngle)
+  if (angle != state.editor.rotatedAngle)
     return true;
-  if (angle != 0.0f && expand != state.rotatedExpand)
+  if (angle != 0.0f && expand != state.editor.rotatedExpand)
     return true;
-  return state.adjust.crop() != state.sourceCrop;
+  return state.editor.adjust.crop() != state.editor.sourceCrop;
 }
 
 inline void submitGeometryJob() {
   workers().geometry.submit(
-      GeometryJob{state.original, state.adjust.orient(), state.adjust.angle(),
-                  state.adjust.expand(), state.adjust.crop(),
-                  state.adjust.buildRenderParams(), state.original16});
+      GeometryJob{state.editor.original, state.editor.adjust.orient(), state.editor.adjust.angle(),
+                  state.editor.adjust.expand(), state.editor.adjust.crop(),
+                  state.editor.adjust.buildRenderParams(), state.editor.original16});
   setStatus("Applying changes...", /*isError=*/false);
 }
 
@@ -56,31 +56,31 @@ inline void submitGeometryJob() {
 // combination that belonged to two different requests.
 inline void adoptGeometryBundle(GeometryWorker::Result &&r) {
   GeometryBundle &b = r.bundle;
-  state.oriented = std::move(b.oriented);
-  state.orientedFor = b.orientedFor;
-  state.orientedPreview = std::move(b.orientedPreview);
-  state.rotated = std::move(b.rotated);
-  state.rotatedAngle = b.rotatedAngle;
-  state.rotatedExpand = b.rotatedExpand;
-  state.source = std::move(b.source);
-  state.sourceCrop = b.sourceCrop;
-  state.previewBase = std::move(b.previewBase);
-  state.previewBase16 = std::move(b.previewBase16);
-  state.oriented16 = std::move(b.oriented16);
-  state.rotated16 = std::move(b.rotated16);
-  state.source16 = std::move(b.source16);
-  state.image = std::move(b.image);
-  state.previewImage.reset(); // the real thing replaces any stand-in
-  state.previewDocW = state.previewDocH = 0.0f;
+  state.editor.oriented = std::move(b.oriented);
+  state.editor.orientedFor = b.orientedFor;
+  state.editor.orientedPreview = std::move(b.orientedPreview);
+  state.editor.rotated = std::move(b.rotated);
+  state.editor.rotatedAngle = b.rotatedAngle;
+  state.editor.rotatedExpand = b.rotatedExpand;
+  state.editor.source = std::move(b.source);
+  state.editor.sourceCrop = b.sourceCrop;
+  state.editor.previewBase = std::move(b.previewBase);
+  state.editor.previewBase16 = std::move(b.previewBase16);
+  state.editor.oriented16 = std::move(b.oriented16);
+  state.editor.rotated16 = std::move(b.rotated16);
+  state.editor.source16 = std::move(b.source16);
+  state.editor.image = std::move(b.image);
+  state.editor.previewImage.reset(); // the real thing replaces any stand-in
+  state.editor.previewDocW = state.editor.previewDocH = 0.0f;
   resetCropSelection(); // the crop UI must match the new source's dimensions
-  state.histStale = true;
+  state.ui.analysis.histStale = true;
   clearStatus(); // the "Applying changes..." message is no longer true
-  if (state.colorNoticePending) {
-    state.colorNoticePending = false;
+  if (state.editor.colorNoticePending) {
+    state.editor.colorNoticePending = false;
     announceColorTag(); // a freshly opened picture's color notice, wiped by the
                         // line above
   }
-  state.markDirty();
+  state.editor.markDirty();
 }
 
 // Non-blocking; polled once per frame from flushPendingAdjust, alongside
@@ -126,8 +126,8 @@ inline void finishGeometryJob() {
 }
 
 // True while a crop/rotate/flip/straighten rebuild is still running. Until
-// it lands, state.rotated / state.source / the crop selection describe the
-// PREVIOUS geometry while state.adjust already holds the new one, so any
+// it lands, state.editor.rotated / state.editor.source / the crop selection describe the
+// PREVIOUS geometry while state.editor.adjust already holds the new one, so any
 // edit that measures against them (a second rotate remapping the crop rect,
 // Apply Crop reading the selection) would compute from stale sizes. Those
 // edits are ignored while this is true; their buttons are dimmed to match.

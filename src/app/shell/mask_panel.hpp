@@ -12,7 +12,7 @@
 #include "app/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
                              // kColorPanelBg, kMinMaskPanelW, kMaxMaskPanelW,
                              // kMaskPanelPad, kColorTextMuted
-#include "app/editor_state.hpp" // inline EditorState state
+#include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // maskLabel
 #include "app/masks.hpp"        // maskToolActive, selMask, selectedMask
 #include "app/widgets.hpp"      // bindDrag
@@ -36,8 +36,8 @@ inline void addMaskPanel(View &workspace, View maskEditor) {
       });
   const auto updateMaskPanelWidth = [](float localX) {
     // The panel sits to the right, so it grows as the divider moves LEFT.
-    const float next = state.maskPanelW - (localX - kDividerW / 2.0f);
-    state.maskPanelW = std::clamp(next, kMinMaskPanelW, kMaxMaskPanelW);
+    const float next = state.ui.maskPanelW - (localX - kDividerW / 2.0f);
+    state.ui.maskPanelW = std::clamp(next, kMinMaskPanelW, kMaxMaskPanelW);
   };
   {
     auto resize = [updateMaskPanelWidth](float localX, float) {
@@ -56,7 +56,7 @@ inline void addMaskPanel(View &workspace, View maskEditor) {
   maskPanel.style.overflowX = Overflow::Hidden;
   maskPanel.style.overflowY = Overflow::Visible;
   maskPanel.style.width =
-      std::function<Size()>([] { return Size::pixel(state.maskPanelW); });
+      std::function<Size()>([] { return Size::pixel(state.ui.maskPanelW); });
   maskPanel.style.display =
       std::function<Display()>([maskPanelShown]() -> Display {
         return maskPanelShown() ? Display::Flex : Display::None;

@@ -1,35 +1,43 @@
-// app/editor_state.hpp: crop / filmstrip / compare state and EditorState (the
-// global `state`)
-
+// app/state/editor_state.hpp: the open picture and its editing tools
+// (`state.editor`)
+//
+// The image pipeline (original -> oriented -> rotated -> source -> image), the
+// edits (`adjust`), the open picture's sidecar data (meta, snapshots), zoom and
+// scroll, before/after, the live crop and mask tool state.
+//
+// NOT here (moved out of the old EditorState):
+//   export settings  -> state/export_state.hpp   (state.exportCfg)
+//   the filmstrip    -> state/library_state.hpp  (state.library)
+//   shell, status, histogram, scopes, clipping, RGB readout
+//                    -> state/ui_state.hpp       (state.ui)
+// showPreview() is no longer a member: it asked workers().render, which made the
+// state depend on the workers. It is a free function now (see state.hpp).
 #pragma once
 
-#include <algorithm>   // std::clamp
+#include <algorithm> // std::clamp
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-#include "liteui.hpp"               // CanvasImage, CanvasTexture
+#include "liteui.hpp" // CanvasImage
 
-#include "core/geometry.hpp"        // Orient, CropRect
-#include "core/image16.hpp"         // Image16
-#include "edit/adjustment_set.hpp"  // AdjustmentSet
-#include "io/color_tag.hpp"         // color_tag::ColorTag
-#include "io/exif.hpp"              // exif::PhotoInfo
-#include "io/photo_meta.hpp"        // PhotoMeta, MetaFilter
-#include "io/sidecar.hpp"           // SnapshotList
-#include "mask/mask.hpp"            // MaskPart
-#include "mask/mask_brush.hpp"      // BrushShape, kBrushDefaultSize
-#include "mask/mask_object.hpp"     // ObjectPrompt
-#include "mask/mask_polygon.hpp"    // PolyPt
-#include "mask/mask_range.hpp"      // LuminosityShape
-#include "render/scopes.hpp"        // scopes::Kind
+#include "core/geometry.hpp"       // Orient, CropRect
+#include "core/image16.hpp"        // Image16
+#include "edit/adjustment_set.hpp" // AdjustmentSet
+#include "io/color_tag.hpp"        // color_tag::ColorTag
+#include "io/exif.hpp"             // exif::PhotoInfo
+#include "io/photo_meta.hpp"       // PhotoMeta
+#include "io/sidecar.hpp"          // SnapshotList
+#include "mask/mask.hpp"           // MaskPart
+#include "mask/mask_brush.hpp"     // BrushShape, kBrushDefaultSize
+#include "mask/mask_object.hpp"    // ObjectPrompt
+#include "mask/mask_polygon.hpp"   // PolyPt
+#include "mask/mask_range.hpp"     // LuminosityShape
 
-#include "app/constants.hpp"        // kInfoActivity, kPlaceholderW/H, kZoomMin/Max
-#include "app/workers.hpp"          // workers(), see below
+#include "ui/layout.hpp" // kPlaceholderW/H
 
 // ---------------- Crop tool state ----------------
 
@@ -146,46 +154,6 @@ struct MaskUi {
   uint64_t encodedKey = 0; // imageSerial the segmenter has already analyzed
 };
 
-// ---------------- Filmstrip and Before / After state ----------------
-// One picture in the open folder, as the filmstrip shows it.
-struct FilmEntry {
-  std::string path;                         // full path (UTF-8)
-  std::string name;                         // file name only
-  std::shared_ptr<const CanvasImage> thumb; // null until made
-  // The GPU-side copy of `thumb` that paintFilmstrip draws (see
-  // filmThumbTexture). Made lazily while painting, hence mutable.
-  mutable std::shared_ptr<CanvasTexture> thumbTex;
-  mutable std::shared_ptr<const CanvasImage> thumbTexOf; // what thumbTex shows
-  bool failed = false;   // couldn't be decoded: plain box
-  bool edited = false;   // has saved edits (a sidecar file)
-  bool selected = false; // in the multi-selection (Sync Settings)
-  PhotoMeta meta;        // rating / flag / color label
-  bool scanned = false;  // `meta` has been read from the sidecar
-  int copy = 0;          // 0: the picture's own edits; n: virtual
-                         // copy n (its `path` is "<file>|vc<n>",
-                         // see virtual_copy.hpp; `name` is the file's)
-};
-
-// The pictures of the folder the open picture lives in (JPEG / PNG, natural
-// name order), plus the strip's scroll position. UI thread only.
-struct FilmStrip {
-  std::vector<FilmEntry> files;
-  std::unordered_map<std::string, size_t> byName; // lower-case name -> index
-  std::string folder;
-  int current = -1;          // index of the picture that is open
-  int target = -1;           // the one last asked for (== current when idle)
-  int anchor = -1;           // where a Shift-click range starts
-  float scrollX = 0.0f;      // pixels scrolled
-  float viewW = 0.0f;        // strip width at the last paint
-  bool visible = true;       // View > Toggle Filmstrip
-  bool dirty = true;         // repaint wanted
-  uint64_t thumbVersion = 0; // adjust.version() when the open picture's
-                             // thumbnail was last (re)made
-  MetaFilter filter;         // the filter bar's state (rating / flag / label)
-  std::vector<int> view;     // indices into `files` the strip shows, ascending
-                             // (see filmRebuildView)
-};
-
 // What the canvas shows: the edited picture, the same picture with every
 // edit switched off (crop and rotation stay), or both side by side.
 enum class CompareMode { Off, Before, Split };
@@ -266,22 +234,6 @@ struct EditorState {
       false; // the open picture's saved-edits file exists but could not be
              // read (see loadSidecar): saveSidecar must not replace it
 
-  // Export pane settings.
-  bool exportJpeg = true;   // the format the Export dialog offers first
-  bool exportPng16 = false; // PNG export writes 16 bits per channel (the pane's
-                            // "PNG  16-bit"); never set with exportJpeg
-  int jpegQuality = 92;     // 1..100
-  bool keepMetadata = true; // carry the photo's EXIF + ICC profile into a JPEG
-  bool removeGps =
-      false; // ...but without the GPS location (JPEG only; needs keepMetadata)
-  bool exportResize =
-      false; // shrink the export so its long side is exportLongEdge
-  int exportLongEdge =
-      2048; // px, kExportLongEdgeMin..kExportLongEdgeMax; never enlarges
-  bool exportOverwrite =
-      false; // batch export: replace files that exist (else "-2", "-3"...)
-
-  FilmStrip film; // the open folder's pictures (bottom strip)
   CompareMode compare = CompareMode::Off; // Before / After view
   float splitPos = 0.5f; // Split view: line position, 0..1 of width
   bool dirty = true;
@@ -323,20 +275,6 @@ struct EditorState {
       0; // index into kMaskTintPalette (session only, not saved)
   MaskUi mask;
 
-  int activeActivity = kInfoActivity; // kNoActivity = sidebar closed
-  float sidebarWidth = 220.0f;
-  float maskPanelW = 300.0f; // right-hand mask panel (Masks pane only)
-  int maskTab = 0;           // its tab: 0 Effect, 1 Shape, 2 Parts
-  int maskFx = 0;            // Effect tab: 0 Basic, 1 Mix, 2 Grade, 3 Curve
-  int openMenu = -1;         // -1 = no dropdown open, else its menu id
-  bool maximized = false;    // mirrors our own toggle (no getter in LiteUI)
-
-  // One-line message shown in the status bar after the image info: open and
-  // export failures, and export success. Cleared by the next open, export or
-  // edit (see clearStatus's callers).
-  std::string statusMsg;
-  bool statusIsError = false;
-
   // While an angle drag shows its low-res preview, the picture's size is
   // changing every frame but `image` (full-res) isn't rebuilt until the drag
   // ends — so the document size comes from these overrides instead.
@@ -345,12 +283,6 @@ struct EditorState {
 
   uint64_t imageSerial =
       0; // bumps on every opened file (keys segmenter caches)
-
-  // True while `previewImage` stands in for `image`: during a drag, and after
-  // it until the background full-resolution render lands (workers().render).
-  bool showPreview() const {
-    return previewImage && (dragging || workers().render.outstanding());
-  }
 
   bool previewDocActive() const {
     return dragging && previewImage && previewDocW > 0.0f;
@@ -368,73 +300,9 @@ struct EditorState {
   void markDirty() { dirty = true; }
   void markAdjustDirty() { adjustDirty = true; }
 
-  // Histogram of what is currently shown (the mid-drag preview while a
-  // slider is held, else the full-resolution result). Recomputed lazily by
-  // the histogram canvas's dirty poll when `histStale` is set; `histVersion`
-  // bumps on every recompute so that canvas knows to repaint.
-  std::array<uint32_t, 256> histR{}, histG{}, histB{}, histL{};
-  bool histStale = true;
-  uint32_t histVersion = 0;
-
-  // What the pinned canvas above the panes shows; a click on it cycles
-  // Histogram -> Waveform -> Vectorscope (cycleScope). scopeImage is the
-  // waveform or vectorscope picture, rebuilt by computeHistogram() together
-  // with the histogram; it is null while the histogram itself is showing (and
-  // for an empty picture), so the histogram mode costs nothing extra.
-  scopes::Kind scopeKind = scopes::Kind::Histogram;
-  std::shared_ptr<CanvasImage> scopeImage;
-
-  // Clipping warnings. The flags say which overlays are on; histClipLo/Hi
-  // are the channels (bit 0/1/2 = R/G/B) that have any clipped pixel in the
-  // shown picture (drives the triangle colors). clipPerChannel colors the
-  // overlay by clipped channel (Shift+J) instead of classic red/blue.
-  // clipOverlay is rebuilt by computeHistogram and is null while both
-  // overlays are off.
-  bool clipShadowsOn = false, clipHighlightsOn = false;
-  uint8_t histClipLo = 0, histClipHi = 0;
-  bool clipPerChannel = false;
-  std::shared_ptr<CanvasImage> clipOverlay;
-
-  // RGB readout under the cursor (status bar). hoverValid is false while
-  // the pointer isn't over a picture pixel.
-  bool hoverValid = false;
-  uint8_t hoverR = 0, hoverG = 0, hoverB = 0;
-
   // White-balance picker (a button in the Adjust pane, key W). While armed, one
   // click on the picture sets Temperature and Tint so that spot turns gray.
   // Read it through wbPickerActive(), which also drops it when it no longer
   // applies.
   bool wbPicking = false;
 };
-
-inline EditorState state;
-
-// Shows `msg` in the status bar. Kept to one short line: newlines (library
-// error strings sometimes have them) become spaces, and long text is cut on
-// a UTF-8 boundary with an ellipsis.
-inline void setStatus(std::string msg, bool isError) {
-  constexpr size_t kMaxLen = 110;
-  for (char &c : msg)
-    if (c == '\n' || c == '\r')
-      c = ' ';
-  if (msg.size() > kMaxLen) {
-    size_t cut = kMaxLen - 3;
-    while (cut > 0 && (static_cast<unsigned char>(msg[cut]) & 0xC0) == 0x80)
-      --cut; // don't split a multi-byte character
-    msg.resize(cut);
-    msg += "...";
-  }
-  state.statusMsg = std::move(msg);
-  state.statusIsError = isError;
-}
-inline void clearStatus() {
-  state.statusMsg.clear();
-  state.statusIsError = false;
-}
-
-// Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
-// the logical scale everything else uses. Does not mark dirty.
-inline void applyZoomDev(float zoomDev) {
-  state.zoomDev = std::clamp(zoomDev, kZoomMin, kZoomMax);
-  state.zoom = state.zoomDev / state.dpr;
-}
