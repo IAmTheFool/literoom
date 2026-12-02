@@ -13,8 +13,7 @@
 #include "app/state/state.hpp"
 #include "app/export.hpp"        // exportSelected, exportAllShown, stopExport
 #include "app/meta_commands.hpp" // exportImage
-#include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton,
-                                 // kExportLongEdgeMin/Max/Step
+#include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
 #include "app/workers.hpp"       // workers() (.exporter)
 #include "core/geometry.hpp"     // Dims
 #include "core/raster_ops.hpp"   // fitLongEdge

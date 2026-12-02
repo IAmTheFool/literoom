@@ -74,3 +74,13 @@ inline constexpr float kMaskHandlePx = 9.0f; // overlay handle size, screen px
 inline constexpr float kMaskHitPx = 12.0f;   // overlay handle grab tolerance, px
 inline constexpr int kBrushTintEdge = 512;   // long side of the brush tint bitmap
 inline constexpr int kLumTintEdge = 512;     // long side of the on-canvas tint bitmap
+
+// Color Grading pane: the sidebar width its wheels are laid out for. Opening
+// the pane widens a narrower sidebar to this (see UiController::selectActivity).
+inline constexpr float kGradePaneW = 250.0f;
+
+// Export pane's "Resize" slider: the long side, in px, in steps of
+// kExportLongEdgeStep. ExportState::longEdge is kept inside this range.
+inline constexpr int kExportLongEdgeMin = 128;
+inline constexpr int kExportLongEdgeMax = 8192;
+inline constexpr int kExportLongEdgeStep = 16;

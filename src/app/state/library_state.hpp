@@ -1,12 +1,5 @@
 // app/state/library_state.hpp: the open folder's pictures (`state.library`)
-//
-// The filmstrip: one FilmEntry per picture, the multi-selection, the filter,
-// the scroll position. UI thread only.
-//
-// NOT here: the OPEN picture's rating / flag / label (`state.editor.meta`) and
-// its snapshots. They are saved in the open picture's sidecar together with
-// its edits, so they stay with the editor; the strip's FilmEntry::meta is only
-// a mirror of them.
+
 #pragma once
 
 #include <cstddef>

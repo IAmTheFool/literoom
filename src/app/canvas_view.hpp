@@ -12,7 +12,6 @@
 // The picture is state.editor.docWidth() x docHeight() image pixels shown at
 // state.editor.zoom logical units per pixel, with kViewPad of margin all round. If it
 // fits an axis it is centered there; otherwise that axis scrolls.
-using ViewDrag = decltype(EditorState::view)::Drag;
 inline constexpr float kViewPad = 24.0f;
 inline constexpr float kViewBar = kScrollbarThickness;
 inline constexpr float kViewMinThumb = 24.0f;

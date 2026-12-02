@@ -16,7 +16,7 @@
 #include "app/auto_tone_hist.hpp" // flushPendingAdjust
 #include "app/canvas_paint.hpp"   // paintCanvas
 #include "app/canvas_view.hpp" // viewGeo, viewLocal, viewBarPress, viewPanBegin,
-                               // viewDragTo, ViewDrag, zoomAbout
+                               // viewDragTo, zoomAbout
 #include "app/compare.hpp"     // splitFromX
 #include "app/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
 #include "app/crop.hpp"        // cropToolActive

@@ -1,0 +1,589 @@
+// app/controller/library_controller.hpp: everything that CHANGES the filmstrip
+
+#pragma once
+
+#include <algorithm> // std::min, std::max, std::clamp, std::lower_bound,
+                     // std::any_of, std::remove_if, std::sort
+#include <cmath>     // std::floor
+#include <cstddef>   // size_t, std::ptrdiff_t
+#include <filesystem> // std::filesystem::path
+#include <functional> // std::function
+#include <memory>    // std::shared_ptr
+#include <string>    // std::string
+#include <utility>   // std::move
+#include <vector>    // std::vector
+
+#include "liteui.hpp" // KeyModifiers, openFolderPicker, openFilesPicker,
+                      // CanvasImage
+
+#include "app/filmstrip.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
+                               // filmBarItems, FilmBarItem, VcMap,
+                               // filmListFolder, filmPushWithCopies
+#include "app/state/state.hpp" // state, setStatus
+#include "app/sync_busy.hpp"   // syncBusy
+#include "app/workers.hpp"     // workers() (.thumb, .decode)
+#include "io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
+                               // fileExtLower, naturalLess
+#include "io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
+#include "io/virtual_copy.hpp" // vcImageOf, listVirtualCopies
+#include "workers/decode_job.hpp" // DecodeWorker
+#include "workers/thumb_worker.hpp" // makeThumb
+
+class LibraryController {
+public:
+  // Who swaps a decoded picture into the editor. Set once at startup (see
+  // controller.hpp).
+  using AdoptHandler = std::function<void(DecodeWorker::Result &&)>;
+  void setAdoptHandler(AdoptHandler h) { adopt_ = std::move(h); }
+
+  // ---------------- Queries ----------------
+
+  bool hasPictures() const { return !film().files.empty(); }
+
+  // The strip is on screen: the user has not hidden it and there is something
+  // in it.
+  bool shown() const { return film().visible && !film().files.empty(); }
+
+  // The strip asked to be repainted since the last call; clears the request.
+  // (The canvas polls this once per frame.)
+  bool takeDirty() {
+    const bool d = film().dirty;
+    film().dirty = false;
+    return d;
+  }
+  void markDirty() { film().dirty = true; }
+
+  // Where file `i` sits in the strip, or -1 if the filter hides it.
+  int viewPos(int i) const {
+    const std::vector<int> &v = film().view;
+    const auto it = std::lower_bound(v.begin(), v.end(), i);
+    return it != v.end() && *it == i ? static_cast<int>(it - v.begin()) : -1;
+  }
+
+  // The selected pictures other than the open one that the strip shows. This is
+  // who a Sync Settings or a batch rating reaches: never the open picture (its
+  // own edits are the editor's), never one the filter hides.
+  std::vector<std::string> selectedOthers() const {
+    const FilmStrip &f = film();
+    std::vector<std::string> paths;
+    for (size_t i = 0; i < f.files.size(); ++i)
+      if (f.files[i].selected && static_cast<int>(i) != f.current &&
+          viewPos(static_cast<int>(i)) >= 0)
+        paths.push_back(f.files[i].path);
+    return paths;
+  }
+
+  // ---------------- Visibility ----------------
+
+  // View > Toggle Filmstrip.
+  void toggleVisible() {
+    film().visible = !film().visible;
+    film().dirty = true;
+  }
+
+  // ---------------- What the strip shows: view, scroll ----------------
+
+  // The strip shows `view`: the files that pass the filter. The open picture and
+  // the one being opened always stay in, so rating the picture you are looking
+  // at under a filter can't make it vanish.
+  void rebuildView() {
+    FilmStrip &f = film();
+    f.view.clear();
+    const bool all = !f.filter.active();
+    for (size_t i = 0; i < f.files.size(); ++i) {
+      const int ii = static_cast<int>(i);
+      if (all || ii == f.current || ii == f.target ||
+          f.filter.matches(f.files[i].meta))
+        f.view.push_back(ii);
+    }
+    f.dirty = true;
+  }
+
+  void clampScroll() {
+    FilmStrip &f = film();
+    const float total = static_cast<float>(f.view.size()) * kFilmCellW;
+    f.scrollX = std::clamp(f.scrollX, 0.0f, std::max(0.0f, total - f.viewW));
+  }
+
+  void scrollBy(float dx) {
+    film().scrollX += dx;
+    clampScroll();
+    film().dirty = true;
+  }
+
+  void ensureVisible(int i) {
+    FilmStrip &f = film();
+    const int pos = i < 0 ? -1 : viewPos(i);
+    if (pos < 0)
+      return;
+    const float x0 = static_cast<float>(pos) * kFilmCellW, x1 = x0 + kFilmCellW;
+    const float w = f.viewW > 0.0f ? f.viewW : 800.0f; // before the first paint
+    if (x0 < f.scrollX)
+      f.scrollX = x0;
+    else if (x1 > f.scrollX + w)
+      f.scrollX = x1 - w;
+    clampScroll();
+    f.dirty = true;
+  }
+
+  // ---------------- Thumbnails ----------------
+
+  // Points the thumbnail worker at the pictures that still lack one, nearest to
+  // the target first.
+  void queueThumbs() {
+    const FilmStrip &f = film();
+    const int n = static_cast<int>(f.files.size());
+    std::vector<std::string> todo;
+    auto want = [&](int i) {
+      const FilmEntry &e = f.files[static_cast<size_t>(i)];
+      if (!e.thumb && !e.failed)
+        todo.push_back(e.path);
+    };
+    const int mid = std::clamp(f.target >= 0 ? f.target : f.current, 0,
+                               std::max(0, n - 1));
+    if (n > 0) {
+      want(mid);
+      for (int d = 1; mid - d >= 0 || mid + d < n; ++d) {
+        if (mid + d < n)
+          want(mid + d);
+        if (mid - d >= 0)
+          want(mid - d);
+      }
+    }
+    workers().thumb.setQueue(std::move(todo));
+  }
+
+  // Per frame: takes in the thumbnails the worker has made.
+  void collectThumbJobs() {
+    bool metaChanged = false;
+    for (auto &r : workers().thumb.collect()) {
+      FilmStrip &f = film();
+      const auto it = f.byName.find(filmLower(baseName(r.path)));
+      if (it == f.byName.end() || f.files[it->second].path != r.path)
+        continue; // from a folder we have left
+      FilmEntry &e = f.files[it->second];
+      if (r.thumb) {
+        const std::shared_ptr<const CanvasImage> raw = r.thumb;
+        // The open picture's own thumbnail already shows its edits: keep that.
+        if (!(static_cast<int>(it->second) == f.current &&
+              state.editor.adjust.version() != f.thumbVersion))
+          e.thumb = std::move(r.thumb);
+        // The virtual copies right after it show the same picture until opened.
+        if (e.copy == 0)
+          for (size_t k = it->second + 1;
+               k < f.files.size() && f.files[k].copy > 0; ++k)
+            if (!f.files[k].thumb)
+              f.files[k].thumb = raw;
+      } else if (!r.thumbSkipped)
+        e.failed = true; // (a virtual copy is skipped on purpose: not a failure)
+      e.edited = e.edited || r.edited;
+      if (!e.scanned) { // only the first reading counts: after that the
+                        // editor's own value is the truth (a late result could
+                        // carry what the sidecar said before a rating)
+        e.scanned = true;
+        e.meta = r.meta;
+        metaChanged = metaChanged || !r.meta.isDefault();
+      }
+      f.dirty = true;
+    }
+    if (metaChanged && film().filter.active())
+      rebuildView(); // a filter is waiting for these
+  }
+
+  // ---------------- Opening ----------------
+
+  // File > Open Folder: lists the folder and opens its first picture.
+  void openFolder() {
+    if (syncBusy())
+      return;
+    auto dir = openFolderPicker("Open Folder");
+    if (!dir)
+      return; // user cancelled
+    if (!adoptFolder(*dir)) {
+      setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
+      return;
+    }
+    queueThumbs();
+    openIndex(0);
+  }
+
+  // File > Open: one or several pictures; the strip becomes exactly what was
+  // picked.
+  void openImages() {
+    if (syncBusy())
+      return;
+    auto paths = openFilesPicker(
+        "Open Images",
+        {{"Images", "*.png;*.jpg;*.jpeg"}, {"All Files", "*.*"}});
+    if (paths.empty())
+      return; // user cancelled
+
+    if (paths.size() > 1) {
+      // The dialog also offers "All Files": keep only pictures we can show.
+      paths.erase(std::remove_if(paths.begin(), paths.end(),
+                                 [](const std::string &p) {
+                                   const std::string e = fileExtLower(p);
+                                   return e != "jpg" && e != "jpeg" &&
+                                          e != "png";
+                                 }),
+                  paths.end());
+      if (paths.empty()) {
+        setStatus("No JPEG or PNG pictures selected", true);
+        return;
+      }
+      std::sort(paths.begin(), paths.end(),
+                [](const std::string &a, const std::string &b) {
+                  const std::string x = baseName(a), y = baseName(b);
+                  return naturalLess(x, y) || (!naturalLess(y, x) && x < y);
+                });
+    }
+
+    adoptFiles(paths); // the strip is exactly what was picked
+    queueThumbs();
+    openIndex(0); // same background decode as before
+  }
+
+  // Opens the picture at index `i` (same background decode as File > Open; a
+  // virtual copy of the picture that is already open reuses its pixels instead).
+  void openIndex(int i) {
+    FilmStrip &f = film();
+    if (i < 0 || static_cast<size_t>(i) >= f.files.size() || i == f.target ||
+        state.editor.dragging || syncBusy())
+      return;
+    f.target = i;
+    if (f.filter.active())
+      rebuildView(); // the picture being opened stays in the strip
+    f.dirty = true;
+    ensureVisible(i);
+    const std::string &path = f.files[static_cast<size_t>(i)].path;
+    if (state.editor.original && !state.editor.imagePath.empty() &&
+        path != state.editor.imagePath &&
+        vcImageOf(path) == vcImageOf(state.editor.imagePath)) {
+      // Another set of edits for the picture on screen: same file, same pixels,
+      // so skip the decode and adopt them exactly as a finished decode would.
+      workers().decode.invalidate(); // a decode of some other file is no longer
+                                     // wanted
+      if (!adopt_)
+        return;
+      DecodeWorker::Result r;
+      r.path = path; // (copied before the adopt handler can replace the strip)
+      r.image.emplace(*state.editor.original);
+      adopt_(std::move(r)); // flushes the old copy's edits, loads this one's
+      return;
+    }
+    setStatus("Opening " + f.files[static_cast<size_t>(i)].name + "...", false);
+    workers().decode.submit(path);
+    queueThumbs();
+  }
+
+  // Left / Right: the previous / next picture (relative to the one asked for
+  // last, so quick repeats keep moving). Steps through the pictures the strip
+  // shows (all of them with no filter).
+  void step(int d) {
+    const FilmStrip &f = film();
+    if (f.view.empty())
+      return;
+    const int base = f.target >= 0 ? f.target : f.current;
+    int pos = viewPos(base);
+    if (pos < 0)
+      pos = d > 0 ? -1 : static_cast<int>(f.view.size());
+    pos = std::clamp(pos + d, 0, static_cast<int>(f.view.size()) - 1);
+    openIndex(f.view[static_cast<size_t>(pos)]);
+  }
+
+  // ---------------- Mouse ----------------
+
+  // A click in the filter bar (y above the cells) or on a picture. A plain click
+  // on a picture opens it (and clears the selection). Ctrl+click toggles one
+  // picture in the selection, Shift+click selects the range from the last one
+  // clicked (among the pictures shown). The open picture joins the selection
+  // the first time, so it is part of the range.
+  void click(float localX, float localY, const KeyModifiers &mods) {
+    FilmStrip &f = film();
+    if (localY < kFilmBarH) {
+      barClick(localX);
+      return;
+    }
+    const int total = static_cast<int>(f.files.size());
+    const int n = static_cast<int>(f.view.size());
+    const int pos =
+        static_cast<int>(std::floor((localX + f.scrollX) / kFilmCellW));
+    if (pos < 0 || pos >= n)
+      return;
+    const int i = f.view[static_cast<size_t>(pos)];
+    if (mods.ctrl || mods.shift) {
+      const int base = f.current >= 0 ? f.current : i;
+      const bool any =
+          std::any_of(f.files.begin(), f.files.end(),
+                      [](const FilmEntry &e) { return e.selected; });
+      if (!any)
+        f.files[static_cast<size_t>(base)].selected = true;
+      if (mods.shift) {
+        const int a = f.anchor >= 0 && f.anchor < total ? f.anchor : base;
+        int pa = viewPos(a);
+        if (pa < 0)
+          pa = viewPos(base);
+        if (pa < 0)
+          pa = pos;
+        for (FilmEntry &e : f.files)
+          e.selected = false;
+        for (int k = std::min(pa, pos); k <= std::max(pa, pos); ++k)
+          f.files[static_cast<size_t>(f.view[static_cast<size_t>(k)])]
+              .selected = true;
+      } else {
+        FilmEntry &e = f.files[static_cast<size_t>(i)];
+        e.selected = !e.selected;
+        f.anchor = i;
+      }
+      f.dirty = true;
+      return;
+    }
+    clearSelection();
+    f.anchor = i;
+    openIndex(i);
+  }
+
+  void clearSelection() {
+    for (FilmEntry &e : film().files)
+      e.selected = false;
+    film().dirty = true;
+  }
+
+  // Only what the strip shows: Sync Settings must not reach hidden pictures.
+  void selectAll() {
+    for (FilmEntry &e : film().files)
+      e.selected = false;
+    for (int i : film().view)
+      film().files[static_cast<size_t>(i)].selected = true;
+    film().dirty = true;
+  }
+
+  // ---------------- The filter bar ----------------
+
+  // The filter changed: re-pick what the strip shows. Nothing hidden stays
+  // selected (Sync Settings would write into it unseen).
+  void filterChanged() {
+    FilmStrip &f = film();
+    rebuildView();
+    for (size_t i = 0; i < f.files.size(); ++i)
+      if (f.files[i].selected && viewPos(static_cast<int>(i)) < 0)
+        f.files[i].selected = false;
+    clampScroll();
+    ensureVisible(f.current);
+    f.dirty = true;
+  }
+
+  // Five stars ("at least N", click the lit one again to switch it off), Pick
+  // and Reject, five color labels, and "Clear" while a filter is on. The
+  // buttons and where they sit come from filmBarItems(), the same list the
+  // painter draws from, so painting and clicking can't disagree.
+  void barClick(float x) {
+    FilmStrip &f = film();
+    for (const FilmBarItem &it : filmBarItems()) {
+      if (x < it.x || x >= it.x + it.w)
+        continue;
+      switch (it.kind) {
+      case FilmBarItem::Star:
+        f.filter.toggleRating(it.n);
+        break;
+      case FilmBarItem::Pick:
+        f.filter.toggleFlag(PhotoFlag::Pick);
+        break;
+      case FilmBarItem::Reject:
+        f.filter.toggleFlag(PhotoFlag::Reject);
+        break;
+      case FilmBarItem::Label:
+        f.filter.toggleLabel(it.n);
+        break;
+      case FilmBarItem::Clear:
+        f.filter = MetaFilter{};
+        break;
+      default:
+        return;
+      }
+      filterChanged();
+      return;
+    }
+  }
+
+  // ---------------- Hooks for the editor ----------------
+  // The editor decides WHEN the open picture changes; these keep the strip
+  // right when it does.
+
+  // The open picture changed (or was just opened): follow it. Re-lists the
+  // folder if it is a different one, selects the picture, scrolls to it and
+  // re-aims the thumbnail worker. Call after the picture's sidecar is loaded.
+  void followOpenPicture(const std::string &imagePath) {
+    FilmStrip &f = film();
+    const std::filesystem::path p = fsPath(imagePath);
+    {
+      const auto it = f.byName.find(filmLower(baseName(imagePath)));
+      if (it == f.byName.end() || f.files[it->second].path != imagePath)
+        adoptFiles({imagePath});
+    }
+    FilmStrip &g = film(); // adoptFiles may have replaced the strip
+    const auto it = g.byName.find(filmLower(u8ToString(p.filename())));
+    g.current = g.target =
+        it == g.byName.end() ? -1 : static_cast<int>(it->second);
+    if (g.current >= 0) { // the open picture's rating etc. are the editor's own
+                          // (loaded with its sidecar)
+      FilmEntry &cur = g.files[static_cast<size_t>(g.current)];
+      cur.meta = state.editor.meta;
+      cur.scanned = true;
+    }
+    rebuildView();
+    g.thumbVersion = state.editor.adjust.version();
+    ensureVisible(g.current);
+    queueThumbs();
+    g.dirty = true;
+  }
+
+  // The open picture is about to be replaced: if it was edited, make its
+  // thumbnail show the edits.
+  void leaveOpenPicture() {
+    FilmStrip &f = film();
+    if (f.current < 0 || static_cast<size_t>(f.current) >= f.files.size() ||
+        !state.editor.image ||
+        state.editor.adjust.version() == f.thumbVersion)
+      return;
+    FilmEntry &e = f.files[static_cast<size_t>(f.current)];
+    if (auto t = makeThumb(*state.editor.image)) {
+      e.thumb = std::move(t);
+      e.failed = false;
+    }
+    e.edited = true;
+    f.dirty = true;
+  }
+
+  // A picture was asked for but could not be opened: stay on the one that is
+  // still open.
+  void cancelOpen() {
+    film().target = film().current;
+    film().dirty = true;
+  }
+
+  // The open picture's rating / flag / label changed (setPhotoMeta): the strip's
+  // entry mirrors it. With a filter on, the open picture stays in and others may
+  // come or go.
+  void mirrorOpenMeta(const PhotoMeta &m) {
+    FilmStrip &f = film();
+    if (f.current >= 0 && static_cast<size_t>(f.current) < f.files.size()) {
+      FilmEntry &e = f.files[static_cast<size_t>(f.current)];
+      e.meta = m;
+      e.scanned = true;
+    }
+    if (f.filter.active())
+      rebuildView();
+    f.dirty = true;
+  }
+
+  // Called when a sidecar file was written for `path`: shows the "has edits" dot.
+  void markEdited(const std::string &path) {
+    FilmStrip &f = film();
+    const auto it = f.byName.find(filmLower(baseName(path)));
+    if (it == f.byName.end())
+      return;
+    FilmEntry &e = f.files[it->second];
+    if (!e.edited) {
+      e.edited = true;
+      f.dirty = true;
+    }
+  }
+
+  // A batch rating finished for `path`: the strip shows its new rating, flag and
+  // label. (If a filter is on, the picture may now appear or disappear.)
+  void applyMeta(const std::string &path, const PhotoMeta &m) {
+    FilmStrip &f = film();
+    const auto it = f.byName.find(filmLower(baseName(path)));
+    if (it == f.byName.end() || static_cast<int>(it->second) == f.current)
+      return; // the open picture's value is the editor's own
+    FilmEntry &e = f.files[it->second];
+    e.meta = m;
+    e.scanned = true;
+    if (f.filter.active())
+      rebuildView();
+    f.dirty = true;
+  }
+
+  // ---------------- Entries (virtual copies) ----------------
+
+  // Puts `e` at index `at` of the strip and keeps every stored index right.
+  void insertEntry(size_t at, FilmEntry e) {
+    FilmStrip &f = film();
+    f.files.insert(f.files.begin() + static_cast<std::ptrdiff_t>(at),
+                   std::move(e));
+    for (int *i : {&f.current, &f.target, &f.anchor})
+      if (*i >= static_cast<int>(at))
+        ++*i;
+    rebuildNameIndex();
+    rebuildView();
+  }
+
+  // Takes entry `at` out of the strip. The open picture's index is forgotten
+  // (-1) when it was the one removed; the caller opens something else.
+  void removeEntry(size_t at) {
+    FilmStrip &f = film();
+    f.files.erase(f.files.begin() + static_cast<std::ptrdiff_t>(at));
+    for (int *i : {&f.current, &f.target, &f.anchor}) {
+      if (*i == static_cast<int>(at))
+        *i = -1;
+      else if (*i > static_cast<int>(at))
+        --*i;
+    }
+    rebuildNameIndex();
+    rebuildView();
+  }
+
+private:
+  AdoptHandler adopt_;
+
+  static FilmStrip &film() { return state.library.film; }
+
+  // `byName` maps a lower-case file name to its index; every insert or remove
+  // shifts indices, so it is rebuilt from scratch. (Both old functions had this
+  // loop.)
+  void rebuildNameIndex() {
+    FilmStrip &f = film();
+    f.byName.clear();
+    for (size_t i = 0; i < f.files.size(); ++i)
+      f.byName[filmLower(baseName(f.files[i].path))] = i;
+  }
+
+  // A strip holding exactly `paths` (already sorted). All come from one folder.
+  // A new strip starts with no filter and no selection; only "visible" carries
+  // over.
+  void adoptFiles(const std::vector<std::string> &paths) {
+    FilmStrip next;
+    next.visible = film().visible;
+    VcMap copies;
+    for (const std::string &p : paths) {
+      // A virtual copy's path adopts its picture and all of that picture's
+      // copies.
+      const std::string real = vcImageOf(p);
+      if (next.folder.empty()) {
+        std::string dir = u8ToString(fsPath(real).parent_path());
+        next.folder = dir.empty() ? "." : dir;
+        copies = listVirtualCopies(next.folder, kFilmMaxFiles);
+      }
+      if (next.byName.count(filmLower(baseName(real))))
+        continue; // already in
+      filmPushWithCopies(next, real, baseName(real), copies);
+    }
+    film() = std::move(next);
+    rebuildView();
+    film().dirty = true;
+  }
+
+  // Makes the folder `folder` the filmstrip's. False (nothing changed) if it
+  // holds no JPEG / PNG pictures.
+  bool adoptFolder(const std::string &folder) {
+    FilmStrip next = filmListFolder(folder);
+    if (next.files.empty())
+      return false;
+    next.visible = film().visible;
+    film() = std::move(next);
+    rebuildView();
+    film().dirty = true;
+    return true;
+  }
+};

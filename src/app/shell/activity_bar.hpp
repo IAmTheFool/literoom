@@ -8,7 +8,6 @@
 #include "liteui.hpp"            // View, Text, Size, Align, Justify, FlexDirection, EdgeInsets,
                                  // FontWeight, Color
 
-#include "app/color_ui.hpp"      // kGradePaneW
 #include "app/constants.hpp"     // Activity, kActivityBarW, kNoActivity, kColorGradingActivity,
                                  // kColorActivityBarBg, kColorActivityHover,
                                  // kColorActivityActive, kColorTextIcon

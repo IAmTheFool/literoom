@@ -1,0 +1,67 @@
+// app/controller/controller.hpp: the one `controller` of the editor
+//
+// The counterpart of app/state/state.hpp. Include this where you need to
+// change the state; it pulls in all four controllers and owns one of each.
+//
+//   controller.editor    the open picture: pipeline, edits, crop, view,
+//                        sidecar, rating (editor_controller.hpp)
+//   controller.ui        shell, pane tabs, histogram, scopes, readout
+//                        (ui_controller.hpp)
+//   controller.library   the filmstrip: open, select, filter, thumbnails
+//                        (library_controller.hpp)
+//   controller.exporter  the Export pane's settings and the export actions
+//                        (export_controller.hpp)
+//
+// Controllers hold no picture data of their own (that is `state`); the only
+// thing they keep is the export run record. The one dependency between them is
+// that the editor tells the library when the open picture changes, so
+// `editor` is built with a reference to `library` and `exporter` with one to
+// `editor`; the other direction (the
+// library asking the editor to adopt a picture) is a handler set in the
+// constructor below. Member order below matters:
+// `library` is declared (and so constructed) first.
+//
+// Per frame, call pumpFrame() once before painting: it runs the editor's pump
+// and the export batch's poll. The histogram canvas then calls
+// controller.ui.recomputeIfStale().
+//
+// Not wired in yet: nothing includes this header. Each controller's file lists
+// the old free functions it replaces.
+//
+// Thread model: UI thread only, like `state`.
+#pragma once
+
+#include "app/controller/editor_controller.hpp"
+#include "app/controller/export_controller.hpp"
+#include "app/controller/library_controller.hpp"
+#include "app/controller/ui_controller.hpp"
+
+#include <utility> // std::move
+
+struct Controller {
+  LibraryController library;
+  EditorController editor{library};
+  UiController ui;
+  ExportController exporter{editor};
+
+  // The library asks the editor to adopt a picture that needs no decode (a
+  // virtual copy of the open one); this is the only link in that direction.
+  Controller() {
+    library.setAdoptHandler([this](DecodeWorker::Result &&r) {
+      editor.adoptDecoded(std::move(r));
+    });
+  }
+  Controller(const Controller &) = delete; // the handler captures `this`
+  Controller &operator=(const Controller &) = delete;
+};
+
+inline Controller controller;
+
+// The once-per-frame poll: collects every finished background job (render,
+// geometry, decode, segmentation, sync, LUT previews, export), saves a finished
+// change, and runs the deferred recompute of a slider drag. Idempotent, so the
+// main canvas and the histogram canvas may both call it.
+inline void pumpFrame() {
+  controller.editor.pump();
+  controller.exporter.collectExportJob();
+}

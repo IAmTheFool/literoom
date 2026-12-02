@@ -20,8 +20,9 @@ int main() {
   // Zoom is in device pixels (100% = one image pixel per physical pixel), so the
   // display scale must be known before the first layout and follow the window
   // between monitors. The handler runs before LiteUI relayouts and repaints.
-  setDpr(ui.contentScale());
-  ui.setScaleChangedHandler([&ui] { setDpr(ui.contentScale()); });
+  controller.editor.setDpr(ui.contentScale());
+  ui.setScaleChangedHandler(
+      [&ui] { controller.editor.setDpr(ui.contentScale()); });
   // A finished background job wakes the (otherwise sleeping) event loop.
   workers().setNotify([&ui] { ui.wake(); });
   // Joins every worker thread when main() is left, before `ui` is destroyed.
@@ -63,7 +64,7 @@ int main() {
   // (e.g. the canvas, or blank sidebar space) closes an open menu too.
   workspace.onPointerDown = [](PointerEvent &e) {
     if (e.button == MouseButton::Left)
-      state.ui.openMenu = -1;
+      controller.ui.closeMenus();
   };
 
   workspace.addChild(buildActivityBar(activities));
@@ -83,7 +84,7 @@ int main() {
   applyClickCursors(root);
   ui.setRoot(std::move(root));
   ui.run();
-  flushSidecar(); // edits made since the last autosave
+  controller.editor.flushSidecar(); // edits made since the last autosave
   // workersGuard joins the worker threads as main() returns, before `ui` is
   // destroyed (a decode still running is waited out).
   return 0;

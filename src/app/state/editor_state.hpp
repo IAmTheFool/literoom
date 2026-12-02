@@ -4,14 +4,7 @@
 // The image pipeline (original -> oriented -> rotated -> source -> image), the
 // edits (`adjust`), the open picture's sidecar data (meta, snapshots), zoom and
 // scroll, before/after, the live crop and mask tool state.
-//
-// NOT here (moved out of the old EditorState):
-//   export settings  -> state/export_state.hpp   (state.exportCfg)
-//   the filmstrip    -> state/library_state.hpp  (state.library)
-//   shell, status, histogram, scopes, clipping, RGB readout
-//                    -> state/ui_state.hpp       (state.ui)
-// showPreview() is no longer a member: it asked workers().render, which made the
-// state depend on the workers. It is a free function now (see state.hpp).
+
 #pragma once
 
 #include <algorithm> // std::clamp
@@ -154,6 +147,23 @@ struct MaskUi {
   uint64_t encodedKey = 0; // imageSerial the segmenter has already analyzed
 };
 
+// ---------------- Canvas view state ----------------
+
+// What the pointer is doing to the canvas view (not to the picture's edits).
+enum class ViewDrag { None, Pan, VThumb, HThumb };
+
+// The canvas is as big as the area it fills (not as big as the zoomed
+// picture), so its texture stays window-sized at any zoom. The picture is
+// drawn into it at an offset that we compute: centered when it fits, scrolled
+// by scrollX/scrollY (logical units, in the padded picture) when it doesn't.
+struct View2D {
+  float w = 0, h = 0; // canvas size, from onLayout
+  float scrollX = 0, scrollY = 0;
+  ViewDrag drag = ViewDrag::None;
+  float dragX = 0, dragY = 0;             // pointer at press
+  float dragScrollX = 0, dragScrollY = 0; // scroll at press
+};
+
 // What the canvas shows: the edited picture, the same picture with every
 // edit switched off (crop and rotation stay), or both side by side.
 enum class CompareMode { Off, Before, Split };
@@ -210,17 +220,7 @@ struct EditorState {
   float zoom = 1.0f;
   float zoomDev = 1.0f;
   float dpr = 1.0f; // device pixels per logical unit (LiteUI::contentScale())
-  // The canvas is as big as the area it fills (not as big as the zoomed
-  // picture), so its texture stays window-sized at any zoom. The picture is
-  // drawn into it at an offset that we compute: centered when it fits, scrolled
-  // by scrollX/scrollY (logical units, in the padded picture) when it doesn't.
-  struct View2D {
-    float w = 0, h = 0; // canvas size, from onLayout
-    float scrollX = 0, scrollY = 0;
-    enum class Drag { None, Pan, VThumb, HThumb } drag = Drag::None;
-    float dragX = 0, dragY = 0;             // pointer at press
-    float dragScrollX = 0, dragScrollY = 0; // scroll at press
-  } view;
+  View2D view; // where the picture sits in the canvas (see View2D above)
   AdjustmentSet adjust;      // current slider values + their undo/redo history
   uint64_t sidecarSaved = 0; // adjust.version() at the last sidecar save / load
   PhotoMeta meta;            // the open picture's rating / flag / color label

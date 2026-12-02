@@ -1,8 +1,5 @@
 // app/state/export_state.hpp: the Export pane's settings (`state.exportCfg`)
-//
-// Only the user's choices live here. The export itself runs on
-// workers().exporter and is owned by ExportController.
-// (The member is called exportCfg because `export` is a C++ keyword.)
+
 #pragma once
 
 struct ExportState {

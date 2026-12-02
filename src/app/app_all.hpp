@@ -22,6 +22,7 @@
 #include "app/startup_checks.hpp" // verifyAdjustmentSpecs
 #include "app/widgets.hpp"        // applyClickCursors
 #include "app/workers.hpp"        // workers(), WorkersShutdownGuard
+#include "app/controller/controller.hpp" // controller, pumpFrame()
 
 #include "app/shell/activity_bar.hpp"    // buildActivityBar
 #include "app/shell/center_column.hpp"   // buildCenterColumn

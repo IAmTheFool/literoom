@@ -45,8 +45,7 @@ inline void resetColorMix() {
 }
 
 // ---------------- Color Grading UI ----------------
-inline constexpr float kGradePaneW =
-    250.0f; // sidebar width the wheels are laid out for
+// kGradePaneW (the sidebar width the wheels are laid out for) is in ui/layout.hpp.
 inline constexpr float kGradePi = 3.14159265358979f;
 inline constexpr int kGradeMainWheel = 130;   // Midtones wheel in 3-way mode
 inline constexpr int kGradeSmallWheel = 84;   // Shadows / Highlights in 3-way mode

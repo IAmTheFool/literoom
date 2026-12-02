@@ -327,12 +327,7 @@ inline View sidebarButton(const std::string &label,
 // What a slider row needs to know: its label, range, how to read/write the
 // value, and how to print it. Shared by the Adjust sliders (via
 // buildAdjustmentSlider) and the Straighten angle slider.
-// Export's "Resize" slider: the long side, in px, in steps of
-// kExportLongEdgeStep.
-inline constexpr int kExportLongEdgeMin = 128;
-inline constexpr int kExportLongEdgeMax = 8192;
-inline constexpr int kExportLongEdgeStep = 16;
-
+// (Export's kExportLongEdgeMin / Max / Step are in ui/layout.hpp.)
 struct SliderSpec {
   std::string name;
   float lo = 0.0f, hi = 1.0f;

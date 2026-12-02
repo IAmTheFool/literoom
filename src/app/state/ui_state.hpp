@@ -1,5 +1,5 @@
 // app/state/ui_state.hpp: UI-only state: shell, tabs, selections, clipboards,
-// status line, histogram / scopes (`state.ui`; was the global `uiState`)
+
 #pragma once
 
 #include <array>    // std::array
