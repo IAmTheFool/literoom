@@ -12,8 +12,8 @@
 #include "app/constants.hpp"    // kPresetsActivity, kPresetRows, kColor*
 #include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildPresetRow
-#include "app/presets.hpp"      // refreshPresets, filterPresetNameField,
-                                // saveCurrentPreset, deleteSelectedPreset
+#include "app/controller/controller.hpp" // controller.look
+#include "app/presets.hpp"      // filterPresetNameField
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
 #include "io/preset.hpp"        // presetDir
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
@@ -28,7 +28,7 @@ inline View buildPresetsPane() {
     static bool wasShown = false;
     const bool shown = state.ui.activeActivity == kPresetsActivity;
     if (shown && !wasShown)
-      refreshPresets();
+      controller.look.refreshPresets();
     wasShown = shown;
     return shown ? Display::Flex : Display::None;
   });
@@ -61,13 +61,14 @@ inline View buildPresetsPane() {
     ti.style.backgroundColor = kColorActivityBarBg;
     ti.onChange = [](const std::string &s) { filterPresetNameField(s); };
     ti.onSubmit = [](const std::string &) {
-      saveCurrentPreset();
+      controller.look.saveCurrentPreset();
     }; // Enter saves, like the button
     state.ui.names.preset = ti.state;
     presetsPane.addChild(std::move(ti));
     registerTextField(state.ui.names.preset, presetsPane.children.back());
   }
-  presetsPane.addChild(sidebarButton("Save current look", saveCurrentPreset, {},
+  presetsPane.addChild(sidebarButton("Save current look",
+                                      [] { controller.look.saveCurrentPreset(); }, {},
                                      true,
                                      [] { return state.editor.original != nullptr; }));
 
@@ -86,7 +87,8 @@ inline View buildPresetsPane() {
     presetsPane.addChild(buildPresetRow(i));
 
   presetsPane.addChild(sidebarButton(
-      "Delete selected preset", deleteSelectedPreset, {}, false, [] {
+      "Delete selected preset",
+      [] { controller.look.deleteSelectedPreset(); }, {}, false, [] {
         return state.ui.presets.sel >= 0 &&
                static_cast<size_t>(state.ui.presets.sel) <
                    state.ui.presets.list.size();

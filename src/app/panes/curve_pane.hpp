@@ -12,11 +12,8 @@
 
 #include "app/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
                                   // kNeverSeenActivity, kColor*
-#include "app/controller/controller.hpp" // controller.ui, pumpFrame()
-#include "app/curve_editor.hpp"   // paintCurve, curvePress,
-                                  // curveDrag, curveEnd, curveRightPress,
-                                  // curveActiveCurve, curveChannelName,
-                                  // resetCurve, resetAllCurves
+#include "app/controller/controller.hpp" // controller.ui, controller.look, pumpFrame()
+#include "app/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"        // bindDrag, sidebarButton
 #include "color/curves.hpp" // CurveChannel, kCurveChannelCount, identityCurve
@@ -107,9 +104,12 @@ inline View buildCurvePane() {
     return true;
   };
   bindDrag(
-      curveCanvas, [](float lx, float ly) { curvePress(lx, ly); },
-      [](float lx, float ly) { curveDrag(lx, ly); }, [] { curveEnd(); },
-      [](float lx, float ly) { curveRightPress(lx, ly); }, Cursor::Crosshair);
+      curveCanvas,
+      [](float lx, float ly) { controller.look.curvePress(lx, ly); },
+      [](float lx, float ly) { controller.look.curveDrag(lx, ly); },
+      [] { controller.look.curveEnd(); },
+      [](float lx, float ly) { controller.look.curveRightPress(lx, ly); },
+      Cursor::Crosshair);
   curvePane.addChild(std::move(curveCanvas));
 
   Text curveInfo;
@@ -141,8 +141,9 @@ inline View buildCurvePane() {
   curveHint2.color = kColorTextFaint;
   curvePane.addChild(std::move(curveHint2));
 
-  curvePane.addChild(sidebarButton("Reset Curve", resetCurve));
-  curvePane.addChild(sidebarButton("Reset All Curves", resetAllCurves));
+  curvePane.addChild(sidebarButton("Reset Curve", [] { controller.look.resetCurve(); }));
+  curvePane.addChild(sidebarButton("Reset All Curves",
+                                  [] { controller.look.resetAllCurves(); }));
 
   return curvePane;
 }

@@ -1,7 +1,7 @@
 // app/controller/controller.hpp: the one `controller` of the editor
 //
 // The counterpart of app/state/state.hpp. Include this where you need to
-// change the state; it pulls in all four controllers and owns one of each.
+// change the state; it pulls in all the controllers and owns one of each.
 //
 //   controller.editor    the open picture: pipeline, edits, crop, view,
 //                        sidecar, rating (editor_controller.hpp)
@@ -11,6 +11,8 @@
 //                        (library_controller.hpp)
 //   controller.exporter  the Export pane's settings and the export actions
 //                        (export_controller.hpp)
+//   controller.look      the look: tone curves, Color Mixer / Grading,
+//                        presets, Copy / Paste Settings (look_controller.hpp)
 //
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. The one dependency between them is
@@ -29,9 +31,8 @@
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
 // the mask files, ...) include it too. The old free-function logic headers
 // (render_update, rotate, crop, export, meta_commands, ...) are gone: what they
-// did is in the four controllers. Masks, presets, LUTs, virtual copies and
-// curve / color editing have no controller yet and still run through their own
-// free functions, which reach the pipeline through controller.editor
+// did is in the four controllers. Masks, LUTs and virtual copies have no
+// controller yet and still run through their own free functions, which reach the pipeline through controller.editor
 // (beginDrag / endDrag, refreshImage, flushSidecar) and controller.library
 // (insertEntry, removeEntry, openIndex).
 //
@@ -41,6 +42,7 @@
 #include "app/controller/editor_controller.hpp"
 #include "app/controller/export_controller.hpp"
 #include "app/controller/library_controller.hpp"
+#include "app/controller/look_controller.hpp"
 #include "app/controller/ui_controller.hpp"
 
 #include <utility> // std::move
@@ -50,6 +52,7 @@ struct Controller {
   EditorController editor{library};
   UiController ui;
   ExportController exporter{editor};
+  LookController look{editor};
 
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one); this is the only link in that direction.

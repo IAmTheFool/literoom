@@ -126,7 +126,7 @@ inline void removeSelectedPart() {
 }
 
 // A drag on the canvas or a mask slider ended: leave the low-res preview and
-// ask for one full-resolution render (EditorController::endDrag, as gradeEndDrag).
+// ask for one full-resolution render (EditorController::endDrag, as LookController::endGradeDrag).
 inline void maskEndDrag() {
   state.editor.mask.drag = MaskUi::Drag::None;
   state.editor.adjust.endMaskEdit();

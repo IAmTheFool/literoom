@@ -14,7 +14,7 @@
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
 #include "app/constants.hpp"        // mixBandColor(), kColorTextMuted
 #include "app/state/state.hpp"
-#include "app/controller/controller.hpp" // controller.editor.beginDrag / endDrag
+#include "app/controller/controller.hpp" // controller.look (editGrade, endGradeDrag)
 #include "app/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()
 #include "color/color_grade.hpp"    // ColorGrade, GradeWheel, GradeRange, kGradeRangeCount, gradeHueToRgb()
 #include "color/color_mix.hpp"      // MixChan, mixBandName(), kMixMin, kMixMax
@@ -36,12 +36,6 @@ inline View buildMixSlider(MixChan chan, size_t band) {
   s.hasAccent = true;
   s.accent = mixBandColor(band);
   return buildSliderRow(s);
-}
-
-// Zeroes all 24 mixer sliders (one undo step).
-inline void resetColorMix() {
-  state.editor.adjust.resetMix();
-  state.editor.markAdjustDirty();
 }
 
 // ---------------- Color Grading UI ----------------
@@ -111,20 +105,6 @@ inline const CanvasImage &gradeWheelImage(int d, float brightness) {
   return cache.emplace(key, std::move(img)).first->second;
 }
 
-// Applies `fn` to a copy of the current grade and commits it (key: see
-// AdjustmentSet::setGrade).
-inline void gradeEdit(const std::function<void(ColorGrade &)> &fn, int key) {
-  ColorGrade g = state.editor.adjust.grade();
-  fn(g);
-  state.editor.adjust.setGrade(g, key);
-}
-
-// Leaves the low-res drag preview and asks for one full-resolution render.
-inline void gradeEndDrag() {
-  state.editor.adjust.endGradeEdit();
-  controller.editor.endDrag();
-}
-
 // A slider bound to one field (hue / sat / lum) of one wheel.
 inline View buildGradeWheelSlider(const std::string &name, int range,
                                   float GradeWheel::*field, float lo, float hi,
@@ -136,7 +116,7 @@ inline View buildGradeWheelSlider(const std::string &name, int range,
   s.trackW = trackW;
   s.get = [range, field] { return state.editor.adjust.grade().wheel[range].*field; };
   s.set = [range, field, keyBase](float v) {
-    gradeEdit([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
+    controller.look.editGrade([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
               keyBase + range);
     state.ui.grade.active = range;
   };
@@ -164,7 +144,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
     const float R = diameter / 2.0f, cx = size / 2.0f, cy = size / 2.0f;
     const float dx = lx - cx, dy = ly - cy;
     const float dist = std::sqrt(dx * dx + dy * dy);
-    gradeEdit(
+    controller.look.editGrade(
         [&](ColorGrade &g) {
           GradeWheel &w = g.wheel[range];
           w.sat = std::round(std::clamp(dist / R, 0.0f, 1.0f) * 100.0f);
@@ -185,13 +165,13 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
   bindDrag(
       c, [apply](float lx, float ly) { apply(lx, ly, false); },
       [apply](float lx, float ly) { apply(lx, ly, true); },
-      [] { gradeEndDrag(); }, nullptr, Cursor::Crosshair);
+      [] { controller.look.endGradeDrag(); }, nullptr, Cursor::Crosshair);
   c.onContextMenu =
       [range](PointerEvent &e) { // reset hue + sat, keep luminance
         e.stopPropagation();
         if (!state.editor.original)
           return;
-        gradeEdit(
+        controller.look.editGrade(
             [&](ColorGrade &g) {
               g.wheel[range].hue = 0.0f;
               g.wheel[range].sat = 0.0f;
@@ -280,7 +260,7 @@ inline View buildGradeEye(int range) {
   c.onClick = [range] {
     if (!state.editor.original)
       return;
-    gradeEdit(
+    controller.look.editGrade(
         [&](ColorGrade &g) {
           g.wheel[range].visible = !g.wheel[range].visible;
         },
@@ -386,12 +366,6 @@ inline View buildGradeSingle(int range) {
   col.addChild(buildGradeWheelSlider("Luminance", range, &GradeWheel::lum, -100,
                                      100, 4, 150.0f, true));
   return col;
-}
-
-// Resets every wheel, Blending and Balance (one undo step).
-inline void resetColorGrade() {
-  state.editor.adjust.setGrade(ColorGrade{}, -1);
-  state.editor.markAdjustDirty();
 }
 
 // Draws the crop selection over the image: dimmed surround, rule-of-thirds

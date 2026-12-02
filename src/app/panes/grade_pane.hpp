@@ -10,9 +10,9 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, Color
 
-#include "app/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle, gradeEdit,
-                             // gradeRangeName, resetColorGrade, kGradeTabW
-#include "app/controller/controller.hpp" // controller.ui
+#include "app/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
+                             // gradeRangeName, kGradeTabW
+#include "app/controller/controller.hpp" // controller.ui, controller.look
 #include "app/constants.hpp" // kColorGradingActivity, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextDark, kColorTextMid
@@ -108,7 +108,7 @@ inline View buildGradePane() {
   blending.hi = 100;
   blending.get = [] { return state.editor.adjust.grade().blending; };
   blending.set = [](float v) {
-    gradeEdit([&](ColorGrade &g) { g.blending = std::round(v); }, 16);
+    controller.look.editGrade([&](ColorGrade &g) { g.blending = std::round(v); }, 16);
   };
   blending.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
@@ -122,7 +122,7 @@ inline View buildGradePane() {
   balance.hi = 100;
   balance.get = [] { return state.editor.adjust.grade().balance; };
   balance.set = [](float v) {
-    gradeEdit([&](ColorGrade &g) { g.balance = std::round(v); }, 17);
+    controller.look.editGrade([&](ColorGrade &g) { g.balance = std::round(v); }, 17);
   };
   balance.format = [](float v) {
     const int i = static_cast<int>(std::lround(v));
@@ -130,7 +130,8 @@ inline View buildGradePane() {
   };
   gradePane.addChild(buildSliderRow(balance));
 
-  gradePane.addChild(sidebarButton("Reset Color Grading", resetColorGrade));
+  gradePane.addChild(sidebarButton("Reset Color Grading",
+                                    [] { controller.look.resetColorGrade(); }));
 
   return gradePane;
 }

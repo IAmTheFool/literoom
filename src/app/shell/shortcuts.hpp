@@ -11,7 +11,6 @@
                                          // exporter)
 #include "app/state/state.hpp"
 #include "app/masks.hpp"     // maskToolActive, typingInTextField
-#include "app/presets.hpp"   // copySettings, pasteSettings
 #include "app/virtual_copies.hpp" // createVirtualCopy, deleteSelectedMask
 #include "app/widgets.hpp"        // forwardKeyToTextField
 #include "core/geometry.hpp"      // GeoOp
@@ -65,8 +64,8 @@ inline void installShortcuts(LiteUI &ui) {
     controller.editor.setZoom(state.editor.zoomDev / kZoomStep);
   };
 
-  ui.addShortcut(ctrlShift, Key::C, notTyping(copySettings));
-  ui.addShortcut(ctrlShift, Key::V, notTyping(idle(pasteSettings)));
+  ui.addShortcut(ctrlShift, Key::C, notTyping([] { controller.look.copySettings(); }));
+  ui.addShortcut(ctrlShift, Key::V, notTyping(idle([] { controller.look.pasteSettings(); })));
 
   ui.addShortcut(ctrl, Key::Z, idle([] { controller.editor.undo(); }));
   ui.addShortcut(ctrl, Key::Y, idle([] { controller.editor.redo(); }));

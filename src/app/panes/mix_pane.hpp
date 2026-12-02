@@ -9,8 +9,8 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, Color
 
-#include "app/color_ui.hpp"  // buildMixSlider, resetColorMix
-#include "app/controller/controller.hpp" // controller.ui
+#include "app/color_ui.hpp"  // buildMixSlider
+#include "app/controller/controller.hpp" // controller.ui, controller.look
 #include "app/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
                              // kColorDividerHover, kColorTextDark
@@ -89,7 +89,8 @@ inline View buildMixPane() {
     mixPane.addChild(std::move(group));
   }
 
-  mixPane.addChild(sidebarButton("Reset Color Mix", resetColorMix));
+  mixPane.addChild(sidebarButton("Reset Color Mix",
+                                  [] { controller.look.resetColorMix(); }));
 
   return mixPane;
 }

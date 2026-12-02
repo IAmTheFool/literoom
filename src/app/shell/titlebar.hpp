@@ -14,7 +14,6 @@
                                          // exporter)
 #include "app/state/state.hpp"
 #include "app/filmstrip.hpp" // starsText, kLabelDisplay
-#include "app/presets.hpp"   // copySettings, pasteSettings
 #include "app/virtual_copies.hpp" // createVirtualCopy, deleteVirtualCopy
 #include "app/widgets.hpp"   // MenuItem, menuButton, winButton, titlebarIconBtn
 #include "core/geometry.hpp" // GeoOp
@@ -100,8 +99,10 @@ inline View buildTitlebar(LiteUI &ui) {
           {"Flip Vertical",
            [] { controller.editor.applyGeoOp(GeoOp::FlipV); }},
           {"Auto Tone", [] { controller.editor.autoTone(); }, "A"},
-          {"Copy Settings", copySettings, "Ctrl+Shift+C"},
-          {"Paste Settings", pasteSettings, "Ctrl+Shift+V"},
+          {"Copy Settings", [] { controller.look.copySettings(); },
+           "Ctrl+Shift+C"},
+          {"Paste Settings", [] { controller.look.pasteSettings(); },
+           "Ctrl+Shift+V"},
           {"Select All Photos", [] { controller.library.selectAll(); },
            "Ctrl+A"},
           {"Sync Settings to Selected",
