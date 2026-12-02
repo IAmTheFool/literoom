@@ -31,10 +31,10 @@
 #include "app/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
-#include "app/lut_pane.hpp"           // gLuts, LutRow, gLutBuilt, ..., lutPreviewsCurrent,
+#include "app/lut_pane.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
 #include "app/saved_edits.hpp"         // pictureLabel
-#include "app/state/state.hpp"         // state, setStatus
+#include "app/state/state.hpp"         // state (state.lut), setStatus
 #include "app/workers.hpp"             // workers().lutPreview
 #include "color/color_grade.hpp"       // ColorGrade
 #include "color/lut3d.hpp"             // LutRef
@@ -274,7 +274,7 @@ public:
   }
 
   // ---------------- 3D LUTs ----------------
-  // The LUTs pane's actions (the data is lut_pane.hpp: gLuts and friends).
+  // The LUTs pane's actions (the data is lut_pane.hpp: state.lut.rows and friends).
 
   // Lists the library folder afresh. Rows keep what is known about a file that is
   // still there (its preview, size, warning), and the previews are only made
@@ -282,32 +282,32 @@ public:
   void refreshLuts() {
     std::vector<std::string>
         oldPaths; // taken before the rows are moved from below
-    for (const LutRow &o : gLuts)
+    for (const LutRow &o : state.lut.rows)
       oldPaths.push_back(o.entry.path);
-    std::vector<LutRow> old = std::move(gLuts);
-    gLuts.clear();
+    std::vector<LutRow> old = std::move(state.lut.rows);
+    state.lut.rows.clear();
     for (LutEntry &e : listLutEntries(lutDir())) {
-      if (gLuts.size() >= kLutRows)
+      if (state.lut.rows.size() >= kLutRows)
         break;
       LutRow r;
       r.entry = std::move(e);
-      r.paintVersion = ++gLutPaintCounter;
+      r.paintVersion = ++state.lut.paintCounter;
       for (LutRow &o : old)
         if (o.entry.path == r.entry.path) {
           r = std::move(o); // same file: keep its preview, hash and size (and its
                             // paint version)
           break;
         }
-      gLuts.push_back(std::move(r));
+      state.lut.rows.push_back(std::move(r));
     }
-    bool same = oldPaths.size() == gLuts.size();
-    for (size_t i = 0; same && i < gLuts.size(); ++i)
-      same = gLuts[i].entry.path == oldPaths[i];
-    gLutsLoaded = true;
+    bool same = oldPaths.size() == state.lut.rows.size();
+    for (size_t i = 0; same && i < state.lut.rows.size(); ++i)
+      same = state.lut.rows[i].entry.path == oldPaths[i];
+    state.lut.loaded = true;
     if (!same) { // a file came or went (an import, or one removed by hand): make
                  // the previews again
       workers().lutPreview.cancel();
-      gLutBuilt.valid = false;
+      state.lut.built.valid = false;
     }
     state.editor.markDirty();
   }
@@ -325,51 +325,51 @@ public:
   // picture's look has changed since the last.
   void pollLutPreviews() {
     for (LutPreviewResult &r : workers().lutPreview.collect()) {
-      if (r.serial != gLutSerial)
+      if (r.serial != state.lut.serial)
         continue; // a batch that was replaced
-      for (LutRow &row : gLuts)
+      for (LutRow &row : state.lut.rows)
         if (row.entry.path == r.path) {
           row.entry.hash = r.hash;
           row.entry.size = r.size;
           row.thumb = std::move(r.thumb);
           row.error = std::move(r.error);
           row.warning = std::move(r.warning);
-          row.paintVersion = ++gLutPaintCounter;
+          row.paintVersion = ++state.lut.paintCounter;
           state.editor.markDirty();
           break;
         }
     }
     if (state.ui.activeActivity != kLutsActivity)
       return;
-    if (!gLutsLoaded)
+    if (!state.lut.loaded)
       refreshLuts();
-    if (!state.editor.original || !state.editor.source || state.editor.dragging || gLuts.empty())
+    if (!state.editor.original || !state.editor.source || state.editor.dragging || state.lut.rows.empty())
       return; // no picture: the list is just names
     if (lutPreviewsCurrent())
       return;
-    if (gLutBuilt.valid && gLutBuilt.source != state.editor.source.get())
-      for (LutRow &row : gLuts) { // another picture: what is shown is wrong until
+    if (state.lut.built.valid && state.lut.built.source != state.editor.source.get())
+      for (LutRow &row : state.lut.rows) { // another picture: what is shown is wrong until
                                   // the new previews arrive
         row.thumb.reset();
-        row.paintVersion = ++gLutPaintCounter;
+        row.paintVersion = ++state.lut.paintCounter;
       }
     LutPreviewJob job;
-    job.serial = ++gLutSerial;
+    job.serial = ++state.lut.serial;
     job.base = state.editor.previewBase ? state.editor.previewBase : state.editor.source;
     job.params = state.editor.adjust.buildRenderParams();
-    for (const LutRow &row : gLuts)
+    for (const LutRow &row : state.lut.rows)
       job.items.push_back(row.entry);
     workers().lutPreview.submit(std::move(job));
-    gLutBuilt = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
+    state.lut.built = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
     state.editor.markDirty();
   }
 
   // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
   // History.
   void applyLutRow(size_t i) {
-    if (state.editor.dragging || !state.editor.original || i >= gLuts.size())
+    if (state.editor.dragging || !state.editor.original || i >= state.lut.rows.size())
       return;
-    const LutRow &row = gLuts[i];
+    const LutRow &row = state.lut.rows[i];
     if (!row.error.empty()) {
       setStatus("Can't use " + row.entry.name + ": " + lutReason(row.error),
                 true);
@@ -462,6 +462,6 @@ private:
   // they stay current. An unrelated edit made in between keeps them stale.
   void lutPreviewsFollow(bool wasCurrent) {
     if (wasCurrent)
-      gLutBuilt.version = state.editor.adjust.version();
+      state.lut.built.version = state.editor.adjust.version();
   }
 };

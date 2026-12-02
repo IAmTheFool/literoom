@@ -8,6 +8,7 @@
 //   state.ui         shell, tabs, selections, clipboards, status, histogram
 //   state.library    the open folder's pictures (filmstrip)
 //   state.exportCfg  the Export pane's settings
+//   state.lut        the LUTs pane: its rows and preview batch
 //
 // Thread model: UI thread only. Workers get copies, never `state`.
 #pragma once
@@ -20,6 +21,7 @@
 #include "app/state/editor_state.hpp"
 #include "app/state/export_state.hpp"
 #include "app/state/library_state.hpp"
+#include "app/state/lut_state.hpp"
 #include "app/state/ui_state.hpp"
 
 #include "ui/layout.hpp" // kZoomMin, kZoomMax
@@ -29,6 +31,7 @@ struct State {
   UiState ui;
   LibraryState library;
   ExportState exportCfg;
+  LutState lut;
 };
 
 inline State state;

@@ -12,7 +12,7 @@
 #include "app/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look
-#include "app/lut_pane.hpp" // gLuts, lutCurrentText
+#include "app/lut_pane.hpp" // state.lut.rows, lutCurrentText
 #include "app/mask_widgets.hpp" // buildLutRow
 #include "app/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
 #include "core/adjustments.hpp" // AdjId
@@ -89,7 +89,7 @@ inline View buildLutsPane() {
   lutsEmpty.color = kColorTextMuted;
   lutsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
   lutsEmpty.style.display = std::function<Display()>(
-      [] { return gLuts.empty() ? Display::Flex : Display::None; });
+      [] { return state.lut.rows.empty() ? Display::Flex : Display::None; });
   lutsPane.addChild(std::move(lutsEmpty));
 
   for (size_t i = 0; i < kLutRows; ++i)

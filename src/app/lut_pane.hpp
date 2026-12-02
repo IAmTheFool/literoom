@@ -1,8 +1,9 @@
 // app/lut_pane.hpp: 3D LUT list, previews and cache
 //
-// The data (the rows, the preview bookkeeping) and the read-only helpers: where
-// the picture's LUT stands, the pane's texts. What changes them (refresh, apply,
-// remove, import, the per-frame preview poll) is LookController (controller.look).
+// Read-only helpers over state.lut and the picture's LUT: where it stands in
+// the library, the pane's texts, the cache drop. What changes the rows (refresh,
+// apply, remove, import, the per-frame preview poll) is LookController
+// (controller.look).
 // This header includes no controller, so EditorController can use it.
 #pragma once
 
@@ -33,38 +34,13 @@
 // part of its edits (AdjustmentSet::lut(), with LUT Amount as its strength);
 // everything here is the UI around it. The library and its cache are
 // io/lut_library.hpp, the previews are workers/lut_preview_worker.hpp.
-struct LutRow {
-  LutEntry entry; // name + path (hash and size arrive with the preview)
-  std::shared_ptr<const CanvasImage>
-      thumb;                 // null until made, or with no picture open
-  std::string error;         // why the file can't be used; "" if it can
-  std::string warning;       // "may expect camera-log input"; "" if not
-  uint64_t paintVersion = 0; // changes whenever what the row shows changes
-};
-inline std::vector<LutRow> gLuts;
-inline bool gLutsLoaded =
-    false; // the folder was listed since the pane was last opened
-inline uint64_t gLutPaintCounter = 0;
-inline uint64_t gLutSerial = 0; // the job whose results are taken in
-
-// What the previews were made for: the picture's pixels and the edit state. A
-// change of either makes them stale. The LUTs pane's own changes (choosing a
-// LUT, its amount) do not, because a preview shows every LUT on the picture
-// WITHOUT the one it has now (see lutPreviewsFollow).
-struct LutBuilt {
-  bool valid = false;
-  const CanvasImage *source = nullptr;
-  uint64_t version = 0;
-};
-inline LutBuilt gLutBuilt;
-inline uint64_t gLutCacheEpoch =
-    1; // bumped when the LUT cache is emptied (see currentLutStatus)
+// (The rows and the preview bookkeeping are state.lut: app/state/lut_state.hpp.)
 
 // Empties the library's cache: a LUT file may have changed (an import, another
 // picture).
 inline void dropLutCache() {
   clearLutCache();
-  ++gLutCacheEpoch;
+  ++state.lut.cacheEpoch;
 }
 
 // Where the open picture's LUT stands in the library. Looked up again only when
@@ -72,10 +48,10 @@ inline void dropLutCache() {
 inline LutStatus currentLutStatus() {
   static uint64_t forVersion = 0, forEpoch = 0;
   static LutStatus cached = LutStatus::None;
-  if (forVersion != state.editor.adjust.version() || forEpoch != gLutCacheEpoch) {
+  if (forVersion != state.editor.adjust.version() || forEpoch != state.lut.cacheEpoch) {
     cached = state.editor.adjust.lutStatus();
     forVersion = state.editor.adjust.version();
-    forEpoch = gLutCacheEpoch;
+    forEpoch = state.lut.cacheEpoch;
   }
   return cached;
 }
@@ -112,15 +88,15 @@ inline std::string lutReason(const std::string &error) {
 
 // The previews match the picture and its edits as they are right now.
 inline bool lutPreviewsCurrent() {
-  return gLutBuilt.valid && gLutBuilt.source == state.editor.source.get() &&
-         gLutBuilt.version == state.editor.adjust.version();
+  return state.lut.built.valid && state.lut.built.source == state.editor.source.get() &&
+         state.lut.built.version == state.editor.adjust.version();
 }
 
 // The line under a row's name: the table size, or why the file can't be used.
 inline std::string lutRowDetail(size_t i) {
-  if (i >= gLuts.size())
+  if (i >= state.lut.rows.size())
     return std::string();
-  const LutRow &r = gLuts[i];
+  const LutRow &r = state.lut.rows[i];
   if (!r.error.empty())
     return "Can't be read: " + lutReason(r.error);
   std::string s;

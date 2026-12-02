@@ -40,7 +40,7 @@
 OdrProbe odrProbeSecondTu() {
   return OdrProbe{&state,
                   &workers(),
-                  &gLuts,
+                  &state.lut,
                   &controller,
                   &kCropAspects,
                   reinterpret_cast<void (*)()>(&setStatus),

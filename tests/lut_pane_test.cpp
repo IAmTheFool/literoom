@@ -154,22 +154,22 @@ static bool pump(Pred done)
 }
 static bool allSettled()
 {
-  for (const LutRow &r : gLuts)
+  for (const LutRow &r : state.lut.rows)
     if (!r.thumb && r.error.empty())
       return false;
-  return !gLuts.empty();
+  return !state.lut.rows.empty();
 }
 static const LutRow *rowNamed(const std::string &name)
 {
-  for (const LutRow &r : gLuts)
+  for (const LutRow &r : state.lut.rows)
     if (r.entry.name == name)
       return &r;
   return nullptr;
 }
 static size_t indexOf(const std::string &name)
 {
-  for (size_t i = 0; i < gLuts.size(); ++i)
-    if (gLuts[i].entry.name == name)
+  for (size_t i = 0; i < state.lut.rows.size(); ++i)
+    if (state.lut.rows[i].entry.name == name)
       return i;
   return ~size_t{0};
 }
@@ -200,13 +200,13 @@ static void testLutPane()
   state.editor.previewBase = nullptr;
   state.editor.dragging = false;
   state.ui.activeActivity = kLutsActivity;
-  gLutsLoaded = false;
+  state.lut.loaded = false;
 
   // ---- the list ----
   controller.look.refreshLuts();
-  CHECK(gLutsLoaded && gLuts.size() == 4);
-  CHECK(gLuts.size() == 4 && gLuts[0].entry.name == "A invert" && gLuts[1].entry.name == "B warm" &&
-        gLuts[2].entry.name == "C SLog3 look" && gLuts[3].entry.name == "D broken");
+  CHECK(state.lut.loaded && state.lut.rows.size() == 4);
+  CHECK(state.lut.rows.size() == 4 && state.lut.rows[0].entry.name == "A invert" && state.lut.rows[1].entry.name == "B warm" &&
+        state.lut.rows[2].entry.name == "C SLog3 look" && state.lut.rows[3].entry.name == "D broken");
 
   // ---- the previews arrive (the pane is open and a picture is open) ----
   CHECK(pump(allSettled));
@@ -227,10 +227,10 @@ static void testLutPane()
   CHECK(lutRowDetail(99).empty());
 
   // Nothing changed: no new batch.
-  const uint64_t serial0 = gLutSerial;
+  const uint64_t serial0 = state.lut.serial;
   controller.look.pollLutPreviews();
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial0);
+  CHECK(state.lut.serial == serial0);
 
   // ---- applying a LUT ----
   CHECK(lutCurrentText() == "No LUT on this picture");
@@ -243,7 +243,7 @@ static void testLutPane()
   CHECK(lutCurrentText() == "LUT: B warm");
   CHECK(state.editor.adjust.buildRenderParams().color.lut.any());
   controller.look.pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
-  CHECK(gLutSerial == serial0);
+  CHECK(state.lut.serial == serial0);
 
   // The very same LUT again: nothing happens.
   state.editor.adjustDirty = false;
@@ -265,40 +265,40 @@ static void testLutPane()
   controller.look.applyLutRow(indexOf("A invert"));
   CHECK(state.editor.adjust.lut().name == "A invert" && state.editor.adjust.get(AdjId::LutAmount) == 60.0f);
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial0); // still current: the slider and the pick are the pane's own changes
+  CHECK(state.lut.serial == serial0); // still current: the slider and the pick are the pane's own changes
 
   // ---- an edit made elsewhere makes the previews stale ----
   state.editor.adjust.set(AdjId::Exposure, 15.0f);
   state.editor.dragging = true; // ...but not in the middle of a drag
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial0);
+  CHECK(state.lut.serial == serial0);
   state.editor.dragging = false;
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial0 + 1);
-  const uint64_t pv = gLuts[0].paintVersion;
+  CHECK(state.lut.serial == serial0 + 1);
+  const uint64_t pv = state.lut.rows[0].paintVersion;
   CHECK(pump([&]
-             { return gLuts[0].paintVersion != pv; })); // the new previews arrive
-  const uint64_t serial1 = gLutSerial;
+             { return state.lut.rows[0].paintVersion != pv; })); // the new previews arrive
+  const uint64_t serial1 = state.lut.serial;
   // The pane's own change made BEFORE the stale one was handled does not hide it.
   state.editor.adjust.set(AdjId::Contrast, 10.0f); // elsewhere
   controller.look.applyLutRow(indexOf("B warm"));           // the pane
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial1 + 1);
+  CHECK(state.lut.serial == serial1 + 1);
   CHECK(pump(allSettled));
 
   // A closed pane or no picture: nothing is started.
   state.editor.adjust.set(AdjId::Contrast, 20.0f);
   state.ui.activeActivity = 0;
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial1 + 1);
+  CHECK(state.lut.serial == serial1 + 1);
   state.ui.activeActivity = kLutsActivity;
   const auto keepOriginal = state.editor.original;
   state.editor.original = nullptr;
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial1 + 1);
+  CHECK(state.lut.serial == serial1 + 1);
   state.editor.original = keepOriginal;
   controller.look.pollLutPreviews(); // back: it catches up
-  CHECK(gLutSerial == serial1 + 2);
+  CHECK(state.lut.serial == serial1 + 2);
   CHECK(pump(allSettled));
 
   // A different picture: the old previews are dropped at once, new ones come.
@@ -306,10 +306,10 @@ static void testLutPane()
   state.editor.source = pic2;
   state.editor.original = pic2;
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial1 + 3);
-  CHECK(!gLuts[0].thumb && !gLuts[1].thumb);
+  CHECK(state.lut.serial == serial1 + 3);
+  CHECK(!state.lut.rows[0].thumb && !state.lut.rows[1].thumb);
   CHECK(pump(allSettled));
-  CHECK(gLuts[0].thumb && gLuts[0].thumb->width <= kFilmThumbW);
+  CHECK(state.lut.rows[0].thumb && state.lut.rows[0].thumb->width <= kFilmThumbW);
   state.editor.source = pic;
   state.editor.original = pic;
   controller.look.pollLutPreviews();
@@ -330,50 +330,50 @@ static void testLutPane()
   writeText(good, warmCube(9));
   writeText(bad, "not a cube");
   writeText(log, invertCube(4));
-  const uint64_t serial2 = gLutSerial;
+  const uint64_t serial2 = state.lut.serial;
   controller.look.importLutPaths({});
-  CHECK(gLuts.size() == 4 && gLutSerial == serial2); // nothing chosen: nothing happens
+  CHECK(state.lut.rows.size() == 4 && state.lut.serial == serial2); // nothing chosen: nothing happens
   controller.look.importLutPaths({good});
-  CHECK(gLuts.size() == 5 && rowNamed("D import") && state.ui.statusMsg == "Imported LUT: D import" && !state.ui.statusIsError);
+  CHECK(state.lut.rows.size() == 5 && rowNamed("D import") && state.ui.statusMsg == "Imported LUT: D import" && !state.ui.statusIsError);
   CHECK(fs::exists(fsPath(lutPath(lib.root(), "D import"))));
   controller.look.importLutPaths({bad});
-  CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0 && gLuts.size() == 5);
+  CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0 && state.lut.rows.size() == 5);
   controller.look.importLutPaths({other.path("Zed.cube"), other.path("Yee.cube")});
   CHECK(state.ui.statusIsError && state.ui.statusMsg.rfind("Couldn't import: ", 0) == 0);
   writeText(other.path("F second.cube"), sameCube(5));
   controller.look.importLutPaths({other.path("F second.cube"), bad});
   CHECK(!state.ui.statusIsError || state.ui.statusMsg.find("skipped") != std::string::npos);
-  CHECK(state.ui.statusMsg.find("Imported LUT: F second") == 0 && state.ui.statusMsg.find("1 skipped") != std::string::npos && gLuts.size() == 6);
+  CHECK(state.ui.statusMsg.find("Imported LUT: F second") == 0 && state.ui.statusMsg.find("1 skipped") != std::string::npos && state.lut.rows.size() == 6);
   controller.look.importLutPaths({log});
   CHECK(state.ui.statusIsError && state.ui.statusMsg == "E SLog3 to 709 may expect camera-log input and look wrong on this picture");
-  CHECK(gLuts.size() == 7 && rowNamed("E SLog3 to 709"));
+  CHECK(state.lut.rows.size() == 7 && rowNamed("E SLog3 to 709"));
   // The previews of the new list are made (the list changed, so everything is made again).
   CHECK(pump(allSettled));
   CHECK(rowNamed("D import")->thumb && rowNamed("E SLog3 to 709")->warning.size() > 0);
   // Importing the same file again changes nothing in the list.
-  const size_t n = gLuts.size();
+  const size_t n = state.lut.rows.size();
   controller.look.importLutPaths({good});
-  CHECK(gLuts.size() == n && state.ui.statusMsg == "Imported LUT: D import");
+  CHECK(state.lut.rows.size() == n && state.ui.statusMsg == "Imported LUT: D import");
 
   // ---- re-reading an unchanged folder keeps what is known (the pane is opened again) ----
-  const uint64_t serial3 = gLutSerial;
+  const uint64_t serial3 = state.lut.serial;
   const auto thumbBefore = rowNamed("B warm")->thumb;
   const uint64_t paintBefore = rowNamed("B warm")->paintVersion;
   controller.look.refreshLuts();
-  CHECK(gLuts.size() == n && rowNamed("B warm")->thumb == thumbBefore && rowNamed("B warm")->paintVersion == paintBefore);
+  CHECK(state.lut.rows.size() == n && rowNamed("B warm")->thumb == thumbBefore && rowNamed("B warm")->paintVersion == paintBefore);
   CHECK(rowNamed("B warm")->entry.size == 5 && rowNamed("B warm")->entry.hash != 0);
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial3); // no new batch: nothing changed
+  CHECK(state.lut.serial == serial3); // no new batch: nothing changed
   // A file that comes or goes does start one.
   writeText(lutPath(lib.root(), "G late"), sameCube(2));
   controller.look.refreshLuts();
-  CHECK(gLuts.size() == n + 1);
+  CHECK(state.lut.rows.size() == n + 1);
   controller.look.pollLutPreviews();
-  CHECK(gLutSerial == serial3 + 1);
+  CHECK(state.lut.serial == serial3 + 1);
   CHECK(pump(allSettled));
   CHECK(deleteLutFile(lutPath(lib.root(), "G late")));
   controller.look.refreshLuts();
-  CHECK(gLuts.size() == n && !rowNamed("G late"));
+  CHECK(state.lut.rows.size() == n && !rowNamed("G late"));
   CHECK(pump(allSettled));
 
   // ---- a LUT the library doesn't have (or can't read, or that changed) ----

@@ -45,7 +45,7 @@
 static OdrProbe odrProbeFirstTu() {
   return OdrProbe{&state,
                   &workers(),
-                  &gLuts,
+                  &state.lut,
                   &controller,
                   &kCropAspects,
                   reinterpret_cast<void (*)()>(&setStatus),
@@ -67,7 +67,7 @@ int main() {
   };
   check("editor state", a.state == b.state);
   check("Workers", a.workers == b.workers);
-  check("LUT list (gLuts)", a.luts == b.luts);
+  check("LUT state", a.luts == b.luts);
   check("controller", a.controller == b.controller);
   check("crop aspects table", a.cropAspects == b.cropAspects);
   check("setStatus()", a.setStatusFn == b.setStatusFn);

@@ -13,7 +13,7 @@
 struct OdrProbe {
   const void *state;       // the editor state
   const void *workers;     // the one Workers (all eight background threads)
-  const void *luts;        // gLuts: a header-level vector in lut_pane.hpp
+  const void *luts;        // state.lut: the LUTs pane's data (state/lut_state.hpp)
   const void *controller;  // controller: the one Controller (app/controller/controller.hpp)
   const void *cropAspects; // kCropAspects: a header-level const table
   void (*setStatusFn)();   // a function: inline functions have ONE address

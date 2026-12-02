@@ -22,7 +22,7 @@
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry,
                                          // controller.look.applyPreset, applyLutRow
-#include "app/lut_pane.hpp"         // gLuts, lutRowDetail
+#include "app/lut_pane.hpp"         // state.lut.rows, lutRowDetail
 #include "app/masks.hpp"            // selMask, selectMask
 #include "color/lut3d.hpp"          // LutRef
 #include "io/file_utils.hpp"        // filmLower
@@ -137,8 +137,8 @@ inline View buildLutRow(size_t i) {
   const auto withPicture = [] { return state.editor.original != nullptr; };
   const auto isCur = [i] {
     const LutRef &r = state.editor.adjust.lut();
-    return i < gLuts.size() && !r.empty() &&
-           filmLower(r.name) == filmLower(gLuts[i].entry.name);
+    return i < state.lut.rows.size() && !r.empty() &&
+           filmLower(r.name) == filmLower(state.lut.rows[i].entry.name);
   };
 
   View b;
@@ -155,7 +155,7 @@ inline View buildLutRow(size_t i) {
   b.style.overflowX = Overflow::Hidden;
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i] {
-    return state.ui.activeActivity == kLutsActivity && i < gLuts.size()
+    return state.ui.activeActivity == kLutsActivity && i < state.lut.rows.size()
                ? Display::Flex
                : Display::None;
   });
@@ -178,8 +178,8 @@ inline View buildLutRow(size_t i) {
   thumb.onPaint = [i](CanvasContext &ctx) {
     ctx.setFillColor(kColorTrack);
     ctx.fillRect(0, 0, kFilmThumbW, kFilmThumbH);
-    if (i < gLuts.size() && gLuts[i].thumb) {
-      const CanvasImage &img = *gLuts[i].thumb;
+    if (i < state.lut.rows.size() && state.lut.rows[i].thumb) {
+      const CanvasImage &img = *state.lut.rows[i].thumb;
       ctx.drawImage(img, std::floor((kFilmThumbW - img.width) / 2.0f),
                     std::floor((kFilmThumbH - img.height) / 2.0f));
     }
@@ -190,7 +190,7 @@ inline View buildLutRow(size_t i) {
       std::array<uint64_t, 3>{~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}});
   thumb.canvasDirtySource = [i, last, withPicture]() -> bool {
     const std::array<uint64_t, 3> now{
-        i < gLuts.size() ? gLuts[i].paintVersion : 0, withPicture() ? 1u : 0u,
+        i < state.lut.rows.size() ? state.lut.rows[i].paintVersion : 0, withPicture() ? 1u : 0u,
         state.ui.activeActivity == kLutsActivity ? 1u : 0u};
     if (now == *last)
       return false;
@@ -207,7 +207,7 @@ inline View buildLutRow(size_t i) {
 
   Text name;
   name.label = std::function<std::string()>([i]() -> std::string {
-    return i < gLuts.size() ? gLuts[i].entry.name : std::string();
+    return i < state.lut.rows.size() ? state.lut.rows[i].entry.name : std::string();
   });
   name.fontSize = 13.0f;
   name.wrap = TextWrap::NoWrap;
