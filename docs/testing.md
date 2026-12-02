@@ -211,7 +211,7 @@ ctest --preset <preset> -L threaded --repeat until-fail:50      # timing flakine
 
 ### 5. The ODR check
 
-The headers under `src/app/` are included by `main.cpp` and by the test programs through `app/app_all.hpp`, and each one is meant to be self-contained (`header_check` compiles every header alone). That makes a second `.cpp` that includes them legal, and a `static` object or function in a header is **one copy per `.cpp`**: two `state`s, two sets of worker threads, two LUT lists. The app headers are `inline` for that reason (`tools/inlinify_headers.py` converts them), and `literoom_odr_test` keeps it that way. It never starts the editor and renders nothing; it only compares addresses.
+The headers under `src/app/` are included by `main.cpp` and by the test programs through `app/app_all.hpp`, and each one is meant to be self-contained (`header_check` compiles every header alone). That makes a second `.cpp` that includes them legal, and a `static` object or function in a header is **one copy per `.cpp`**: two `state`s, two sets of worker threads, two LUT lists. The app headers are `inline` for that reason, and `literoom_odr_test` keeps it that way. It never starts the editor and renders nothing; it only compares addresses.
 
 It is one executable of two translation units, both of which include `app/app_all.hpp` after the same preamble of LiteUI, engine and standard headers that the golden and LUT-pane programs use:
 

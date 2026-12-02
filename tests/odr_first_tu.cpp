@@ -79,8 +79,7 @@ int main() {
   if (bad != 0) {
     std::fprintf(stderr,
                  "\nODR check failed: %d shared thing(s) exist once per .cpp. "
-                 "Something in src/app/ is `static` again: make it `inline` "
-                 "(tools/inlinify_headers.py).\n",
+                 "Something in src/app/ is `static` again: make it `inline`\n",
                  bad);
     return 1;
   }

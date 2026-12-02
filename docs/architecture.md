@@ -7,7 +7,7 @@ This page explains how Literoom is put together and, more importantly, **why**. 
 ```
 literoom/
 ├── CMakeLists.txt            Build: the app, ONNX option, install rules, .deb packaging, tests
-├── CMakePresets.json         msvc-* and gcc-* presets (debug, release, asan, profile)
+├── CMakePresets.json         msvc-* and gcc-* presets (debug, release, debug/release profile, debug asan)
 ├── LICENSE
 ├── README.md                 What it is, how to download, build and run
 │
@@ -34,7 +34,7 @@ literoom/
 │   └── windows/              literoom.iss (Inno Setup installer) and literoom.rc (exe icon)
 │
 ├── src/                      All code. This folder is the include root.
-│   ├── main.cpp              Includes everything, then main(): window, workers, event loop
+│   ├── main.cpp              Includes app/app_all.hpp, then main(): window, workers, event loop
 │   │
 │   ├── core/                 ENGINE, lowest layer: the shared vocabulary
 │   │   ├── adjustments.hpp      The slider table (names, ranges, defaults)
@@ -72,7 +72,8 @@ literoom/
 │   │   └── seg_basic.hpp      The basic color-grow fallback
 │   │
 │   ├── io/                   ENGINE: everything that reads or writes bytes
-│   │   ├── sidecar.hpp        The saved-edits file (.literoom.json)
+│   │   ├── sidecar.hpp        The saved-edits file (.literoom.json): what the text means
+│   │   ├── sidecar_file.hpp   Reading that file from disk (absent / unreadable / too big)
 │   │   ├── minijson.hpp       Small JSON reader and writer
 │   │   ├── photo_meta.hpp     Rating, flag and color label
 │   │   ├── preset.hpp         Presets
@@ -80,8 +81,7 @@ literoom/
 │   │   ├── lut_cube.hpp       .cube parser
 │   │   ├── lut_library.hpp    The LUT library folder and its table cache
 │   │   ├── image_source.hpp   The one place that knows how a file is opened
-│   │   ├── image_codec.hpp    Encoding a picture as PNG or JPEG
-│   │   ├── image_codec16.hpp  Reading any picture as 16-bit
+│   │   ├── image_codec16.hpp  Reading any picture as 16-bit (PNG and JPEG encoding is LiteUI's)
 │   │   ├── image_meta.hpp     What a file says about itself (camera data, size)
 │   │   ├── exif.hpp           JPEG metadata helpers (EXIF reading and copying)
 │   │   ├── color_tag.hpp      Color-space tags and ICC profiles
@@ -103,22 +103,28 @@ literoom/
 │   │   ├── thumb_worker.hpp        Filmstrip thumbnails
 │   │   ├── export_render.hpp       Render one picture for export
 │   │   ├── export_worker.hpp       Batch export queue
-│   │   └── lut_preview_worker.hpp  LUT previews
+│   │   ├── lut_preview_worker.hpp  LUT previews
+│   │   ├── render_job.hpp          The full-resolution render job
+│   │   ├── geometry_job.hpp        Rebuilds the picture chain after a geometry change
+│   │   ├── decode_job.hpp          Opening a picture
+│   │   ├── segment_job.hpp         Object selection (MobileSAM or the color-grow wand)
+│   │   └── sync_job.hpp            Sync Settings and batch rating / flag / label
 │   │
 │   └── app/                  UI SHELL (not engine): the window and everything in it
+│       ├── app_all.hpp           Umbrella header: every app header in order (what main.cpp and the tests include)
 │       ├── constants.hpp, editor_state.hpp, ui_state.hpp
 │       │                         Layout constants and colors; the editor model (`state`);
 │       │                         UI-only state (`uiState`)
-│       ├── render_worker.hpp, render_update.hpp, geometry_worker.hpp, decode.hpp
-│       │                         Glue to the background render, geometry and decode jobs
+│       ├── workers.hpp, render_update.hpp, geometry_worker.hpp
+│       │                         The one owner of every worker (`workers()`); glue to the render and geometry jobs
 │       ├── canvas_view.hpp, canvas_paint.hpp, readout.hpp, compare.hpp
 │       │                         The canvas: zoom and pan, painting, RGB readout, Before/After
 │       ├── crop.hpp, crop_tool.hpp, crop_overlay.hpp, rotate.hpp
 │       │                         Crop, rotate, flip and straighten
 │       ├── saved_edits.hpp, segmentation.hpp
 │       │                         Saving edits to the sidecar; object-selection glue
-│       ├── filmstrip.hpp, meta_commands.hpp, sync.hpp, export.hpp
-│       │                         Filmstrip, ratings and labels, Sync Settings, batch export
+│       ├── filmstrip.hpp, meta_commands.hpp, sync.hpp, sync_busy.hpp, export.hpp
+│       │                         Filmstrip (and opening a picture), ratings and labels, Sync Settings, batch export
 │       ├── presets.hpp, snapshots.hpp, virtual_copies.hpp, lut_pane.hpp, history_panel.hpp
 │       │                         Logic behind Presets, Snapshots, virtual copies, LUTs, History
 │       ├── masks.hpp, mask_*.hpp
@@ -145,11 +151,14 @@ literoom/
 │
 ├── tests/
 │   ├── literoom_test.cpp     The one Catch2 program that includes every case
-│   ├── cases/                One .inc per engine header (54 files), plus lut_render
+│   ├── cases/                One .inc per engine header except sidecar_file (58 files with lut_render)
 │   ├── golden_render_test.cpp  Render fingerprints, the refactoring safety net
 │   ├── golden/               Reference fingerprints, one per compiler and config
 │   ├── lut_pane_test.cpp     The LUTs pane's logic without a window
-│   └── check.hpp             Small assert helper for the two programs above
+│   ├── odr_first_tu.cpp, odr_second_tu.cpp, odr_probe.hpp
+│   │                         The one-definition check: the whole app in two translation units
+│   ├── encode_helpers.hpp, image_fixture.hpp   Helpers shared by the cases
+│   └── check.hpp             Small assert helper for the standalone programs
 │
 └── third_party/liteui/
     ├── liteui.hpp            LiteUI: window, widgets, canvas, PNG and JPEG decoders
@@ -167,7 +176,7 @@ Literoom is split into three layers:
 |---|---|---|
 | **Engine** | Header-only files that describe edits and turn them into pixels. No window, no widgets, no editor state (the only globals are internal caches: mutex-guarded, apart from the object-selection wand's one-entry cache, which only its own worker thread touches, and the test-only LUT folder override). | `*.hpp` in the folders under `src/` |
 | **UI shell** | The window, the panes and the canvas, and the glue that connects them to the engine. `main.cpp` only includes the pieces and runs the event loop. | `src/app/` and `src/main.cpp` |
-| **LiteUI** | The window, widget and canvas library, plus the PNG and JPEG decoders (a 16-bit PNG keeps its 16 bits). | `liteui.hpp` |
+| **LiteUI** | The window, widget and canvas library, plus the PNG and JPEG decoders and encoders (libpng / libjpeg on Linux, WIC on Windows; a 16-bit PNG keeps its 16 bits). | `liteui.hpp` |
 
 Why split it this way? Because everything in the engine is a *plain function of plain values*. A slider value goes in, a number or a table comes out. That makes the engine easy to test without opening a window (every engine header has its own test file in `tests/cases/`; the one for `sam_segmenter.hpp` covers only `sam::preprocess` and the no-ONNX stand-in), and it makes it safe to run on a background thread. See [Tests and the safety net](#tests-and-the-safety-net).
 
@@ -185,7 +194,7 @@ core  →  color / detail / mask  →  io  →  edit  →  render
 | `color/` | The color pass and what feeds it: Color Mixer, Color Grading, curves, the 3D LUT |
 | `detail/` | Neighbor effects (Texture, Clarity, Sharpness, Dehaze, noise reduction, Blur) and Vignette / Grain |
 | `mask/` | Mask shapes, their weights, brush / polygon / object masks, the segmenters |
-| `io/` | Everything that reads or writes bytes: sidecar, presets, JSON, codecs, EXIF, color-space tags (`color_tag`), the LUT library, how a file is opened (`image_source`) |
+| `io/` | Everything that reads or writes bytes: sidecar (and reading its file), presets, JSON, the 16-bit decode, EXIF, color-space tags (`color_tag`), the LUT library, how a file is opened (`image_source`) |
 | `edit/` | `AdjustmentSet` (the edit state with undo) and `RenderParams` (the frozen form of it) |
 | `render/` | The float pixel pass (`render_core`), the synchronous entry (`render`), the byte reference (`render_bytes`), histogram and scopes |
 | `workers/` | Background workers: the cancellable "latest wins" worker, thumbnails, batch export, LUT previews |
@@ -197,12 +206,12 @@ A header may include headers from folders below its own, never above. The few ex
 
 `src/app/` holds the UI shell, one concern per file (the render-worker glue, `EditorState`, the filmstrip, the masks tool, and so on). The panes are in `app/panes/` (one file per sidebar pane) and the window frame is in `app/shell/` (one file per area). The rules:
 
-- **One translation unit.** Files in `app/` are `#pragma once` headers that only `main.cpp` includes, in a fixed order (several functions are forward-declared and depend on that order; the order is in the include-order table of [app-headers.md](app-headers.md#include-order)). The golden test and the LUT-pane test compile `main.cpp` itself, so they pick up everything under `app/` through it, and `CMakeLists.txt` needs no edit for a new file: its `GLOB_RECURSE` already lists everything under `src/`.
+- **One translation unit.** Files in `app/` are `#pragma once` headers that reach the program through one umbrella, `app/app_all.hpp`, which includes them in a fixed order (several functions are forward-declared and depend on that order; the order is in the include-order table of [app-headers.md](app-headers.md#include-order)). `main.cpp` includes only `app_all.hpp`. Every file is self-contained (the `header_check` target compiles each `.hpp` alone), and every global is `inline`, so that a second translation unit sees the same `state` and the same workers rather than its own copy; the ODR test (`tests/odr_*.cpp`, two translation units that both include the app) fails to link or reports "TWO COPIES" if a `static` creeps back into a header. The golden test and the LUT-pane test include the app too, so they pick up everything under `app/`, and `CMakeLists.txt` needs no edit for a new file: its `GLOB_RECURSE` already lists everything under `src/`.
 - **One direction.** `app/` files may include the engine, `workers/` and LiteUI. No engine header, and no worker, may include anything from `app/`.
 - **The thread rule applies here too.** Worker glue in `app/` never reads `state` from the worker thread and never calls LiteUI (except `wake()`); see [threading.md](threading.md).
 - **Not in headers.md.** `headers.md` documents engine headers only. Every `app/` file, with its types, constants and functions, is documented in [app-headers.md](app-headers.md).
 
-`main.cpp` is short (about 230 lines): the includes and `main()`. `main()` creates the window, wires every worker's notify callback to `ui.wake()`, installs the shortcuts, builds the window from the `build...` functions in `app/shell/` (title bar, activity bar, sidebar, divider, center column, mask panel, status bar), runs the event loop, and then saves the last edits and shuts the workers down.
+`main.cpp` is short (about 90 lines): the `LITEUI_IMPLEMENTATION` define, one include of `app/app_all.hpp`, and `main()`. (The define is skipped when `LITEROOM_NO_LITEUI_IMPL` is set, which only the ODR test's second translation unit does.) `main()` checks the slider table (`verifyAdjustmentSpecs`), creates the window, sets the display scale (`setDpr`, re-read when the window moves between monitors), points the workers' single notify callback at `ui.wake()`, installs the shortcuts, builds the window from the `build...` functions in `app/shell/` (title bar, activity bar, sidebar, divider, center column, mask panel, status bar), runs the event loop, and then saves the last edits (`flushSidecar`); a `WorkersShutdownGuard` joins the worker threads as `main()` returns, before the window is destroyed.
 
 ## The picture pipeline
 
@@ -247,13 +256,13 @@ That value is then handed to `renderWith()` (the float pipeline in `render/rende
 Some details that explain choices you will see in the code:
 
 - **Why lookup tables?** The tone sliders are pointwise (a pixel's result depends only on that pixel's own channel value), so all of them can be baked into one table. The float table has a grid point every 1/16 level (4081 entries), so an 8-bit input lands exactly on a grid point and gets the exact value; 16-bit input is read through a finer "head" over the first two levels, where a steep curve (Gamma +100) would otherwise be off. Each slider's result is clamped to 0..255 before the next one (that clamp is what makes Highlights, Whites and Contrast behave at the ends), but it is **not rounded** any more. The older byte table (`toneLutFromValues`, 256 entries rounded after every slider) still exists: Auto Tone reasons with it and the tests compare against it.
-- **Why the Filters come last.** Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, Bleach Bypass, Threshold and Cross Process are a "look" laid over your edits, so they run at the end of the color pass and see the finished color. Each is a blend, `lerp(pixel, filtered, strength)`, so a strength of 0 is exactly the identity. They stay in float, so they add no extra rounding. They are plain Color-stage sliders, so masks get them for free (a local black-and-white, for example).
+- **Why the Filters come last.** Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, Bleach Bypass, Threshold and Cross Process are a "look" laid over your edits, so they run at the end of the color pass and see the finished color. Each is a blend, `lerp(pixel, filtered, strength)` (Posterize is the exception: its strength sets the number of levels), so a strength of 0 is exactly the identity. They run in a fixed order: Vintage, Fade, Greyscale, Sepia, Solarize, Bleach Bypass, Cross Process, Threshold, Posterize, Negative. They stay in float, so they add no extra rounding. They are plain Color-stage sliders, so masks get them for free (a local black-and-white, for example).
 - **Why the 3D LUT is the last step of the color pass.** A LUT is a "look" like the Filters, laid over finished color: the picture's own tone, white balance, Mixer, grading and Filters happen first, and the LUT maps that result, the way a film emulation or a grade is applied to a print. The pass stays in float: the input is clamped to 0..255 once, and the result is `lerp(pixel, lut(pixel), amount)`, with `amount` from the LUT Amount slider, so an amount of 0, no LUT, or a LUT the library no longer has leaves every byte untouched. It comes *before* the neighbor effects, the masks and Vignette / Grain, so masks, sharpening and the film effects all see the LUT'd picture. It is global only: a mask has no LUT and no LUT Amount slider. See [3D LUTs](#3d-luts).
-- **Why Vignette and Grain come last.** They are the finishing touch on the picture as it is shown, so they see the result of every slider and every mask, like a lens vignette or film grain on the print. They are also the only effects that depend on *where* a pixel is, which none of the other stages know: the tone tables see one value, the color pass one pixel, the detail layers a neighborhood of the source. That is why they are their own stage ("Effects") with their own pass, and why a mask has no Vignette or Grain sliders (the three renders in `main.cpp` that sample "the picture just before a mask" clear them, so a Color Range or Luminosity mask never sees a vignette).
+- **Why Vignette and Grain come last.** They are the finishing touch on the picture as it is shown, so they see the result of every slider and every mask, like a lens vignette or film grain on the print. They are also the only effects that depend on *where* a pixel is, which none of the other stages know: the tone tables see one value, the color pass one pixel, the detail layers a neighborhood of the source. That is why they are their own stage ("Effects") with their own pass, and why a mask has no Vignette or Grain sliders (the renders in `app/mask_overlays.hpp` and `app/mask_brush.hpp` that sample "the picture just before a mask" clear them (`rp.film = {}`), so a Color Range or Luminosity mask never sees a vignette).
 - **Why the vignette needs no `GeoFrame`.** `renderWith` is always handed the picture that is already oriented, straightened and cropped, and the vignette is measured against *that* frame: centered on it, following its aspect ratio, 0 at the center and 1 at the corners. A crop, a rotation or a flip therefore just gives the vignette of the new frame (Lightroom calls this post-crop vignetting). A vignette anchored to the original picture would have to go through the `GeoFrame` like a mask, and a crop could then leave it off-center.
 - **Why grain is a function of position.** Grain is an integer hash of the pixel's (x, y) in the picture being rendered: no random number generator, no state, nothing that depends on render order, block size, thread or compiler. The 128-row blocks, the background render and the batch export therefore give the same bytes for the same picture and sliders. Two things it does *not* promise: the fast preview renders a smaller picture, so its grain is the same kind (cell size is a fraction of the long edge) but not the same pixels; and a crop shifts the origin, so it changes the pattern. Every picture gets the same pattern for the same size and sliders, because there is no per-picture seed.
 - **Why a float color pass, and a float pipeline?** Cross-channel math (saturation, hue, the mixer) cannot be a per-channel table. Doing it in float is both cheaper and more accurate than chaining 8-bit stages, and the same argument now covers the whole pass: tone, color, neighbor effects and masks all stay in float and the block is rounded once at the end. The old byte pipeline (`render_bytes.hpp`, `renderWithBytes`) rounded after every stage. It is kept only as the reference `cases/render_core.inc` compares against: for an 8-bit picture the two agree exactly when one stage did anything, and within a few levels when stages are stacked. Where the byte code clamped to 0..255 the float code does too, so highlights cannot run past white between stages.
-- **Why the color pass shares its luma weights.** Several pieces of the color pass (Color Grading's tint, the white-balance normalization, vibrance, saturation) use the same Rec. 601 luma weights (`kGradeLumaR/G/B`). If the weights ever disagreed, a tint would shift brightness or read the wrong table row. Other parts of the program use their own luma, each consistent within itself: `detail_layer.hpp`, `neighbor_fx.hpp` and the Luminosity mask use integer 54/183/19 (about Rec. 709), Color Range uses float Rec. 709, and the histogram uses integer Rec. 601 (77/150/29). The vectorscope's chroma (`scopes::rgbToCbCr`) is the matching integer Rec. 601 Cb / Cr, so a gray is exactly the center of the plot.
+- **Why the color pass shares its luma weights.** Several pieces of the color pass (Color Grading's tint, the white-balance normalization, vibrance, saturation) use the same Rec. 601 luma weights (`kGradeLumaR/G/B`). If the weights ever disagreed, a tint would shift brightness or read the wrong table row. Other parts of the program use their own luma, each consistent within itself: `detail_layer.hpp`, `neighbor_fx.hpp` and the Luminosity mask use integer 54/183/19 (about Rec. 709; for a 16-bit source `detail_layer.hpp` measures luma in float levels, unrounded), Color Range uses float Rec. 709, and the histogram uses integer Rec. 601 (77/150/29). The vectorscope's chroma (`scopes::rgbToCbCr`) is the matching integer Rec. 601 Cb / Cr, so a gray is exactly the center of the plot.
 - **Why 128-row blocks?** So a background render can check "have I been superseded?" between blocks and stop within a few milliseconds. Every pixel is independent, so the block size never changes the result.
 - **Everything is sanitized.** Slider values are clamped and NaN/infinite values become 0 before they reach any formula, so a damaged sidecar or a UI bug can never produce an out-of-range table index.
 
@@ -261,7 +270,7 @@ Some details that explain choices you will see in the code:
 
 Texture, Clarity, Sharpness, Dehaze, noise reduction and Blur all need neighboring pixels, which sounds incompatible with processing 128-row blocks. The trick (explained at the top of `detail_layer.hpp` and `neighbor_fx.hpp`):
 
-- They read **whole-image blurred copies of the *source* picture**, built once and cached. The cache key is the source's pixel pointer, its size, a cheap fingerprint (about 1024 samples, bytes or 16-bit values, taken across the picture) and the kind of plane, so a new picture that happens to reuse a freed buffer's address is still told apart, and a source that lives for a whole slider drag keeps its planes. The caches are least-recently-used with byte caps (about 384 MB for the luma planes plus 256 MB for the chroma ones, roughly 700 MB worst case on a very large picture), and they are shared by the UI thread's drag preview and the render workers. **One rule follows:** the cache assumes a picture's pixels are never edited in place once it is being rendered (the app builds a new picture for every orient, straighten and crop). A future retouch tool that edits pixels in place must call `neighbor_fx::clearCaches()` afterwards. The planes are built from the source at its own precision (RGBA8 or 16-bit), never from a rounded copy.
+- They read **whole-image blurred copies of the *source* picture**, built once and cached. The cache key is the source's pixel pointer, its size, a cheap fingerprint (about 1024 samples, bytes or 16-bit values, taken across the picture) and the kind of plane, so a new picture that happens to reuse a freed buffer's address is still told apart, and a source that lives for a whole slider drag keeps its planes. The caches are least-recently-used with byte caps (about 384 MB for the luma planes, 256 MB for the full-size chroma / blur planes and 64 MB for the reduced-size Dehaze maps, roughly 700 MB worst case on a very large picture; a cancelled build is never cached), and they are shared by the UI thread's drag preview and the render workers. **One rule follows:** the cache assumes a picture's pixels are never edited in place once it is being rendered (the app builds a new picture for every orient, straighten and crop). A future retouch tool that edits pixels in place must call `neighbor_fx::clearCaches()` afterwards. The planes are built from the source at its own precision (RGBA8 or 16-bit), never from a rounded copy.
 - Each effect is then a plain per-pixel formula such as `pixel + gain × (pixel's luma − blurred luma)`.
 
 Two consequences follow. First, no pixel ever lacks neighbors, so no halo rows are needed, and masks can use these effects with no special handling. Second, dragging *any* slider (even Texture itself, which only changes a gain) never rebuilds the blur.
@@ -286,7 +295,7 @@ Most photos are 8 bits per channel, but a 16-bit PNG (and, later, a TIFF or RAW)
 - **The twin chain.** For a Wide file, `EditorState` keeps `original16`, `oriented16`, `rotated16` and `source16` beside the 8-bit chain, built by the **same operations with the same arguments** (`core/wide_chain.hpp`, which mirrors `syncSource` and the geometry job line for line), so each twin has exactly the size of its 8-bit namesake. For an 8-bit file every twin is null. The 8-bit chain stays the picture everything is measured on (the histogram, scopes, the white-balance picker, Auto Tone, the mask tools); the twin only feeds the render.
 - **Rendering.** `renderToDisplay(Image16, ...)` renders a 16-bit source to the 8-bit picture on screen; `renderToImage16` renders to 16 bits, from a 16-bit or an 8-bit source. The render worker and the geometry job take a `src16` when there is one, and a slider drag renders `previewBase16`. All of them are one template, `render_core::renderPipeline<Src, Out>`, so a 16-bit render is the same code as an 8-bit one: only the load (`samplesToLevels`) and the store (`levelsToSamples`) differ by sample type. A 16-bit picture keeps its extra precision through every stage, because rounding happens once, at the end (see [From sliders to pixels](#from-sliders-to-pixels)). The `view8` argument that the 16-bit entry points still take is no longer used: the neighbor effects read the source itself, and an 8-bit view of a 16-bit picture is never measured. A `RenderParams` built by hand with no float tone table (`toneF` null) falls back to the byte tables, rounded per value like the old pipeline.
 - **What stays 8-bit.** The picture shown, thumbnails, the histogram and scopes, the segmenters, JPEG export. A 16-bit export is PNG only (the Export pane's 16-bit option); an 8-bit photo can be exported as 16-bit too, so a heavy edit comes out as smooth gradients instead of re-quantized steps.
-- **Not pinned by the golden test.** The golden render test renders 8-bit pictures only, so `renderToDisplay` and `renderToImage16` are covered by `cases/render_core.inc` and `cases/export_render.inc` instead. Both halves of the 16-bit codec (WIC on Windows, libpng on Linux) are built and run; see [headers.md](headers.md#image_codec16hpp).
+- **Not pinned by the golden test.** The golden render test renders 8-bit pictures only, so `renderToDisplay` and `renderToImage16` are covered by `cases/render_core.inc` and `cases/export_render.inc` instead. The 16-bit decode goes through LiteUI's backends (WIC on Windows, libpng on Linux), which are built and run on their own platform; see [headers.md](headers.md#image_codec16hpp). There is no Literoom-side encoder any more: pictures are written with `liteui_image::encodePng` / `encodeJpegMemory`.
 
 ## Masks
 
@@ -315,7 +324,7 @@ Luminosity and Color Range are **not spatial**: they select by the picture's own
 
 The Masks list holds at most 16 masks (`kMaxMasks`) and each mask at most 6 parts (`kMaxMaskParts`). The brush, polygon and object maps are cached, and `clearMaskCaches()` empties all of them (brush maps, polygon maps, and the warped and grown object maps).
 
-**Object selection.** An Object mask's coverage bitmap comes from a segmenter that runs on the object-selection worker (`SegmentRequest` / `SegmentResult` in `app/segmentation.hpp`, a `LatestWorker`), and the choice between engines is made **at run time**, in `segmentObject()` in `app/segmentation.hpp`:
+**Object selection.** An Object mask's coverage bitmap comes from a segmenter that runs on the object-selection worker (`SegmentRequest` / `SegmentResult` and the `SegmentWorker`, a `LatestWorker`, in `workers/segment_job.hpp`; the UI glue is `app/segmentation.hpp`), and the choice between engines is made **at run time**, in `segmentObject()`:
 
 - The first time it runs it tries to load MobileSAM (`mask/sam_segmenter.hpp`, ONNX Runtime) from `$LITEROOM_MODELS`, else a `models` folder next to the executable (CMake copies `models/` there for ONNX builds). If that works, the pane shows "Engine: MobileSAM".
 - If it does not (the project was configured without `-DLITEROOM_ONNX=ON`, or the model files are missing or unusable), the whole session falls back to a basic color-grow selection (`segmentObjectWand`, built on `mask/seg_basic.hpp`) and the pane says why and which folder it looked in. The choice is made once and kept.
@@ -334,7 +343,7 @@ Presets follow the same rules as the rest of the engine:
 - **A plain value, in a plain header.** `io/preset.hpp` holds the `Preset` struct and its file helpers. It has no window and no editor state, and a unit test needs no UI.
 - **Saved the same way as edits.** A preset file reuses the sidecar's writers and readers, so it is validated and clamped just like a saved-edits file: a damaged or hand-edited preset can never put the editor in a state its own UI could not reach. See [sidecar-format.md](sidecar-format.md#presets-a-related-file).
 - **Applied through `AdjustmentSet`.** `applyPreset` replaces the look and is one undo step, labelled `Preset: <name>` in History. A step stores a full copy of the look, so deleting the preset file later never changes a picture or its history. See [undo-and-history.md](undo-and-history.md#presets).
-- **Nothing geometric is touched.** Because a preset holds no crop, rotation or masks, applying one never goes through the `GeoFrame`, the geometry worker or the mask caches. It only changes values the normal render path already reads, so the picture is redrawn like any other adjustment-only change: synchronously for small photos, on the background render worker for large ones (it is not a slider drag, so the fast preview path is not used).
+- **Nothing geometric is touched.** Because a preset holds no crop, rotation or masks, applying one never goes through the `GeoFrame`, the geometry worker or the mask caches. It only changes values the normal render path already reads, so the picture is redrawn like any other adjustment-only change: synchronously for small photos; for large ones the cheap preview is shown at once as a stand-in (`updatePreviewFromAdjustments`) and the full-resolution picture comes from the background render worker, exactly as after a slider drag, except that no drag is in progress.
 
 The Presets pane (`app/presets.hpp` and `app/panes/presets_pane.hpp`) is a thin layer over this: a list of the files in the presets folder, a name field and a Save button. The list is a cache, re-read when the pane is opened and after a save or delete, never per frame. For the per-function details see `preset.hpp` in [headers.md](headers.md#presethpp).
 
@@ -344,7 +353,7 @@ A **3D LUT** (a `.cube` file) is a color lookup table: it maps every RGB value o
 
 - **The table is a plain value.** `color/lut3d.hpp` holds `Lut3D` (a float grid of 2 to 65 points per axis, in the picture's own 0..255 scale, together with the file's input domain) and the lookup. The lookup is **tetrahedral**: each grid cell is cut into six tetrahedra along its main diagonal and the output is linear in each. Unlike trilinear interpolation this keeps the gray axis exactly gray (a LUT that maps grays to grays does not pick up a color cast between grid points) and reproduces any table that is affine inside a cell exactly.
 - **A file is parsed strictly.** `io/lut_cube.hpp` reads 3D `.cube` files and nothing else: a wrong number of entries, a non-finite or absurd value, an unknown keyword, a keyword after the data, a size outside 2..65, or a 1D LUT is an error with a line number, never a guess. Numbers are read with `std::from_chars`, so a decimal-comma locale cannot change what a file means.
-- **An edit stores a name, not a table.** The picture's LUT is a `LutRef`: the library name and a 64-bit hash of the file's bytes taken when it was chosen. A 65³ table is about 7 MB of text; stored in the sidecar it would be repeated in every one of the 200 undo steps, the 20 named snapshots, and every preset. A name and a hash are about 60 bytes. The price is that the file must still be in the library when the picture is opened, and the rules for that are below.
+- **An edit stores a name, not a table.** The picture's LUT is a `LutRef`: the library name and a 64-bit hash of the file's bytes taken when it was chosen. A 65³ table is about 6 MB of text; stored in the sidecar it would be repeated in every one of the 200 undo steps, the 20 named snapshots, and every preset. A name and a hash are about 60 bytes. The price is that the file must still be in the library when the picture is opened, and the rules for that are below.
 - **The library** (`io/lut_library.hpp`) is a folder of `.cube` files (`%APPDATA%\Literoom\luts` on Windows, `$XDG_CONFIG_HOME/literoom/luts` or `~/.config/literoom/luts` elsewhere), at most 100 files, each at most 16 MiB. *Importing* validates a file by parsing it, then copies its bytes unchanged under a cleaned name (a taken name gets `-2`, `-3`; the same bytes again reuse the file). `acquireLut(ref)` turns a `LutRef` into a shared, immutable table through a small mutex-guarded cache (four tables, failures remembered so a missing file costs one check, not one per slider frame), and says how it went: `Ok`, `HashChanged`, `Missing` or `Unreadable`. The table is parsed on the calling thread the first time it is needed (roughly 150 ms for the largest, 65³, size in an unoptimized build), then served from the cache.
 - **What the render sees.** `AdjustmentSet::buildColorPass()` resolves the picture's LUT and freezes it with `makeLutPass` into the color pass as a `shared_ptr` to the immutable table plus the amount. So `RenderParams` stays cheap to copy however big the table is, and the worker threads never touch the library. `ColorPass::active` includes the LUT, so the fast path is not taken when it is in play.
 - **When the library and the edit disagree.** `Ok` is the normal case. `HashChanged` (the file has the same name but other bytes) still applies the file; the status bar says so when the picture is opened. `Missing` and `Unreadable` apply nothing and keep the reference (the picture opens without the look, the LUTs pane says why, and putting the file back restores it). **Batch export is stricter**, like it is for an unusable sidecar: a picture whose LUT is in use (amount above 0) but missing or unreadable is *skipped with a reason* rather than exported without its look.
@@ -382,8 +391,8 @@ There are two export paths, and they are built differently on purpose.
 
 Rules both paths share:
 
-- **JPEG** goes through one shared function, `saveJpegFile`, that both paths call. It encodes to memory, so the source photo's metadata can be spliced in before the file is written (`embedSourceMetadata`) and then written atomically. The **ICC profile always** comes along (the editor converts no pixels, so a Display P3 picture exported without its profile would look dull everywhere); the **EXIF block** only when Keep Metadata is on. The EXIF splice resets the orientation (the pixels are already upright), erases the embedded thumbnail and fixes the size fields. GPS is carried over unless Remove GPS is on, which only counts when Keep Metadata is on. XMP and IPTC (captions, copyright, develop settings kept in XMP) are **not** carried over, and neither is any EXIF into a PNG (a PNG gets the source's color tags instead, see [Color-space tags](#color-space-tags)). A JPEG side is limited to 65,500 px (`kJpegMaxSide`; the limit is checked on the *final* size, so turn on Resize or export PNG for larger).
-- **Names.** The output is `<stem>-edit.jpg` or `.png`, written to the chosen folder. A virtual copy is exported from the real file behind it (`vcImageOf`) and its stem gets `-copy<n>`.
+- **JPEG** goes through one shared function, `saveJpegFile` (defined in `workers/export_worker.hpp`), that both paths call. It encodes to memory, so the source photo's metadata can be spliced in before the file is written (`embedSourceMetadata`) and then written atomically. The **ICC profile always** comes along (the editor converts no pixels, so a Display P3 picture exported without its profile would look dull everywhere); the **EXIF block** only when Keep Metadata is on. The EXIF splice resets the orientation (the pixels are already upright), erases the embedded thumbnail and fixes the size fields. GPS is carried over unless Remove GPS is on, which only counts when Keep Metadata is on. XMP and IPTC (captions, copyright, develop settings kept in XMP) are **not** carried over, and neither is any EXIF into a PNG (a PNG gets the source's color tags instead, see [Color-space tags](#color-space-tags)). A JPEG side is limited to 65,500 px (`liteui_image::kJpegMaxSide`, tested with `jpegSizeOk`; the limit is checked on the *final* size, so turn on Resize or export PNG for larger).
+- **Names.** The batch writes `<stem>-edit.jpg` or `.png` into the chosen folder; the single export suggests the same name in its save dialog, and the file name the user ends up with decides the format. A virtual copy is exported from the real file behind it (`vcImageOf`) and its stem gets `-copy<n>`.
 
 Rules that make the batch stricter than the editor:
 
@@ -405,8 +414,8 @@ The editor converts no pixels: it edits a picture's numbers as they are and trea
 | JPEG | JPEG | the ICC profile is always spliced in by `embedSourceMetadata`, even with Keep Metadata off |
 | PNG | JPEG | **not carried**: the PNG's profile is deflate-compressed and reading it would need an inflater; the status bar says so (single export) |
 
-- **Fresh PNGs come out untagged.** libpng writes no color chunks, but WIC always writes its own `gAMA` and `cHRM`, so both PNG encoders strip them on Windows (`insertColorIntoFile` with an empty `PngColor`); the source's tags, if any, are then the only ones the file carries.
-- **Both export paths do it.** The single export and the batch `exportPicture` call `carryColorToPng` after writing a PNG (8- or 16-bit), and ignore its result: the export is valid either way.
+- **Fresh PNGs come out untagged.** LiteUI's libpng backend writes no color chunks, but WIC always writes its own `gAMA` and `cHRM`, so on Windows `dropEncoderColor` (`insertColorIntoFile` with an empty `PngColor`) strips them right after `liteui_image::encodePng`; the source's tags, if any, are then the only ones the file carries.
+- **Both export paths do it.** The single export and the batch `exportPicture` call `color_tag::dropEncoderColor` and then `carryColorToPng` after writing a PNG (8- or 16-bit), and ignore their results: the export is valid either way.
 - **The Info pane and the status bar** show what the open file says (`state.colorTag`, from `colorTagOf`, read once per opened picture): for example "sRGB (embedded profile)" or "Display P3 (embedded profile, not sRGB)". A file tagged as something other than sRGB is still shown as sRGB; the status says it was not converted.
 - **Everything is read defensively.** A chunk with a wrong size or a bad CRC is skipped, an ICC profile over 16 MiB is refused, and a PNG whose first image data lies beyond the first 1 MiB is left untagged rather than rewritten.
 
@@ -419,7 +428,7 @@ A picture's **rating** (0 to 5 stars), **flag** (pick / reject) and **color labe
 - **The open picture** keeps its value in `state.meta`, mirrored into its filmstrip entry, and saved with the rest of the sidecar when `state.metaDirty` is set.
 - **A command** (`applyMetaPatch`, a `MetaPatch` of only the fields it changes) changes the open picture at once. If other pictures are selected in the filmstrip it changes them too, on the **Sync Settings worker** (a `SyncJob` with `metaOnly` set, patching each sidecar with `sidecarPatchMeta`), and the strip updates when the batch finishes. The open picture is never in that batch, so it cannot race with autosave. "Choose the value it already has to clear it" is decided from the open picture and then applied to all of them alike.
 - **Saved only when it differs from the default**, so a picture that was never rated has no `meta` key at all. Loading is as strict as for edits: an out-of-range rating is clamped and an unknown flag or label name becomes "none". Any code that rewrites a sidecar (Sync Settings, the meta patch) must write `meta` and the snapshots back, or it would drop them; `sidecarReadForRewrite` hands them to it for that reason.
-- **The filmstrip learns other pictures' values from the thumbnail worker.** `ThumbWorker` reads each picture's sidecar with `sidecarScan`, which returns whether it holds real edits (the dot) and its `PhotoMeta`, without loading the edits. A sidecar that exists but is unreadable or over 64 MB counts as edited, with no meta. A virtual copy's thumbnail is not decoded at all (it shows its original's); only its sidecar is read.
+- **The filmstrip learns other pictures' values from the thumbnail worker.** `ThumbWorker` reads each picture's sidecar with `sidecarScan`, which returns whether it holds real edits (the dot) and its `PhotoMeta`, without loading the edits. A sidecar that exists but is unreadable or over 64 MiB counts as edited, with no meta. The file itself is read in one place, `readSidecarFile` in `io/sidecar_file.hpp` (shared by the editor, Sync Settings, the thumbnail worker and batch export), which tells absent from unreadable so that nobody rebuilds a sidecar over a real one. A virtual copy's thumbnail is not decoded at all (it shows its original's); only its sidecar is read.
 - **The filter bar** at the top of the filmstrip holds a `MetaFilter` (minimum rating, accepted flags, accepted labels): every switched-on criterion must hold, and within flags or labels any chosen value matches. Choosing the rating already set switches that criterion off.
 
 The **Info pane** shows the open picture's camera data. `io/exif.hpp` does the byte-level work on a buffer, bounds-checking every read (a damaged file just yields "no metadata"), and `io/image_meta.hpp` is the glue to files: `photoInfoOf` fills an `exif::PhotoInfo` (make, model, lens, date, ISO, shutter, aperture, focal length) from the first 256 KiB of a JPEG, held in `state.photoInfo` and read through `currentPhotoInfo()`; `exifOrientationOf` gives the rotation that `image_source` applies; `embedSourceMetadata` is the splice used by JPEG export. All three are JPEG only (another format gives an empty result), GPS is never read for the Info pane, and a virtual copy's path is resolved to the real file first. They are UI-free and read the file, never the editor state. `io/minijson.hpp` is the small JSON reader and writer under the sidecar, presets and photo meta, so none of them depends on an outside library.
@@ -438,7 +447,7 @@ The UI side lives in `app/wb_picker.hpp` and is small:
 - **Which pixels it reads.** Not the shown picture. White balance runs *after* the tone tables, so the spot's color has to be taken where the color pass would receive it: `state.source` (what the adjustments run on) through the current `buildChannelLuts()`, before any white balance. That makes the answer independent of the Temperature and Tint already set, and of Saturation, the Mixer, grading and the Filters, which all come later. The RGB readout under the cursor samples the finished picture, which is why it cannot be reused.
 - **A 5 × 5 patch** (`kWbPatchRadius = 2`) is averaged around the click, so one noisy pixel cannot decide the result. Fully transparent pixels (the empty corners of a straightened picture) are skipped.
 - **Armed state.** `state.wbPicking` is set by the button or the W key and read through `wbPickerActive()`, which also clears it the moment it stops making sense: another pane is open, no picture is shown, or Before / After is on. Esc cancels it, and a newly opened picture disarms it. A click while armed goes to `wbPress` before the crop and mask tools, which only act in their own panes anyway.
-- **One pick per arming.** A successful pick (or "already set") disarms the picker. A click that cannot be used (outside the picture, too dark, clipped) keeps it armed with a message, so you can try another spot.
+- **One pick per arming.** A successful pick (or "already set") disarms the picker. A click that cannot be used keeps it armed, so you can try another spot: a spot that is too dark or clipped gets a message, while a click outside the picture (or on a patch with no visible pixel) is ignored without one.
 - **Not while the geometry worker is busy.** `state.source` still describes the previous geometry then, so `wbPress` waits (see [threading.md](threading.md#the-geometry-worker-rebuilds-everything)).
 - **Global edit only.** Masks keep their own Temperature and Tint; the picker never touches them.
 
@@ -487,11 +496,13 @@ Workers never read `state` and never call LiteUI. They receive an immutable pict
 
 ## Tests and the safety net
 
-The engine has no UI, so every header has its own test file: 54 `.inc` files in `tests/cases/` (one per engine header, plus `lut_render`, which tests the LUT through the renderer), all included into one translation unit, `tests/literoom_test.cpp`, that is built as the single Catch2 executable `literoom_test`. Two more programs stand apart (the golden render test and the LUT-pane test, below). They are built and run with the CMake presets from the repository root (`ctest --preset gcc-release`, or `msvc-release` on Windows). How to run them, what each one covers and where a new one belongs are in [testing.md](testing.md).
+The engine has no UI, so every header has its own test file: 58 `.inc` files in `tests/cases/` (one per engine header except `sidecar_file.hpp`, plus `lut_render`, which tests the LUT through the renderer), all included into one translation unit, `tests/literoom_test.cpp`, that is built as the single Catch2 executable `literoom_test`. Three more programs stand apart (the golden render test, the LUT-pane test and the ODR check, below), and a `header_check` test compiles every header on its own. They are built and run with the CMake presets from the repository root (`ctest --preset gcc-release`, or `msvc-release` on Windows). How to run them, what each one covers and where a new one belongs are in [testing.md](testing.md).
 
-Four things shape how the code is organized:
+Six things shape how the code is organized:
 
-- **Layers are enforced by the build.** `src/` is the only include path (the test targets add `tests/` for the `.inc` files and `check.hpp`), so a test includes a header exactly as the app does. Headers are picked up with a `CONFIGURE_DEPENDS` glob, and a new test is a new `.inc` plus one `#include` in `literoom_test.cpp`: nothing to edit in `CMakeLists.txt`.
+- **Layers are enforced by the build.** `src/` is the only include path (the test targets add `tests/` for the `.inc` files and `check.hpp`), so a test includes a header exactly as the app does. Headers are picked up with a `CONFIGURE_DEPENDS` glob, and a new test is a new `.inc` plus one `#include` in `literoom_test.cpp`: nothing to edit in `CMakeLists.txt` (and a `.inc` that is not included fails the configure step, because its tests would silently never run).
 - **The golden render test.** It compiles `src/main.cpp` itself (with `main()` renamed) and fingerprints every render scenario: sliders, masks, geometry, undo, the sidecar, the histogram. It is the net for refactoring the UI code under `app/` (compiled through `main.cpp`), which the unit tests cannot reach. The fingerprints are float-exact, so there is one golden file per compiler and configuration (`tests/golden/render_<compiler>_<config>.txt`), the test never runs under sanitizers, and a missing file makes it report "skipped" (exit code 77) rather than failed (`ctest -LE golden` leaves it out). It renders 8-bit pictures only.
 - **The LUT-pane test.** `tests/lut_pane_test.cpp` also compiles `main.cpp` itself and drives the LUTs pane's logic against a real temp library, the real preview worker and the real renderer, on the `check.hpp` harness. Its CTest label is `threaded`, like the Catch2 cases that start threads (`ctest -L threaded --repeat until-fail:50` shakes out timing flakiness).
 - **`render_bytes.hpp` is a test reference.** `cases/render_core.inc` compares the float pipeline against it, and it holds the only tests of the 16-bit paths, so deleting it removes that reference.
+- **The ODR check.** `literoom_odr_test` (label `odr`, option `LITEROOM_ODR_TEST`, on by default) is one executable of two translation units that each include the whole app. It fails to link if a header defines something that is neither `inline` nor `static`, and reports "TWO COPIES" at run time if a `static` object came back (two `state`s, two render workers). It compiles the app twice, so `-DLITEROOM_ODR_TEST=OFF` skips it for quick local builds. It is never sanitized.
+- **The header check.** Every `src/**/*.hpp` must compile as its own translation unit. The `header_check` target (excluded from the normal build) does it, and the `literoom_header_check` test (label `headers`) builds it: `ctest -L headers --output-on-failure`.

@@ -403,14 +403,6 @@ if(LITEROOM_TESTS)
     #                            main(): it compares what both units see
     #   tests/odr_second_tu.cpp  includes src/main.cpp again, without the liteui
     #                            implementation (-> LITEROOM_NO_LITEUI_IMPL)
-    # Two failures are possible, and both are the point:
-    #   * link error "multiple definition of ...": something in a header is neither
-    #     `static` nor `inline` (a plain function or variable definition);
-    #   * "TWO COPIES" at run time: a `static` came back into a header.
-    # Fix either by making the definition `inline` (see tools/inlinify_headers.py).
-    # Compiles the whole app twice, so it is the slowest target after the editor
-    # itself: -DLITEROOM_ODR_TEST=OFF skips it for quick local builds. CI keeps it ON.
-    # Never sanitized: it runs no editor code, only compares addresses.
     if(LITEROOM_ODR_TEST)
         add_executable(literoom_odr_test
             tests/odr_first_tu.cpp
