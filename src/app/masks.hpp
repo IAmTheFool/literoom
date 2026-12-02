@@ -13,7 +13,7 @@
 
 #include "app/constants.hpp"     // kMasksActivity, kMaskPanelPad
 #include "app/state/state.hpp"
-#include "app/render_update.hpp" // updateImageFromAdjustments
+#include "app/controller/controller.hpp" // controller.editor.refreshImage
 #include "core/geometry.hpp"     // GeoFrame
 #include "mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,
                                  // kMaxMaskParts, sanitizeMaskName
@@ -250,7 +250,7 @@ inline void maskEditDiscrete(const std::function<void(Mask &)> &fn) {
   if (i < 0)
     return;
   maskEdit(i, fn, -1);
-  updateImageFromAdjustments();
+  controller.editor.refreshImage();
   state.editor.markDirty();
 }
 

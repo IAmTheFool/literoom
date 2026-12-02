@@ -22,7 +22,7 @@
                                // maskHit, linearHit, rectHit, kMaskHit*
 #include "app/masks.hpp" // brushInView, radialInView, linearInView, rectInView,
     // polygonInView, edit*InView, maskToolActive, maskTintColor
-#include "app/render_update.hpp"  // enterDrag
+#include "app/controller/controller.hpp" // controller.editor.beginDrag
 #include "app/virtual_copies.hpp" // objectPress
 #include "core/geometry.hpp"      // GeoFrame
 #include "edit/render_params.hpp" // RenderParams, buildMaskPasses
@@ -92,7 +92,8 @@ inline void brushBegin(float px, float py) {
   state.editor.mask.drag = MaskUi::Drag::Paint;
   state.editor.mask.lastX = state.editor.mask.curX = px;
   state.editor.mask.lastY = state.editor.mask.curY = py;
-  enterDrag(false); // recompute on the cheap preview path while held
+  controller.editor.beginDrag(false); // recompute on the cheap preview path while
+                                      // held
   state.editor.markAdjustDirty();
   state.editor.markDirty();
 }
@@ -129,7 +130,7 @@ inline void brushDragTo(float px, float py) {
         kMaskCtlBrush);
     u.lastX = px;
     u.lastY = py;
-    enterDrag(false);
+    controller.editor.beginDrag(false);
     state.editor.markAdjustDirty();
   }
   state.editor.markDirty(); // the cursor ring follows the pointer
@@ -401,7 +402,8 @@ inline void maskDrag(float lx, float ly) {
       : d == MaskUi::Drag::ResizeY ? kMaskCtlResizeY
       : d == MaskUi::Drag::LinEnd  ? kMaskCtlLinEnd
                                    : kMaskCtlLinStart);
-  enterDrag(false); // recompute on the cheap preview path while held
+  controller.editor.beginDrag(false); // recompute on the cheap preview path while
+                                      // held
   state.editor.markAdjustDirty();
   state.editor.markDirty(); // the overlay follows the pointer
 }

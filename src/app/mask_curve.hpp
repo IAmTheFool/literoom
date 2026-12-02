@@ -13,7 +13,7 @@
 #include "app/state/state.hpp"
 #include "app/mask_effects.hpp"   // kMaskCurveSizePx, kMaskCtlCurve
 #include "app/masks.hpp"          // selMask, selectedMask, maskEdit
-#include "app/render_update.hpp"  // enterDrag
+#include "app/controller/controller.hpp" // controller.editor.beginDrag / endDrag
 #include "app/widgets.hpp"        // bindDrag
 #include "color/curves.hpp"       // CurvePoint, CurvePoints, CurveChannel, kCurveChannelCount,
                                   // kCurveMaxPoints, curveInsert, curveMovePoint,
@@ -101,7 +101,8 @@ inline void maskCurveDrag(float lx, float ly) {
   if (pts == before)
     return;
   maskCurveCommit(pts, true);
-  enterDrag(false); // switches recompute+paint to the preview path
+  controller.editor.beginDrag(false); // switches recompute+paint to the preview
+                                      // path
   state.editor.markAdjustDirty();
 }
 
@@ -109,11 +110,7 @@ inline void maskCurveEnd() {
   state.ui.maskPane.curveActive = -1;
   state.ui.maskPane.curveUiDirty = true;
   state.editor.adjust.endMaskEdit();
-  if (state.editor.dragging) { // leave preview mode: one full-resolution recompute
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
-  }
+  controller.editor.endDrag(); // leave preview mode: one full-resolution recompute
 }
 
 inline void maskCurveRightPress(float lx, float ly) {

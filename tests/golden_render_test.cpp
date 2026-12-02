@@ -1409,7 +1409,7 @@ namespace golden
   }
 
   // ------------------------------------------------ histogram and clip overlay
-  // computeHistogram() (main.cpp) reads the editor state, so these scenarios
+  // controller.ui.computeHistogram() reads the editor state, so these scenarios
   // drive it through `state`: the picture on screen, the overlay switches, the
   // mid-drag preview. They fingerprint the four histograms, the clip bits and
   // the overlay picture, i.e. everything histogram.hpp produces.
@@ -1451,7 +1451,7 @@ namespace golden
     state.ui.analysis.clipHighlightsOn = (flags & 2) != 0;
     state.ui.analysis.clipPerChannel = (flags & 4) != 0;
     state.ui.analysis.histStale = true;
-    computeHistogram();
+    controller.ui.computeHistogram();
     histogramRecord(name);
   }
 
@@ -1525,7 +1525,7 @@ namespace golden
     state.editor.image.reset();
     state.ui.analysis.histStale = true;
     state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
-    computeHistogram();
+    controller.ui.computeHistogram();
     histogramRecord("histogram/no_image");
 
     // While a drag is in progress the preview stands in for the picture.
@@ -1535,7 +1535,7 @@ namespace golden
     state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
     state.ui.analysis.clipPerChannel = false;
     state.ui.analysis.histStale = true;
-    computeHistogram();
+    controller.ui.computeHistogram();
     histogramRecord("histogram/preview_dragging");
 
     // Leave the shared state as the other scenarios expect it.

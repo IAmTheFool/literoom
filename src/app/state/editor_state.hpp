@@ -200,11 +200,13 @@ struct EditorState {
                                       // this is what's drawn and exported
   std::string imagePath;              // full path of the opened file
   exif::PhotoInfo
-      photoInfo; // its camera data (Info pane); see currentPhotoInfo()
+      photoInfo; // its camera data (Info pane); see
+                 // EditorController::currentPhotoInfo()
   uint64_t photoInfoSerial =
       ~uint64_t{0};             // the imageSerial photoInfo was read for
   color_tag::ColorTag colorTag; // what the open file says its color space is
-                                // (Info pane); see currentColorTag()
+                                // (Info pane); see
+                                // EditorController::currentColorTag()
   uint64_t colorTagSerial =
       ~uint64_t{0}; // the imageSerial colorTag was read for
   bool colorNoticePending =
@@ -216,7 +218,7 @@ struct EditorState {
   // display. What the user sees ("100%") is device-based: zoomDev is device
   // pixels per image pixel, so 100% really is one image pixel per physical
   // pixel (pixel-exact), and zoom = zoomDev / dpr. Change them only through
-  // applyZoomDev() / setZoom() / setDpr().
+  // applyZoomDev() / EditorController::setZoom() / setDpr().
   float zoom = 1.0f;
   float zoomDev = 1.0f;
   float dpr = 1.0f; // device pixels per logical unit (LiteUI::contentScale())
@@ -224,15 +226,16 @@ struct EditorState {
   AdjustmentSet adjust;      // current slider values + their undo/redo history
   uint64_t sidecarSaved = 0; // adjust.version() at the last sidecar save / load
   PhotoMeta meta;            // the open picture's rating / flag / color label
-                             // (not an edit: no undo step, see ratePhoto)
+                             // (not an edit: no undo step, see EditorController::ratePhoto)
   bool metaDirty = false;    // meta changed since the last sidecar save / load
   SnapshotList snapshots;    // the open picture's named snapshots: saved in its
-                             // sidecar, not edits (see addSnapshot)
+                             // sidecar, not edits (see EditorController::addSnapshot)
   bool snapshotsDirty =
       false; // snapshots changed since the last sidecar save / load
   bool sidecarBlocked =
       false; // the open picture's saved-edits file exists but could not be
-             // read (see loadSidecar): saveSidecar must not replace it
+             // read (see EditorController::loadSidecar): saveSidecar
+             // must not replace it
 
   CompareMode compare = CompareMode::Off; // Before / After view
   float splitPos = 0.5f; // Split view: line position, 0..1 of width
@@ -302,7 +305,8 @@ struct EditorState {
 
   // White-balance picker (a button in the Adjust pane, key W). While armed, one
   // click on the picture sets Temperature and Tint so that spot turns gray.
-  // Read it through wbPickerActive(), which also drops it when it no longer
+  // Read it through EditorController::wbPickerActive(), which also drops it when
+  // it no longer
   // applies.
   bool wbPicking = false;
 };

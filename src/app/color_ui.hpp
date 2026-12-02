@@ -14,7 +14,7 @@
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
 #include "app/constants.hpp"        // mixBandColor(), kColorTextMuted
 #include "app/state/state.hpp"
-#include "app/render_update.hpp"    // enterDrag()
+#include "app/controller/controller.hpp" // controller.editor.beginDrag / endDrag
 #include "app/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()
 #include "color/color_grade.hpp"    // ColorGrade, GradeWheel, GradeRange, kGradeRangeCount, gradeHueToRgb()
 #include "color/color_mix.hpp"      // MixChan, mixBandName(), kMixMin, kMixMax
@@ -122,11 +122,7 @@ inline void gradeEdit(const std::function<void(ColorGrade &)> &fn, int key) {
 // Leaves the low-res drag preview and asks for one full-resolution render.
 inline void gradeEndDrag() {
   state.editor.adjust.endGradeEdit();
-  if (state.editor.dragging) {
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
-  }
+  controller.editor.endDrag();
 }
 
 // A slider bound to one field (hue / sat / lum) of one wheel.
@@ -182,7 +178,8 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
         range);
     state.ui.grade.active = range;
     if (drag)
-      enterDrag(false); // switches recompute+paint to the preview path
+      controller.editor.beginDrag(false); // switches recompute+paint to the
+                                          // preview path
     state.editor.markAdjustDirty();
   };
   bindDrag(

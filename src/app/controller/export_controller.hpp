@@ -177,7 +177,7 @@ public:
     }
   }
 
-  // Polled once per frame from flushPendingAdjust.
+  // Polled once per frame from pumpFrame() (controller.hpp).
   void collectExportJob() {
     if (!run_.active)
       return;

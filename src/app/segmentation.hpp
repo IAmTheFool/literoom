@@ -52,13 +52,8 @@ inline void adoptSegment(SegmentWorker::Result &&r) {
   state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
 }
 
-// Polled once per frame from flushPendingAdjust.
+// Polled once per frame from EditorController::pump().
 inline void collectSegmentJob() {
   if (auto r = workers().segment.collect())
     adoptSegment(std::move(*r));
 }
-
-// Swaps a finished decode into the editor (UI thread only).
-inline void filmMarkEdited(const std::string &path); // filmstrip (below)
-inline int filmViewPos(int i);                       // filmstrip (below)
-inline void filmApplyMeta(const std::string &path, const PhotoMeta &m); // ditto

@@ -24,7 +24,8 @@
     // kColorDividerHover, kColorWhite, kTitlebarH,
     // kTrackFill, kTrackEdge, kThumbFill, kThumbEdge
 #include "app/state/state.hpp"
-#include "app/render_update.hpp" // enterDrag
+#include "app/controller/controller.hpp" // controller.editor (beginDrag / endDrag),
+                                         // controller.ui (menus)
 #include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
 
 // ---------------- Small reusable pieces ----------------
@@ -36,10 +37,6 @@
 // holds each view under the pointer that has onPointerDown OR a click handler,
 // so a view with only onClick does not stop a press from reaching an ancestor's
 // onPointerDown.
-
-// Closes the open titlebar dropdown. Presses that stopPropagation() never reach
-// the workspace's own "close the menu" handler, so they call this themselves.
-inline void closeMenus() { state.ui.openMenu = -1; }
 
 // A press on this view belongs to it alone. Used on titlebar widgets: without
 // it the press would bubble to the titlebar's onPointerDown, which closes menus
@@ -100,7 +97,8 @@ inline void bindDrag(View &v, std::function<void(float, float)> press,
   v.onPointerDown = [owner, press, rightPress](PointerEvent &e) {
     e.stopPropagation(); // this view owns the press (no ancestor handlers)
     if (e.button == MouseButton::Left) {
-      closeMenus(); // ...so the workspace's close-the-menu handler won't see it
+      controller.ui.closeMenus(); // ...so the workspace's close-the-menu handler
+                                  // won't see it
       if (*owner)
         return; // another pointer is already dragging this view
       *owner = e.pointerId;
@@ -168,7 +166,7 @@ inline View menuButton(const std::string &label, int id,
   btn.style.backgroundColor = std::function<Color()>([id] {
     return state.ui.openMenu == id ? kColorMenuHover : kColorTransparent;
   });
-  btn.onClick = [id] { state.ui.openMenu = (state.ui.openMenu == id) ? -1 : id; };
+  btn.onClick = [id] { controller.ui.toggleMenu(id); };
   swallowPress(
       btn); // also covers the dropdown rows (they are btn's descendants)
 
@@ -205,7 +203,7 @@ inline View menuButton(const std::string &label, int id,
     std::function<void()> action = item.action;
     row.onClick = [action] {
       action();
-      state.ui.openMenu = -1;
+      controller.ui.closeMenus();
     };
 
     Text t;
@@ -438,7 +436,8 @@ inline View buildSliderRow(const SliderSpec &spec) {
       state.editor.markDirty(); // just repaint (an overlay may show the setting)
       return;
     }
-    enterDrag(s.isAngle); // switches recompute+paint to the preview path
+    controller.editor.beginDrag(s.isAngle); // switches recompute+paint to the
+                                            // preview path
     // Cheap: just records the new value and asks for a recompute before
     // the next frame paints (see canvasDirtySource) — doesn't itself touch
     // a single pixel, so it stays fast no matter how often the drag fires.
@@ -451,11 +450,7 @@ inline View buildSliderRow(const SliderSpec &spec) {
   auto thumbEnd = [s] {
     if (s.onEnd)
       s.onEnd();
-    if (!state.editor.dragging)
-      return;
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
+    controller.editor.endDrag(); // no-op unless a drag was running
   };
   bindDrag(thumb, thumbPress, thumbDrag, thumbEnd, nullptr, Cursor::Grab,
            Cursor::Grabbing);

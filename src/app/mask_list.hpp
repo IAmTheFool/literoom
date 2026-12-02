@@ -7,7 +7,7 @@
 
 #include "app/state/state.hpp"
 #include "app/masks.hpp"          // selMask, selPart, selectedMask, selectMask, maskEditDiscrete
-#include "app/render_update.hpp"  // updateImageFromAdjustments
+#include "app/controller/controller.hpp" // controller.editor.refreshImage / endDrag
 #include "app/virtual_copies.hpp" // newMaskShape, objectPrefetch
 #include "mask/mask.hpp"          // Mask, MaskSet, MaskPart, MaskOp, MaskType, limits
 
@@ -29,7 +29,7 @@ inline void duplicateSelectedMask() {
   state.editor.adjust.setMasks(ms, -1);
   selectMask(i + 1);
   state.editor.mask.part = 0;
-  updateImageFromAdjustments();
+  controller.editor.refreshImage();
   state.editor.markDirty();
 }
 
@@ -44,7 +44,7 @@ inline void moveSelectedMask(int dir) {
   std::swap(ms[static_cast<size_t>(i)], ms[static_cast<size_t>(j)]);
   state.editor.adjust.setMasks(ms, -1);
   selectMask(j);
-  updateImageFromAdjustments();
+  controller.editor.refreshImage();
   state.editor.markDirty();
 }
 
@@ -94,7 +94,7 @@ inline void addPart(MaskType t) {
   state.editor.adjust.setMasks(ms, -1);
   state.editor.mask.part = static_cast<int>(m.parts.size()) - 1;
   state.editor.maskShowTint = true;
-  updateImageFromAdjustments();
+  controller.editor.refreshImage();
   state.editor.markDirty();
 
   if (t == MaskType::Object)
@@ -126,14 +126,10 @@ inline void removeSelectedPart() {
 }
 
 // A drag on the canvas or a mask slider ended: leave the low-res preview and
-// ask for one full-resolution render (same job as gradeEndDrag).
+// ask for one full-resolution render (EditorController::endDrag, as gradeEndDrag).
 inline void maskEndDrag() {
   state.editor.mask.drag = MaskUi::Drag::None;
   state.editor.adjust.endMaskEdit();
-  if (state.editor.dragging) {
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
-  }
+  controller.editor.endDrag();
 }
 

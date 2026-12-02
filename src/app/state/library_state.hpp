@@ -49,7 +49,7 @@ struct FilmStrip {
                              // thumbnail was last (re)made
   MetaFilter filter;         // the filter bar's state (rating / flag / label)
   std::vector<int> view;     // indices into `files` the strip shows, ascending
-                             // (see filmRebuildView)
+                             // (see LibraryController::rebuildView)
 };
 
 struct LibraryState {

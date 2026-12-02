@@ -938,7 +938,7 @@ public:
 
   // Half-width of the square patch averaged around the click: 2 = 5 x 5 pixels,
   // so one noisy pixel cannot decide the result. (Same value as kWbPatchRadius in
-  // app/wb_picker.hpp, which this replaces.)
+  // the old app/wb_picker.hpp, which this replaced.)
   static constexpr int kWbPatchRadius = 2;
 
   // True while the picker is armed and still makes sense. It only works in the

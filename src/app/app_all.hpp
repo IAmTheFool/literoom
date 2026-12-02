@@ -15,10 +15,10 @@
 
 #include "liteui.hpp"
 
-#include "app/canvas_view.hpp"    // setDpr
+#include "app/canvas_view.hpp"    // ViewGeo, paintViewBars
 #include "app/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp"    // flushSidecar
+#include "app/saved_edits.hpp"    // sidecarPath, pictureLabel
 #include "app/startup_checks.hpp" // verifyAdjustmentSpecs
 #include "app/widgets.hpp"        // applyClickCursors
 #include "app/workers.hpp"        // workers(), WorkersShutdownGuard

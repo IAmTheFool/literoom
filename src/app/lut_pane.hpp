@@ -16,17 +16,10 @@
 #include "core/adjustments.hpp" // AdjId
 #include "io/lut_library.hpp" // LutEntry, LutStatus, LutResolved, clearLutCache,
 // lutDir, listLutEntries, acquireLut, importLutFile
-#include "io/minijson.hpp"     // mj::Json
-#include "io/photo_meta.hpp"   // PhotoMeta
-#include "io/sidecar.hpp"      // SidecarHead, SidecarCheck, sidecarCheckText,
-                               // sidecarMetaFromRoot, sidecarSnapshotsFromJson,
-                               // sidecarNeutralEditsDump
-#include "io/sidecar_file.hpp" // SidecarRead, readSidecarFile
 #include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
 #include "app/constants.hpp"    // kLutRows, kLutsActivity
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp"  // sidecarPath
 #include "app/workers.hpp"      // workers().lutPreview
 
 // ---------------- 3D LUTs ----------------
@@ -169,7 +162,7 @@ inline void setLutAmount(float v) {
   lutPreviewsFollow(current);
 }
 
-// Once per frame (flushPendingAdjust): takes in the previews the worker has
+// Once per frame (EditorController::pump): takes in the previews the worker has
 // made, and, with the pane open, starts a new batch when the list or the
 // picture's look has changed since the last.
 inline void pollLutPreviews() {
@@ -347,94 +340,4 @@ inline bool backUpIgnoredSidecar(const std::filesystem::path &sidecar) {
   std::filesystem::copy_file(sidecar, bak,
                              std::filesystem::copy_options::skip_existing, ec);
   return !ec;
-}
-
-// Applies the picture's saved edits, if it has any. Call right after
-// adjust.reset() + setOriginalSize() and BEFORE syncSource(), so the saved
-// crop / rotation is what gets built.
-//
-// A saved-edits file this function can't use must not be lost to the next
-// autosave, which would write the picture's (empty) edits over it. Two kinds:
-//  * UNREADABLE: the file is there but can't be opened, read or checked
-//    (locked by another program, no permission, too big). Its content is
-//    unknown and can't be copied either, so the picture is opened with
-//    state.editor.sidecarBlocked set: nothing may write its sidecar until the picture
-//    is opened again (see the notes in saved_edits.hpp).
-//  * UNUSABLE: the file was read but can't be applied (damaged, written by a
-//    newer Literoom, made for a picture of another size, or its edits don't
-//    parse). It is copied to "<sidecar>.bak" first and the picture opens clean,
-//    as before. Only if even that copy fails does it count as unreadable.
-inline void loadSidecar() {
-  state.editor.sidecarSaved = state.editor.adjust.version(); // pristine unless loaded below
-  state.editor.meta = PhotoMeta{}; // unrated unless the file says so
-  state.editor.metaDirty = false;
-  state.editor.snapshots.clear(); // none unless the file has some
-  state.editor.snapshotsDirty = false;
-  state.editor.sidecarBlocked = false; // set below if the file can't be touched safely
-  dropLutCache(); // a LUT file may have changed since the last picture was open
-
-  const std::filesystem::path sidecar = sidecarPath(state.editor.imagePath);
-
-  // setStatus cuts a message at 110 characters, so the part that matters
-  // comes first.
-  const auto blocked = [&](const std::string &why) {
-    state.editor.sidecarBlocked = true;
-    setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
-              true);
-  };
-  const auto unusable = [&](const std::string &why) {
-    if (backUpIgnoredSidecar(sidecar))
-      setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
-                true);
-    else
-      blocked("can't back up the old file");
-  };
-
-  std::string text, why;
-  switch (readSidecarFile(state.editor.imagePath, &text, &why)) {
-  case SidecarRead::Absent:
-    return;                // no saved edits: the normal case
-  case SidecarRead::Empty: // an empty file holds nothing to lose
-    setStatus("Ignored saved edits: the file is empty", true);
-    return;
-  case SidecarRead::TooBig:
-  case SidecarRead::Unreadable:
-    blocked(why);
-    return;
-  case SidecarRead::Ok:
-    break;
-  }
-  // The reader has closed the file, so the backup below can copy it.
-  SidecarHead head;
-  switch (sidecarCheckText(text, state.editor.original->width, state.editor.original->height,
-                           &head)) {
-  case SidecarCheck::Ok:
-    break;
-  case SidecarCheck::Unparsable:
-    unusable(head.parseError.empty() ? std::string("unreadable")
-                                     : head.parseError);
-    return;
-  case SidecarCheck::Newer:
-    unusable("made by a newer Literoom");
-    return;
-  case SidecarCheck::NoSize:
-  case SidecarCheck::SizeChanged:
-    unusable("the picture's size has changed");
-    return;
-  }
-  const mj::Json &root = head.root;
-  const mj::Json *edits = root.find("edits");
-  if (!edits || !state.editor.adjust.loadJson(*edits)) {
-    unusable("unreadable");
-    return;
-  }
-  state.editor.sidecarSaved = state.editor.adjust.version();
-  state.editor.meta = sidecarMetaFromRoot(root);
-  state.editor.snapshots = sidecarSnapshotsFromJson(
-      root.find("snapshots"), state.editor.original->width, state.editor.original->height);
-  if (edits->dump() !=
-      sidecarNeutralEditsDump()) // a rating alone isn't "edits"
-    setStatus("Restored saved edits", false);
-  noteLutProblem(); // a LUT the library no longer has (or has changed) is worth
-                    // a word
 }

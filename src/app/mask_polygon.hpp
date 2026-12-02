@@ -14,7 +14,7 @@
                                  // maskEdit, maskEditDiscrete, editShapeInView,
                                  // polygonInView, kMaskCtlPolyVertex,
                                  // kMaskCtlPolyMove, kMaskCtlPolyLasso
-#include "app/render_update.hpp" // enterDrag
+#include "app/controller/controller.hpp" // controller.editor.beginDrag
 #include "core/geometry.hpp"     // GeoFrame
 #include "mask/mask.hpp"         // Mask, MaskSet
 #include "mask/mask_polygon.hpp" // PolyPt, PolygonShape, kPolyMaxPoints, polyContains,
@@ -80,7 +80,8 @@ polygonEditPts(int mask, size_t part, int control,
 }
 
 inline void polygonDirty() {
-  enterDrag(false); // recompute on the cheap preview path while held
+  controller.editor.beginDrag(false); // recompute on the cheap preview path while
+                                      // held
   state.editor.markAdjustDirty();
   state.editor.markDirty();
 }

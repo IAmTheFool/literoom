@@ -73,8 +73,8 @@ struct UiState {
     uint32_t histVersion = 0;
 
     // What the pinned canvas above the panes shows; a click on it cycles
-    // Histogram -> Waveform -> Vectorscope (cycleScope). scopeImage is the
-    // waveform or vectorscope picture, rebuilt by computeHistogram() together
+    // Histogram -> Waveform -> Vectorscope (UiController::cycleScope). scopeImage is the
+    // waveform or vectorscope picture, rebuilt by UiController::computeHistogram() together
     // with the histogram; it is null while the histogram itself is showing
     // (and for an empty picture), so the histogram mode costs nothing extra.
     scopes::Kind scopeKind = scopes::Kind::Histogram;
@@ -84,7 +84,7 @@ struct UiState {
     // are the channels (bit 0/1/2 = R/G/B) that have any clipped pixel in the
     // shown picture (drives the triangle colors). clipPerChannel colors the
     // overlay by clipped channel (Shift+J) instead of classic red/blue.
-    // clipOverlay is rebuilt by computeHistogram and is null while both
+    // clipOverlay is rebuilt by UiController::computeHistogram and is null while both
     // overlays are off.
     bool clipShadowsOn = false, clipHighlightsOn = false;
     uint8_t histClipLo = 0, histClipHi = 0;

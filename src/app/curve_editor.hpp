@@ -11,7 +11,7 @@
 #include "liteui.hpp"             // CanvasContext, Color
 #include "app/constants.hpp"      // kCurveSizePx/PadPx/HitPx/PointPx, kColorWhite, kColorDividerHover
 #include "app/state/state.hpp"
-#include "app/render_update.hpp"  // enterDrag()
+#include "app/controller/controller.hpp" // controller.editor.beginDrag / endDrag
 #include "color/curves.hpp"       // CurvePoint(s), CurveChannel, kCurveMaxPoints, kCurveChannelCount,
                                   // curveInsert/MovePoint/Remove, identityCurve, curveToLut
 
@@ -90,7 +90,8 @@ inline void curveDrag(float lx, float ly) {
   if (pts == curveActiveCurve())
     return;
   state.editor.adjust.setCurve(state.ui.curve.channel, pts, true);
-  enterDrag(false); // switches recompute+paint to the preview path
+  controller.editor.beginDrag(false); // switches recompute+paint to the preview
+                                      // path
   state.editor.markAdjustDirty();
 }
 
@@ -98,11 +99,7 @@ inline void curveEnd() {
   state.ui.curve.active = -1;
   state.ui.curve.uiDirty = true;
   state.editor.adjust.endCurveEdit();
-  if (state.editor.dragging) { // leave preview mode: one full-resolution recompute
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
-  }
+  controller.editor.endDrag(); // leave preview mode: one full-resolution recompute
 }
 
 inline void curveRightPress(float lx, float ly) {

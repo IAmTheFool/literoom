@@ -26,10 +26,14 @@
 // controller.ui.recomputeIfStale().
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
-// use it. The panes and the old logic headers are being converted one by one;
-// each controller's file lists the old free functions it replaces. Masks,
-// presets, LUTs, virtual copies and curve editing have no controller yet and
-// still run through their free functions.
+// use it; the panes and the widget headers (widgets, color_ui, curve_editor,
+// the mask files, ...) include it too. The old free-function logic headers
+// (render_update, rotate, crop, export, meta_commands, ...) are gone: what they
+// did is in the four controllers. Masks, presets, LUTs, virtual copies and
+// curve / color editing have no controller yet and still run through their own
+// free functions, which reach the pipeline through controller.editor
+// (beginDrag / endDrag, refreshImage, flushSidecar) and controller.library
+// (insertEntry, removeEntry, openIndex).
 //
 // Thread model: UI thread only, like `state`.
 #pragma once

@@ -1,7 +1,6 @@
 // app/compare.hpp: Before / After (fence: compare)
 #pragma once
 
-#include <algorithm>  // std::clamp
 #include <cmath>      // std::floor
 #include <string>
 
@@ -14,28 +13,8 @@
 // "Before" is state.editor.source: the picture with its crop and rotation but none
 // of the slider, curve, color or mask edits. Keeping the geometry means the
 // canvas doesn't change size, so the comparison is pixel for pixel.
-inline void toggleBefore() {
-  if (!state.editor.image)
-    return;
-  state.editor.compare = state.editor.compare == CompareMode::Before ? CompareMode::Off
-                                                       : CompareMode::Before;
-  state.editor.markDirty();
-}
-inline void toggleSplit() {
-  if (!state.editor.image)
-    return;
-  state.editor.compare = state.editor.compare == CompareMode::Split ? CompareMode::Off
-                                                      : CompareMode::Split;
-  state.editor.markDirty();
-}
-// Dragging in the canvas moves the split line.
-inline void splitFromX(float localX) {
-  const float w = state.editor.docWidth() * state.editor.zoom;
-  if (w <= 0.0f)
-    return;
-  state.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-  state.editor.markDirty();
-}
+// Switching it on and off (toggleBefore, toggleSplit) and dragging the split
+// line (splitFromX) are EditorController's; this header only paints.
 
 // A small dark pill with `text`, its left (or, if alignRight, right) edge at x.
 inline void paintCompareLabel(CanvasContext &ctx, const std::string &text,

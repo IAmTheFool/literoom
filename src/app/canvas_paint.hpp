@@ -8,9 +8,11 @@
 #include "app/constants.hpp"     // kColor* palette
 #include "app/state/state.hpp"
 
-#include "app/canvas_view.hpp"   // ViewGeo, viewGeo, viewOrigin, paintViewBars
+#include "app/canvas_view.hpp"   // ViewGeo, paintViewBars
 #include "app/compare.hpp"       // paintCompareOverlay
-#include "app/crop.hpp"          // cropToolActive
+#include "app/controller/controller.hpp" // controller.editor (viewGeo, viewOrigin,
+                                         // cropToolActive), controller.ui
+                                         // (computeHistogram)
 #include "app/crop_overlay.hpp"  // paintCropOverlay
 #include "app/masks.hpp"         // maskToolActive
 #include "app/mask_overlays.hpp" // paintMaskOverlay
@@ -18,13 +20,12 @@
 
 // Red/blue clipping warning over the edited picture. The overlay image is
 // in document space (stretched to docW x docH like the preview), so it
-// lines up at any zoom. computeHistogram builds it.
-inline void computeHistogram();
+// lines up at any zoom. UiController::computeHistogram builds it.
 inline void paintClipOverlay(CanvasContext &ctx, float docW, float docH) {
   if (!state.ui.analysis.clipShadowsOn && !state.ui.analysis.clipHighlightsOn)
     return;
   if (state.ui.analysis.histStale)
-    computeHistogram(); // also rebuilds the overlay
+    controller.ui.computeHistogram(); // also rebuilds the overlay
   if (state.ui.analysis.clipOverlay)
     ctx.drawImage(*state.ui.analysis.clipOverlay, 0, 0, docW, docH);
 }
@@ -95,9 +96,9 @@ inline void paintCanvas(CanvasContext &ctx) {
   // being exactly that size), in the same coordinates as before.
   ctx.setFillColor(kColorViewportBg);
   ctx.fillRect(0, 0, ctx.width(), ctx.height());
-  const ViewGeo vg = viewGeo();
+  const ViewGeo vg = controller.editor.viewGeo();
   float ox, oy;
-  viewOrigin(vg, ox, oy);
+  controller.editor.viewOrigin(vg, ox, oy);
   ctx.setFillColor(kColorWhite);
   ctx.fillRect(ox, oy, vg.W, vg.H);
   // A straightened image with "Keep full canvas" has transparent corners;
@@ -162,7 +163,7 @@ inline void paintCanvas(CanvasContext &ctx) {
   } else {
     drawAfter();
     paintClipOverlay(ctx, docW, docH);
-    if (cropToolActive())
+    if (controller.editor.cropToolActive())
       paintCropOverlay(ctx);
     else if (maskToolActive())
       paintMaskOverlay(ctx);

@@ -17,11 +17,13 @@
 #include "app/constants.hpp"    // kMaskHitPx
 #include "app/state/state.hpp"
                                 // MaskUi, setStatus
-#include "app/filmstrip.hpp"    // filmRebuildView, filmOpenIndex
+#include "app/controller/controller.hpp" // controller.library (insertEntry,
+                                         // removeEntry, openIndex),
+                                         // controller.editor (flushSidecar),
+                                         // controller.ui
 #include "app/masks.hpp" // selMask, selPart, selectMask, maskEditDiscrete,
                          // maskToolActive, selectedPartType
-#include "app/render_update.hpp" // updateImageFromAdjustments
-#include "app/saved_edits.hpp"   // flushSidecar, sidecarPath
+#include "app/saved_edits.hpp"   // sidecarPath
 #include "app/sync_busy.hpp"          // syncBusy
 #include "app/workers.hpp"       // workers()
 #include "core/geometry.hpp"     // GeoFrame
@@ -48,38 +50,8 @@
 // sidecar ("photo.jpg.vc2.literoom.json"), its own filmstrip cell right after
 // the picture's, its own rating, flag, label and snapshots. See
 // virtual_copy.hpp. Opening one of the open picture's copies reuses the pixels
-// (see filmOpenIndex), so switching is instant.
-
-// Puts `e` at index `at` of the strip and keeps every stored index right.
-inline void filmInsertEntry(size_t at, FilmEntry e) {
-  FilmStrip &f = state.library.film;
-  f.files.insert(f.files.begin() + static_cast<std::ptrdiff_t>(at),
-                 std::move(e));
-  for (int *i : {&f.current, &f.target, &f.anchor})
-    if (*i >= static_cast<int>(at))
-      ++*i;
-  f.byName.clear();
-  for (size_t i = 0; i < f.files.size(); ++i)
-    f.byName[filmLower(baseName(f.files[i].path))] = i;
-  filmRebuildView();
-}
-
-// Takes entry `at` out of the strip. The open picture's index is forgotten
-// (-1) when it was the one removed; the caller opens something else.
-inline void filmRemoveEntry(size_t at) {
-  FilmStrip &f = state.library.film;
-  f.files.erase(f.files.begin() + static_cast<std::ptrdiff_t>(at));
-  for (int *i : {&f.current, &f.target, &f.anchor}) {
-    if (*i == static_cast<int>(at))
-      *i = -1;
-    else if (*i > static_cast<int>(at))
-      --*i;
-  }
-  f.byName.clear();
-  for (size_t i = 0; i < f.files.size(); ++i)
-    f.byName[filmLower(baseName(f.files[i].path))] = i;
-  filmRebuildView();
-}
+// (see LibraryController::openIndex), so switching is instant. The strip's own
+// bookkeeping (insertEntry / removeEntry) is the library controller's.
 
 // A new virtual copy of the open picture, starting from its current edits
 // (snapshots and the rating are not copied), opened at once.
@@ -109,7 +81,8 @@ inline void createVirtualCopy() {
               true);
     return;
   }
-  flushSidecar(); // the picture being copied keeps its latest edits too
+  controller.editor.flushSidecar(); // the picture being copied keeps its latest
+                                    // edits too
   const std::string path = vcPath(real, id);
   const std::string text = sidecarFileText(
       baseName(real), state.editor.original->width, state.editor.original->height,
@@ -127,8 +100,8 @@ inline void createVirtualCopy() {
   e.edited = sidecarScan(text).edited;
   if (state.editor.image)
     e.thumb = makeThumb(*state.editor.image); // it starts out looking like the source
-  filmInsertEntry(last + 1, std::move(e));
-  filmOpenIndex(static_cast<int>(last) + 1);
+  controller.library.insertEntry(last + 1, std::move(e));
+  controller.library.openIndex(static_cast<int>(last) + 1);
   setStatus("Created virtual copy " + std::to_string(id), false);
 }
 
@@ -166,10 +139,10 @@ inline void deleteVirtualCopy() {
   const std::string real = vcImageOf(path);
   const auto it = f.byName.find(filmLower(baseName(path)));
   if (it != f.byName.end())
-    filmRemoveEntry(it->second);
+    controller.library.removeEntry(it->second);
   const auto master = f.byName.find(filmLower(baseName(real)));
   if (master != f.byName.end())
-    filmOpenIndex(static_cast<int>(master->second));
+    controller.library.openIndex(static_cast<int>(master->second));
   setStatus("Deleted virtual copy " + std::to_string(n), false);
 }
 
@@ -265,7 +238,7 @@ inline void objectPrefetch() {
 // point (foreground, or background if "Click adds Background" is on);
 // right click adds the opposite kind; clicking an existing dot removes it.
 inline void objectPress(float lx, float ly, bool rightClick) {
-  state.ui.openMenu = -1;
+  controller.ui.closeMenus();
   if (!maskToolActive() || !selectedIsObject() || !state.editor.original)
     return;
   const int mask = selMask(), part = selPart();
@@ -379,6 +352,6 @@ inline void deleteSelectedMask() {
   selectMask(std::min(i, static_cast<int>(ms.size()) - 1),
              /*force=*/true); // the next mask slid into index i
   state.editor.mask.part = 0;
-  updateImageFromAdjustments();
+  controller.editor.refreshImage();
   state.editor.markDirty();
 }

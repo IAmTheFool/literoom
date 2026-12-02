@@ -20,6 +20,7 @@
                                     // kLutRowH, kLutRowNamesH, kPresetsActivity,
                                     // kSnapshotsActivity, kLutsActivity
 #include "app/state/state.hpp"
+#include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry
 #include "app/lut_pane.hpp"         // gLuts, applyLutRow, lutRowDetail
 #include "app/masks.hpp"            // selMask, selectMask
 #include "app/presets.hpp"          // applyPresetEntry
