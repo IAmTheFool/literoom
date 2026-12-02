@@ -979,6 +979,17 @@ public:
     e.markDirty();
   }
 
+  // Esc: disarms the picker if it is armed. Unlike toggleWbPicker it never
+  // arms it, so Esc can always be sent safely.
+  void cancelWbPicker() {
+    EditorState &e = state.editor;
+    if (!e.wbPicking)
+      return;
+    e.wbPicking = false;
+    clearStatus();
+    e.markDirty();
+  }
+
   // The average color of the patch under canvas point (lx, ly), as the color
   // pass will receive it: `source` through the current tone tables, before any
   // white balance. False if the point is outside the picture or the patch has no

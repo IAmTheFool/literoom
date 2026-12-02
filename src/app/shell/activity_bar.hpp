@@ -8,9 +8,10 @@
 #include "liteui.hpp"            // View, Text, Size, Align, Justify, FlexDirection, EdgeInsets,
                                  // FontWeight, Color
 
-#include "app/constants.hpp"     // Activity, kActivityBarW, kNoActivity, kColorGradingActivity,
-                                 // kColorActivityBarBg, kColorActivityHover,
-                                 // kColorActivityActive, kColorTextIcon
+#include "app/constants.hpp"     // Activity, kActivityBarW, kColorActivityBarBg,
+                                 // kColorActivityHover, kColorActivityActive,
+                                 // kColorTextIcon
+#include "app/controller/controller.hpp" // controller.ui.selectActivity
 #include "app/state/state.hpp"
 
 // ---- Activity bar ----
@@ -39,14 +40,9 @@ inline View buildActivityBar(const std::vector<Activity> &activities) {
       return state.ui.activeActivity == id ? kColorActivityActive
                                         : kColorActivityBarBg;
     });
-    button.onClick = [id] {
-      state.ui.activeActivity = (state.ui.activeActivity == id) ? kNoActivity : id;
-      // The wheels are laid out for a minimum sidebar width.
-      if (state.ui.activeActivity == kColorGradingActivity &&
-          state.ui.sidebarWidth < kGradePaneW)
-        state.ui.sidebarWidth = kGradePaneW;
-      state.editor.markDirty(); // show/hide the crop overlay
-    };
+    // Toggles the tab, widens the sidebar for the color wheels and repaints
+    // the canvas (the crop overlay shows only while the Crop pane is open).
+    button.onClick = [id] { controller.ui.selectActivity(id); };
 
     Text icon;
     icon.label = item.icon;

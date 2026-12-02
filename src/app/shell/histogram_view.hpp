@@ -7,15 +7,13 @@
 #include "liteui.hpp" // View, Size, EdgeInsets, Cursor, CanvasContext,
                       // PointerEvent, MouseButton
 
-#include "app/auto_tone_hist.hpp" // paintHistogram, cycleScope, setClipping,
-                                  // refreshHistogramIfStale
-#include "app/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kHistTriHitPx,
-                                // kNeverSeenActivity
+#include "app/auto_tone_hist.hpp" // paintHistogram
+#include "app/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
+#include "app/controller/controller.hpp" // controller.ui, pumpFrame()
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"      // closeMenus
-// Histogram of the picture as currently shown (see computeHistogram).
+// Histogram of the picture as currently shown (see UiController::computeHistogram).
 // Pinned above every pane, like Lightroom. A click cycles it through the
-// histogram, a waveform and a vectorscope (cycleScope).
+// histogram, a waveform and a vectorscope (UiController::cycleScope).
 inline View buildHistogramView() {
   View histogram;
   histogram.isCanvas = true;
@@ -33,25 +31,17 @@ inline View buildHistogramView() {
     if (e.button != MouseButton::Left)
       return;
     e.stopPropagation();
-    closeMenus();
-    const float lx = e.x, ly = e.y;
-    if (!state.editor.image)
-      return;
+    controller.ui.closeMenus();
     // The top corners toggle the clipping overlays; anywhere else cycles the
-    // view (histogram / waveform / vectorscope).
-    if (ly <= kHistTriHitPx && lx <= kHistTriHitPx)
-      setClipping(!state.ui.analysis.clipShadowsOn, state.ui.analysis.clipHighlightsOn);
-    else if (ly <= kHistTriHitPx && state.ui.hist.canvasW > 0.0f && // painted
-             lx >= state.ui.hist.canvasW - kHistTriHitPx)
-      setClipping(state.ui.analysis.clipShadowsOn, !state.ui.analysis.clipHighlightsOn);
-    else
-      cycleScope();
+    // view (histogram / waveform / vectorscope). No picture: nothing happens.
+    controller.ui.clickHistogram(e.x, e.y);
   };
   histogram.canvasDirtySource = [] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
     // Sidebar is polled before the canvas: do the pending recompute now.
-    refreshHistogramIfStale();
+    pumpFrame();
+    controller.ui.recomputeIfStale();
     // Also repaint when the sidebar is switched or reopened, in case it
     // was hidden while the picture changed.
     const bool tabChanged = state.ui.activeActivity != lastActivity;

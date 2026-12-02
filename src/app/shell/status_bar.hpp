@@ -8,9 +8,9 @@
 #include "liteui.hpp" // View, Text, Size, EdgeInsets, Align, Justify,
                       // FlexDirection, TextWrap, Color
 
-#include "app/canvas_view.hpp" // setZoom
 #include "app/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
     // kColorStatusHover, kColorStatusError, kColorWhite
+#include "app/controller/controller.hpp" // controller.editor.setZoom
 #include "app/state/state.hpp"
 #include "app/saved_edits.hpp"  // pictureLabel
 
@@ -106,7 +106,9 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(rgbReadout));
 
   zoomControls.addChild(
-      statusGlyphBtn("-", [] { setZoom(state.editor.zoomDev / kZoomStep); }));
+      statusGlyphBtn("-", [] {
+        controller.editor.setZoom(state.editor.zoomDev / kZoomStep);
+      }));
 
   Text zoomLabel;
   zoomLabel.label = [] {
@@ -119,7 +121,9 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(zoomLabel));
 
   zoomControls.addChild(
-      statusGlyphBtn("+", [] { setZoom(state.editor.zoomDev * kZoomStep); }));
+      statusGlyphBtn("+", [] {
+        controller.editor.setZoom(state.editor.zoomDev * kZoomStep);
+      }));
 
   View zoomResetSpacer;
   zoomResetSpacer.style.width = Size::pixel(6);
@@ -131,7 +135,7 @@ inline View buildStatusBar() {
   zoomResetBtn.style.hoverColor = kColorStatusHover;
   zoomResetBtn.style.borderRadius = 3.0f;
   zoomResetBtn.style.padding = EdgeInsets{2, 6, 2, 6};
-  zoomResetBtn.onClick = [] { setZoom(1.0f); };
+  zoomResetBtn.onClick = [] { controller.editor.setZoom(1.0f); };
   {
     Text t;
     t.label = std::string("100%");

@@ -25,8 +25,11 @@
 // and the export batch's poll. The histogram canvas then calls
 // controller.ui.recomputeIfStale().
 //
-// Not wired in yet: nothing includes this header. Each controller's file lists
-// the old free functions it replaces.
+// Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
+// use it. The panes and the old logic headers are being converted one by one;
+// each controller's file lists the old free functions it replaces. Masks,
+// presets, LUTs, virtual copies and curve editing have no controller yet and
+// still run through their free functions.
 //
 // Thread model: UI thread only, like `state`.
 #pragma once

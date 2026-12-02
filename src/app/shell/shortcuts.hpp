@@ -6,23 +6,13 @@
 
 #include "liteui.hpp" // LiteUI, Key, KeyModifiers, KeyEvent
 
-#include "app/auto_tone_hist.hpp" // autoTone, toggleClipping, toggleChannelClipping
-#include "app/canvas_view.hpp"  // setZoom
-#include "app/compare.hpp"      // toggleBefore, toggleSplit
 #include "app/constants.hpp"    // kZoomStep
-#include "app/crop.hpp"         // cropToolActive
-#include "app/crop_tool.hpp"    // applyCrop
+#include "app/controller/controller.hpp" // controller (editor, ui, library,
+                                         // exporter)
 #include "app/state/state.hpp"
-#include "app/export.hpp"       // exportSelected
-#include "app/filmstrip.hpp" // filmSelectAll, filmStep, toggleFilmstrip, openFolder
 #include "app/masks.hpp"     // maskToolActive, typingInTextField
-#include "app/meta_commands.hpp" // openImage, exportImage, toggleSidebar, ratePhoto,
-                                 // flagPhoto, labelPhoto
-#include "app/presets.hpp"       // copySettings, pasteSettings
-#include "app/rotate.hpp"        // undo, redo, applyGeoOp
-#include "app/sync.hpp"          // syncSettings
+#include "app/presets.hpp"   // copySettings, pasteSettings
 #include "app/virtual_copies.hpp" // createVirtualCopy, deleteSelectedMask
-#include "app/wb_picker.hpp"      // toggleWbPicker
 #include "app/widgets.hpp"        // forwardKeyToTextField
 #include "core/geometry.hpp"      // GeoOp
 #include "io/photo_meta.hpp"      // PhotoFlag, kMaxRating
@@ -68,68 +58,82 @@ inline void installShortcuts(LiteUI &ui) {
         fn();
     };
   };
-  auto zoomIn = [] { setZoom(state.editor.zoomDev * kZoomStep); };
-  auto zoomOut = [] { setZoom(state.editor.zoomDev / kZoomStep); };
+  auto zoomIn = [] {
+    controller.editor.setZoom(state.editor.zoomDev * kZoomStep);
+  };
+  auto zoomOut = [] {
+    controller.editor.setZoom(state.editor.zoomDev / kZoomStep);
+  };
 
   ui.addShortcut(ctrlShift, Key::C, notTyping(copySettings));
   ui.addShortcut(ctrlShift, Key::V, notTyping(idle(pasteSettings)));
 
-  ui.addShortcut(ctrl, Key::Z, idle(undo));
-  ui.addShortcut(ctrl, Key::Y, idle(redo));
-  ui.addShortcut(ctrlShift, Key::Z, idle(redo));
-  ui.addShortcut(ctrl, Key::O, idle(openImage));
-  ui.addShortcut(ctrlShift, Key::S, notTyping(idle(syncSettings)));
-  ui.addShortcut(ctrl, Key::A, notTyping(filmSelectAll));
-  ui.addShortcut(ctrl, Key::E, idle(exportImage));
-  ui.addShortcut(ctrlShift, Key::E, notTyping(idle(exportSelected)));
+  ui.addShortcut(ctrl, Key::Z, idle([] { controller.editor.undo(); }));
+  ui.addShortcut(ctrl, Key::Y, idle([] { controller.editor.redo(); }));
+  ui.addShortcut(ctrlShift, Key::Z, idle([] { controller.editor.redo(); }));
+  ui.addShortcut(ctrl, Key::O, idle([] { controller.library.openImages(); }));
+  ui.addShortcut(ctrlShift, Key::S,
+                 notTyping(idle([] { controller.editor.syncSettings(); })));
+  ui.addShortcut(ctrl, Key::A,
+                 notTyping([] { controller.library.selectAll(); }));
+  ui.addShortcut(ctrl, Key::E, idle([] { controller.exporter.exportImage(); }));
+  ui.addShortcut(ctrlShift, Key::E,
+                 notTyping(idle([] { controller.exporter.exportSelected(); })));
   ui.addShortcut(ctrl, Key::Q, [&ui] { ui.requestClose(); });
-  ui.addShortcut(ctrl, Key::B, toggleSidebar);
+  ui.addShortcut(ctrl, Key::B, [] { controller.ui.toggleSidebar(); });
   ui.addShortcut(ctrl, Key::Equal, zoomIn);
   ui.addShortcut(ctrlShift, Key::Equal,
                  zoomIn); // '+' on layouts that report it
   ui.addShortcut(ctrl, Key::Minus, zoomOut);
-  ui.addShortcut(ctrl, Key::N0, [] { setZoom(1.0f); });
+  ui.addShortcut(ctrl, Key::N0, [] { controller.editor.setZoom(1.0f); });
   ui.addShortcut(ctrl, Key::LeftBracket,
-                 idle([] { applyGeoOp(GeoOp::RotateCCW); }));
+                 idle([] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }));
   ui.addShortcut(ctrl, Key::RightBracket,
-                 idle([] { applyGeoOp(GeoOp::RotateCW); }));
-  ui.addShortcut(ctrlShift, Key::O, idle(openFolder));
+                 idle([] { controller.editor.applyGeoOp(GeoOp::RotateCW); }));
+  ui.addShortcut(ctrlShift, Key::O,
+                 idle([] { controller.library.openFolder(); }));
   ui.addShortcut(
       ctrlShift, Key::N,
       notTyping(idle(createVirtualCopy))); // listed in the Image menu
   ui.addShortcut(none, Key::Left,
-                 fieldFirst(Key::Left, notTyping([] { filmStep(-1); })));
+                 fieldFirst(Key::Left,
+                            notTyping([] { controller.library.step(-1); })));
   ui.addShortcut(none, Key::Right,
-                 fieldFirst(Key::Right, notTyping([] { filmStep(1); })));
-  ui.addShortcut(none, Key::F6, toggleFilmstrip);
+                 fieldFirst(Key::Right,
+                            notTyping([] { controller.library.step(1); })));
+  ui.addShortcut(none, Key::F6, [] { controller.library.toggleVisible(); });
   ui.addShortcut(none, Key::Backslash,
-                 notTyping(toggleBefore));              // Before / After
-  ui.addShortcut(none, Key::Y, notTyping(toggleSplit)); // split view
+                 notTyping([] { controller.editor.toggleBefore(); })); // Before / After
+  ui.addShortcut(none, Key::Y,
+                 notTyping([] { controller.editor.toggleSplit(); })); // split view
   ui.addShortcut(none, Key::J,
-                 notTyping(toggleClipping)); // clipping warnings
+                 notTyping([] { controller.ui.toggleClipping(); })); // clipping warnings
   ui.addShortcut(shiftOnly, Key::J,
-                 notTyping(toggleChannelClipping)); // per-channel colors
+                 notTyping([] { controller.ui.toggleChannelClipping(); })); // per-channel colors
   ui.addShortcut(none, Key::W,
-                 notTyping(toggleWbPicker));         // white-balance picker
-  ui.addShortcut(none, Key::A, notTyping(autoTone)); // Auto Tone
+                 notTyping([] { controller.editor.toggleWbPicker(); })); // white-balance picker
+  ui.addShortcut(none, Key::A,
+                 notTyping([] { controller.editor.autoTone(); })); // Auto Tone
   // Rating (0 clears, 1-5), flag (P pick, X reject, U unflag) and color label
   // (6 red, 7 yellow, 8 green, 9 blue) of the open picture. Not edits.
   for (int s = 0; s <= kMaxRating; ++s)
     ui.addShortcut(none, static_cast<Key>(static_cast<int>(Key::N0) + s),
-                   notTyping([s] { ratePhoto(s); }));
-  ui.addShortcut(none, Key::P, notTyping([] { flagPhoto(PhotoFlag::Pick); }));
-  ui.addShortcut(none, Key::X, notTyping([] { flagPhoto(PhotoFlag::Reject); }));
-  ui.addShortcut(none, Key::U, notTyping([] { flagPhoto(PhotoFlag::None); }));
+                   notTyping([s] { controller.editor.ratePhoto(s); }));
+  ui.addShortcut(none, Key::P, notTyping([] {
+                   controller.editor.flagPhoto(PhotoFlag::Pick);
+                 }));
+  ui.addShortcut(none, Key::X, notTyping([] {
+                   controller.editor.flagPhoto(PhotoFlag::Reject);
+                 }));
+  ui.addShortcut(none, Key::U, notTyping([] {
+                   controller.editor.flagPhoto(PhotoFlag::None);
+                 }));
   for (int c = 1; c <= 4; ++c)
     ui.addShortcut(none, static_cast<Key>(static_cast<int>(Key::N0) + 5 + c),
-                   notTyping([c] { labelPhoto(c); }));
+                   notTyping([c] { controller.editor.labelPhoto(c); }));
   ui.addShortcut(none, Key::Escape, [] {
-    state.ui.openMenu = -1;
-    if (state.editor.wbPicking) {
-      state.editor.wbPicking = false; // cancel the picker
-      clearStatus();
-      state.editor.markDirty();
-    }
+    controller.ui.closeMenus();
+    controller.editor.cancelWbPicker();
   });
   ui.addShortcut(none, Key::Delete, fieldFirst(Key::Delete, notTyping([] {
                                                  if (maskToolActive())
@@ -138,7 +142,7 @@ inline void installShortcuts(LiteUI &ui) {
   ui.addShortcut(
       none, Key::Enter,
       fieldFirst(Key::Enter, idle([] {
-                   if (cropToolActive())
-                     applyCrop(); // commit the selection, like the button
+                   if (controller.editor.cropToolActive())
+                     controller.editor.applyCrop(); // commit the selection, like the button
                  })));
 }

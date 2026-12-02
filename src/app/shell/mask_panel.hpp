@@ -1,7 +1,6 @@
 // app/shell/mask_panel.hpp: the right-hand mask panel and its divider
 #pragma once
 
-#include <algorithm>  // std::clamp
 #include <functional> // std::function
 #include <string>     // std::string, std::to_string
 #include <utility>    // std::move
@@ -10,8 +9,8 @@
                       // EdgeInsets, FontWeight, Cursor
 
 #include "app/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
-                             // kColorPanelBg, kMinMaskPanelW, kMaxMaskPanelW,
-                             // kMaskPanelPad, kColorTextMuted
+                             // kColorPanelBg, kMaskPanelPad, kColorTextMuted
+#include "app/controller/controller.hpp" // controller.ui.dragMaskPanelDivider
 #include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // maskLabel
 #include "app/masks.hpp"        // maskToolActive, selMask, selectedMask
@@ -34,14 +33,10 @@ inline void addMaskPanel(View &workspace, View maskEditor) {
       std::function<Display()>([maskPanelShown]() -> Display {
         return maskPanelShown() ? Display::Flex : Display::None;
       });
-  const auto updateMaskPanelWidth = [](float localX) {
-    // The panel sits to the right, so it grows as the divider moves LEFT.
-    const float next = state.ui.maskPanelW - (localX - kDividerW / 2.0f);
-    state.ui.maskPanelW = std::clamp(next, kMinMaskPanelW, kMaxMaskPanelW);
-  };
   {
-    auto resize = [updateMaskPanelWidth](float localX, float) {
-      updateMaskPanelWidth(localX);
+    // The panel sits to the right, so it grows as the divider moves LEFT.
+    auto resize = [](float localX, float) {
+      controller.ui.dragMaskPanelDivider(localX);
     };
     bindDrag(rDivider, resize, resize, nullptr, nullptr, Cursor::ResizeEW);
   }

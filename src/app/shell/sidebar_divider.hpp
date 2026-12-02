@@ -1,13 +1,13 @@
 // app/shell/sidebar_divider.hpp: the draggable divider right of the sidebar
 #pragma once
 
-#include <algorithm>  // std::clamp
 #include <functional> // std::function
 
 #include "liteui.hpp" // View, Size, Cursor
 
 #include "app/constants.hpp"    // kColorDivider, kColorDividerHover, kDividerW,
-                                // kNoActivity, kMinSidebarW, kMaxSidebarW
+                                // kNoActivity
+#include "app/controller/controller.hpp" // controller.ui.dragSidebarDivider
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"      // bindDrag
 
@@ -22,13 +22,9 @@ inline View buildSidebarDivider() {
     return Size::pixel(state.ui.activeActivity != kNoActivity ? kDividerW : 0.0f);
   });
 
-  auto updateSidebarWidth = [](float localX) {
-    float next = state.ui.sidebarWidth + localX - kDividerW / 2.0f;
-    state.ui.sidebarWidth = std::clamp(next, kMinSidebarW, kMaxSidebarW);
-  };
   {
-    auto resize = [updateSidebarWidth](float localX, float) {
-      updateSidebarWidth(localX);
+    auto resize = [](float localX, float) {
+      controller.ui.dragSidebarDivider(localX);
     };
     bindDrag(vDivider, resize, resize, nullptr, nullptr, Cursor::ResizeEW);
   }
