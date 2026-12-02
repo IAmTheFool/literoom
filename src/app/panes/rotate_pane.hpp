@@ -10,10 +10,8 @@
                       // FontWeight, Display, EdgeInsets
 
 #include "app/constants.hpp"       // kRotateActivity, kColor*
+#include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/geometry_worker.hpp" // geometryBusy
-#include "app/rotate.hpp"  // applyGeoOp, resetOrientation, setAngleFromSlider,
-                           // setAngleDiscrete, nudgeAngle, setCornerMode
 #include "app/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
 #include "core/geometry.hpp" // GeoOp, kAngleMax
 
@@ -40,21 +38,22 @@ inline View buildRotatePane() {
   rotateHint.style.margin = EdgeInsets{0, 0, 6, 0};
   rotatePane.addChild(std::move(rotateHint));
 
-  const auto geoIdle = [] { return !geometryBusy(); };
+  const auto geoIdle = [] { return !controller.editor.geometryBusy(); };
   rotatePane.addChild(sidebarButton(
-      "\u21BA  Rotate Left 90\u00B0", [] { applyGeoOp(GeoOp::RotateCCW); }, {},
+      "\u21BA  Rotate Left 90\u00B0", [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {},
       false, geoIdle));
   rotatePane.addChild(sidebarButton(
-      "\u21BB  Rotate Right 90\u00B0", [] { applyGeoOp(GeoOp::RotateCW); }, {},
+      "\u21BB  Rotate Right 90\u00B0", [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, {},
       false, geoIdle));
   rotatePane.addChild(sidebarButton(
-      "\u2194  Flip Horizontal", [] { applyGeoOp(GeoOp::FlipH); }, {}, false,
+      "\u2194  Flip Horizontal", [] { controller.editor.applyGeoOp(GeoOp::FlipH); }, {}, false,
       geoIdle));
   rotatePane.addChild(sidebarButton(
-      "\u2195  Flip Vertical", [] { applyGeoOp(GeoOp::FlipV); }, {}, false,
+      "\u2195  Flip Vertical", [] { controller.editor.applyGeoOp(GeoOp::FlipV); }, {}, false,
       geoIdle));
-  rotatePane.addChild(sidebarButton("Reset Turns & Flips", resetOrientation, {},
-                                    false, geoIdle));
+  rotatePane.addChild(sidebarButton(
+      "Reset Turns & Flips", [] { controller.editor.resetOrientation(); }, {},
+      false, geoIdle));
 
   // ---- Straighten: arbitrary angle ----
   Text straightenTitle;
@@ -70,7 +69,7 @@ inline View buildRotatePane() {
   angleSlider.lo = -kAngleMax;
   angleSlider.hi = kAngleMax;
   angleSlider.get = [] { return state.editor.adjust.angle(); };
-  angleSlider.set = setAngleFromSlider;
+  angleSlider.set = [](float v) { controller.editor.setAngleFromSlider(v); };
   angleSlider.format = [](float v) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.1f\u00B0", static_cast<double>(v));
@@ -91,7 +90,7 @@ inline View buildRotatePane() {
     v.style.alignItems = Align::Center;
     v.style.backgroundColor = kColorActivityBarBg;
     v.style.hoverColor = kColorActivityHover;
-    v.onClick = [delta] { nudgeAngle(delta); };
+    v.onClick = [delta] { controller.editor.nudgeAngle(delta); };
     Text t;
     t.label = label;
     t.fontSize = 11.0f;
@@ -117,13 +116,13 @@ inline View buildRotatePane() {
   rotatePane.addChild(std::move(cornersTitle));
 
   rotatePane.addChild(sidebarButton(
-      "Auto-crop empty corners", [] { setCornerMode(false); },
+      "Auto-crop empty corners", [] { controller.editor.setCornerMode(false); },
       [] { return !state.editor.adjust.expand(); }));
   rotatePane.addChild(sidebarButton(
-      "Keep full canvas", [] { setCornerMode(true); },
+      "Keep full canvas", [] { controller.editor.setCornerMode(true); },
       [] { return state.editor.adjust.expand(); }));
-  rotatePane.addChild(
-      sidebarButton("Reset Angle", [] { setAngleDiscrete(0.0f); }));
+  rotatePane.addChild(sidebarButton(
+      "Reset Angle", [] { controller.editor.setAngleDiscrete(0.0f); }));
 
   return rotatePane;
 }

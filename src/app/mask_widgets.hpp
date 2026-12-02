@@ -23,7 +23,6 @@
 #include "app/lut_pane.hpp"         // gLuts, applyLutRow, lutRowDetail
 #include "app/masks.hpp"            // selMask, selectMask
 #include "app/presets.hpp"          // applyPresetEntry
-#include "app/snapshots.hpp"        // applySnapshotEntry
 #include "color/lut3d.hpp"          // LutRef
 #include "io/file_utils.hpp"        // filmLower
 #include "mask/mask.hpp"            // Mask, MaskSet, maskNameBlank, maskTypeName
@@ -250,7 +249,7 @@ inline View buildSnapshotRow(size_t i) {
   b.style.borderWidth =
       std::function<float()>([isSel] { return isSel() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
-  b.onClick = [i] { applySnapshotEntry(i); };
+  b.onClick = [i] { controller.editor.applySnapshotEntry(i); };
 
   Text t;
   t.label = std::function<std::string()>([i]() -> std::string {

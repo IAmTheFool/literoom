@@ -1,6 +1,7 @@
 // app/panes/snapshots_pane.hpp: the Snapshots pane (buildSnapshotsPane)
 #pragma once
 
+#include <algorithm> // std::min
 #include <cstddef>    // size_t
 #include <functional> // std::function
 #include <string>     // std::string
@@ -10,18 +11,33 @@
                       // EdgeInsets, Color
 
 #include "app/constants.hpp"    // kSnapshotsActivity, kColor*
+#include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildSnapshotRow
-#include "app/snapshots.hpp"    // addSnapshot, deleteSelectedSnapshot,
-                                // filterSnapshotNameField
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
-#include "io/sidecar.hpp"       // kMaxSnapshots
+#include "io/sidecar.hpp"       // kMaxSnapshots, kSnapshotNameMax
 
 // -- "Snapshots" pane: named copies of every edit on this picture. Click one
 // to restore it (one undo step); type a name and Save to keep the current
 // state. They are saved in the picture's edits file, not in the presets
 // folder.
 inline View buildSnapshotsPane() {
+  // Keeps the name field to printable ASCII and the name cap (trimming happens
+  // on save, so typing spaces between words still works). Pure field editing,
+  // so it stays here and not in the controller.
+  const auto filterNameField = [](const std::string &typed) {
+    std::string s;
+    for (char c : typed)
+      if (c >= 0x20 && c <= 0x7E && s.size() < kSnapshotNameMax)
+        s.push_back(c);
+    if (state.ui.names.snapshot && state.ui.names.snapshot->text != s) {
+      state.ui.names.snapshot->text = s;
+      state.ui.names.snapshot->cursor =
+          std::min(state.ui.names.snapshot->cursor, s.size());
+      state.ui.names.snapshot->dirty = true;
+    }
+  };
+
   View snapshotsPane;
   snapshotsPane.style.width = Size::full();
   snapshotsPane.style.direction = FlexDirection::Column;
@@ -60,16 +76,18 @@ inline View buildSnapshotsPane() {
     ti.style.borderWidth = 1.0f;
     ti.style.borderRadius = 4.0f;
     ti.style.backgroundColor = kColorActivityBarBg;
-    ti.onChange = [](const std::string &s) { filterSnapshotNameField(s); };
+    ti.onChange = [filterNameField](const std::string &s) {
+      filterNameField(s);
+    };
     ti.onSubmit = [](const std::string &) {
-      addSnapshot();
+      controller.editor.addSnapshot();
     }; // Enter saves, like the button
     state.ui.names.snapshot = ti.state;
     snapshotsPane.addChild(std::move(ti));
     registerTextField(state.ui.names.snapshot, snapshotsPane.children.back());
   }
-  snapshotsPane.addChild(
-      sidebarButton("Save snapshot", addSnapshot, {}, true, [] {
+  snapshotsPane.addChild(sidebarButton(
+      "Save snapshot", [] { controller.editor.addSnapshot(); }, {}, true, [] {
         return state.editor.original != nullptr &&
                state.editor.snapshots.size() < kMaxSnapshots;
       }));
@@ -88,7 +106,8 @@ inline View buildSnapshotsPane() {
     snapshotsPane.addChild(buildSnapshotRow(i));
 
   snapshotsPane.addChild(sidebarButton(
-      "Delete selected snapshot", deleteSelectedSnapshot, {}, false, [] {
+      "Delete selected snapshot",
+      [] { controller.editor.deleteSelectedSnapshot(); }, {}, false, [] {
         return state.ui.snapshots.sel >= 0 &&
                static_cast<size_t>(state.ui.snapshots.sel) <
                    state.editor.snapshots.size();

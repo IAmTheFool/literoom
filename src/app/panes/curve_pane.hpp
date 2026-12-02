@@ -10,10 +10,10 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // Cursor, CanvasContext, FontWeight, Color
 
-#include "app/auto_tone_hist.hpp" // refreshHistogramIfStale
 #include "app/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
                                   // kNeverSeenActivity, kColor*
-#include "app/curve_editor.hpp"   // paintCurve, setCurveChannel, curvePress,
+#include "app/controller/controller.hpp" // controller.ui, pumpFrame()
+#include "app/curve_editor.hpp"   // paintCurve, curvePress,
                                   // curveDrag, curveEnd, curveRightPress,
                                   // curveActiveCurve, curveChannelName,
                                   // resetCurve, resetAllCurves
@@ -60,7 +60,7 @@ inline View buildCurvePane() {
     tab.style.borderWidth = std::function<float()>(
         [ch] { return state.ui.curve.channel == ch ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
-    tab.onClick = [ch] { setCurveChannel(ch); };
+    tab.onClick = [ch] { controller.ui.setCurveChannel(ch); };
 
     Text tabText;
     tabText.label = std::function<std::string()>([ch]() -> std::string {
@@ -94,7 +94,8 @@ inline View buildCurvePane() {
     static int lastActivity = kNeverSeenActivity;
     // Every image recompute bumps histVersion, which covers curve edits,
     // undo/redo, and a newly opened image.
-    refreshHistogramIfStale();
+    pumpFrame();
+    controller.ui.recomputeIfStale();
     const bool tabChanged = state.ui.activeActivity != lastActivity;
     lastActivity = state.ui.activeActivity;
     const bool uiDirty =

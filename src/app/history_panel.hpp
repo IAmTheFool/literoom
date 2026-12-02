@@ -17,7 +17,7 @@
 #include "app/state/state.hpp"
 #include "app/masks.hpp" // selectedMask, selectedPart, selMask, selPart, maskEdit,
                          // shapeInView, editShapeInView, kMaskCtlAdj
-#include "app/render_update.hpp" // updateImageFromAdjustments
+#include "app/controller/controller.hpp" // controller.editor
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
 #include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
 #include "core/geometry.hpp"     // GeoFrame
@@ -27,19 +27,8 @@
 // Row r shows step (n - 1 - r): newest at the top, the untouched picture at
 // the bottom. There are kMaxUndoSteps + 1 rows, shown only for steps that
 // exist (the view tree is built once, like the mask list).
-inline size_t historyStepForRow(size_t r) {
-  const size_t n = state.editor.adjust.historySize();
-  return r < n ? n - 1 - r : n; // n = "no such step"
-}
-
-inline void jumpToHistory(size_t step) {
-  if (state.editor.dragging || step >= state.editor.adjust.historySize() ||
-      step == state.editor.adjust.historyIndex())
-    return;
-  state.editor.adjust.goToHistory(step);
-  state.ui.dropCurveSelections();
-  updateImageFromAdjustments(); // same follow-up as undo() / redo()
-}
+// (The row -> step mapping and the jump are controller.editor.
+// historyStepForRow / jumpToHistory.)
 
 inline View buildHistoryRow(size_t r) {
   View b;
@@ -58,7 +47,8 @@ inline View buildHistoryRow(size_t r) {
                : Display::None;
   });
   const auto isCur = [r] {
-    return historyStepForRow(r) == state.editor.adjust.historyIndex();
+    return controller.editor.historyStepForRow(r) ==
+           state.editor.adjust.historyIndex();
   };
   b.style.backgroundColor = std::function<Color()>([isCur]() -> Color {
     return isCur() ? kColorDropdownRowHover : kColorActivityBarBg;
@@ -66,14 +56,16 @@ inline View buildHistoryRow(size_t r) {
   b.style.borderWidth =
       std::function<float()>([isCur] { return isCur() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
-  b.onClick = [r] { jumpToHistory(historyStepForRow(r)); };
+  b.onClick = [r] {
+    controller.editor.jumpToHistory(controller.editor.historyStepForRow(r));
+  };
 
   Text t;
   t.label = std::function<std::string()>([r]() -> std::string {
     // Skip the diffing entirely while the pane is closed.
     if (state.ui.activeActivity != kHistoryActivity)
       return std::string();
-    const size_t s = historyStepForRow(r);
+    const size_t s = controller.editor.historyStepForRow(r);
     return s < state.editor.adjust.historySize() ? state.editor.adjust.historyLabel(s)
                                           : std::string();
   });
@@ -81,8 +73,10 @@ inline View buildHistoryRow(size_t r) {
   t.wrap = TextWrap::NoWrap;
   // Steps ahead of the current one (what Redo would bring back) are dimmed.
   t.color = std::function<Color()>([r]() -> Color {
-    return historyStepForRow(r) > state.editor.adjust.historyIndex() ? kColorTextMuted
-                                                              : kColorTextDark;
+    return controller.editor.historyStepForRow(r) >
+                   state.editor.adjust.historyIndex()
+               ? kColorTextMuted
+               : kColorTextDark;
   });
   b.addChild(std::move(t));
   return b;

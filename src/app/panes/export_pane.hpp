@@ -1,7 +1,6 @@
 // app/panes/export_pane.hpp: the Export pane (buildExportPane)
 #pragma once
 
-#include <algorithm>  // std::clamp
 #include <cmath>      // std::lround
 #include <functional> // std::function
 #include <string>     // std::string, std::to_string
@@ -9,12 +8,11 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants.hpp"     // kExportActivity, kColorTextMuted
+#include "app/constants.hpp"     // kExportActivity, kColorTextMuted,
+                                 // kExportLongEdgeMin / Max
+#include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"
-#include "app/export.hpp"        // exportSelected, exportAllShown, stopExport
-#include "app/meta_commands.hpp" // exportImage
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
-#include "app/workers.hpp"       // workers() (.exporter)
 #include "core/geometry.hpp"     // Dims
 #include "core/raster_ops.hpp"   // fitLongEdge
 
@@ -43,24 +41,15 @@ inline View buildExportPane() {
 
   exportPane.addChild(sidebarButton(
       "PNG  (lossless)",
-      [] {
-        state.exportCfg.jpeg = false;
-        state.exportCfg.png16 = false;
-      },
+      [] { controller.exporter.setFormat(ExportController::Format::Png); },
       [] { return !state.exportCfg.jpeg && !state.exportCfg.png16; }));
   exportPane.addChild(sidebarButton(
       "PNG  16-bit",
-      [] {
-        state.exportCfg.jpeg = false;
-        state.exportCfg.png16 = true;
-      },
+      [] { controller.exporter.setFormat(ExportController::Format::Png16); },
       [] { return !state.exportCfg.jpeg && state.exportCfg.png16; }));
   exportPane.addChild(sidebarButton(
       "JPEG",
-      [] {
-        state.exportCfg.jpeg = true;
-        state.exportCfg.png16 = false;
-      },
+      [] { controller.exporter.setFormat(ExportController::Format::Jpeg); },
       [] { return state.exportCfg.jpeg; }));
 
   Text png16Hint;
@@ -90,9 +79,7 @@ inline View buildExportPane() {
   qualitySlider.lo = 1.0f;
   qualitySlider.hi = 100.0f;
   qualitySlider.get = [] { return static_cast<float>(state.exportCfg.jpegQuality); };
-  qualitySlider.set = [](float v) {
-    state.exportCfg.jpegQuality = std::clamp(static_cast<int>(std::lround(v)), 1, 100);
-  };
+  qualitySlider.set = [](float v) { controller.exporter.setJpegQuality(v); };
   qualitySlider.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
@@ -101,12 +88,12 @@ inline View buildExportPane() {
 
   jpegOptions.addChild(sidebarButton(
       "Keep EXIF & color profile",
-      [] { state.exportCfg.keepMetadata = !state.exportCfg.keepMetadata; },
+      [] { controller.exporter.toggleKeepMetadata(); },
       [] { return state.exportCfg.keepMetadata; }));
   // Only meaningful with the metadata kept (without it there is no GPS block to
   // carry), so it is dimmed otherwise.
   jpegOptions.addChild(sidebarButton(
-      "Remove location (GPS)", [] { state.exportCfg.removeGps = !state.exportCfg.removeGps; },
+      "Remove location (GPS)", [] { controller.exporter.toggleRemoveGps(); },
       [] { return state.exportCfg.removeGps && state.exportCfg.keepMetadata; }, false,
       [] { return state.exportCfg.keepMetadata; }));
   exportPane.addChild(std::move(jpegOptions));
@@ -118,7 +105,7 @@ inline View buildExportPane() {
   resizeOptions.style.gap = 6.0f;
   resizeOptions.style.margin = EdgeInsets{6, 0, 0, 0};
   resizeOptions.addChild(sidebarButton(
-      "Resize to long edge", [] { state.exportCfg.resize = !state.exportCfg.resize; },
+      "Resize to long edge", [] { controller.exporter.toggleResize(); },
       [] { return state.exportCfg.resize; }));
 
   View resizeDetail;
@@ -133,12 +120,7 @@ inline View buildExportPane() {
   edgeSlider.lo = static_cast<float>(kExportLongEdgeMin);
   edgeSlider.hi = static_cast<float>(kExportLongEdgeMax);
   edgeSlider.get = [] { return static_cast<float>(state.exportCfg.longEdge); };
-  edgeSlider.set = [](float v) {
-    const int stepped = static_cast<int>(std::lround(v / kExportLongEdgeStep)) *
-                        kExportLongEdgeStep;
-    state.exportCfg.longEdge =
-        std::clamp(stepped, kExportLongEdgeMin, kExportLongEdgeMax);
-  };
+  edgeSlider.set = [](float v) { controller.exporter.setLongEdge(v); };
   edgeSlider.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v))) + " px";
   };
@@ -167,8 +149,9 @@ inline View buildExportPane() {
   View exportGap;
   exportGap.style.height = Size::pixel(6);
   exportPane.addChild(std::move(exportGap));
-  exportPane.addChild(sidebarButton("Export...", exportImage, {}, true,
-                                    [] { return state.editor.image != nullptr; }));
+  exportPane.addChild(sidebarButton(
+      "Export...", [] { controller.exporter.exportImage(); }, {}, true,
+      [] { return controller.exporter.canExportImage(); }));
 
   // Batch export: the same settings, applied to the filmstrip's pictures.
   View batchOptions;
@@ -178,9 +161,9 @@ inline View buildExportPane() {
   batchOptions.style.margin = EdgeInsets{12, 0, 0, 0};
   Text batchHint;
   batchHint.label = std::function<std::string()>([]() -> std::string {
-    if (workers().exporter.busy())
-      return "Exporting " + std::to_string(workers().exporter.done()) + " of " +
-             std::to_string(workers().exporter.total()) + "...";
+    if (controller.exporter.busy())
+      return "Exporting " + std::to_string(controller.exporter.done()) + " of " +
+             std::to_string(controller.exporter.total()) + "...";
     return "Batch: exports the picked filmstrip photos (Ctrl+click, "
            "Shift+click) to one folder, each with its own edits.";
   });
@@ -189,19 +172,17 @@ inline View buildExportPane() {
   batchOptions.addChild(std::move(batchHint));
   batchOptions.addChild(sidebarButton(
       "Overwrite existing files",
-      [] { state.exportCfg.overwrite = !state.exportCfg.overwrite; },
+      [] { controller.exporter.toggleOverwrite(); },
       [] { return state.exportCfg.overwrite; }));
-  batchOptions.addChild(
-      sidebarButton("Export Selected...", exportSelected, {}, true, [] {
-        return !state.library.film.files.empty() && !workers().exporter.busy();
-      }));
-  batchOptions.addChild(
-      sidebarButton("Export All Shown...", exportAllShown, {}, false, [] {
-        return !state.library.film.files.empty() && !workers().exporter.busy();
-      }));
-  batchOptions.addChild(sidebarButton("Stop Export", stopExport, {}, false, [] {
-    return workers().exporter.busy();
-  }));
+  batchOptions.addChild(sidebarButton(
+      "Export Selected...", [] { controller.exporter.exportSelected(); }, {},
+      true, [] { return controller.exporter.canExportBatch(); }));
+  batchOptions.addChild(sidebarButton(
+      "Export All Shown...", [] { controller.exporter.exportAllShown(); }, {},
+      false, [] { return controller.exporter.canExportBatch(); }));
+  batchOptions.addChild(sidebarButton(
+      "Stop Export", [] { controller.exporter.stopExport(); }, {}, false,
+      [] { return controller.exporter.canStopExport(); }));
   exportPane.addChild(std::move(batchOptions));
 
   return exportPane;

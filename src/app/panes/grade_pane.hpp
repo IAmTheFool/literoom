@@ -12,6 +12,7 @@
 
 #include "app/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle, gradeEdit,
                              // gradeRangeName, resetColorGrade, kGradeTabW
+#include "app/controller/controller.hpp" // controller.ui
 #include "app/constants.hpp" // kColorGradingActivity, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextDark, kColorTextMid
@@ -53,11 +54,7 @@ inline View buildGradePane() {
     tab.style.borderWidth = std::function<float()>(
         [m] { return state.ui.grade.mode == m ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
-    tab.onClick = [m] {
-      state.ui.grade.mode = m;
-      if (m > 0)
-        state.ui.grade.active = m - 1;
-    };
+    tab.onClick = [m] { controller.ui.setGradeMode(m); };
 
     Text tabText;
     tabText.label = std::function<std::string()>([m]() -> std::string {

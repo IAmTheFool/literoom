@@ -8,8 +8,10 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display
 
 #include "app/constants.hpp"    // kInfoActivity, kColorTextMid, kColorTextMuted
+#include "app/controller/controller.hpp" // controller.editor.currentPhotoInfo,
+                                         // currentColorTag
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp" // pictureLabel, currentColorTag, currentPhotoInfo
+#include "app/saved_edits.hpp" // pictureLabel
 #include "io/exif.hpp"         // exif::describeCamera, describeExposure,
                                // describeFocalLength
 
@@ -58,13 +60,13 @@ inline View buildInfoPane() {
   infoColor.label = std::function<std::string()>([] {
     if (!state.editor.image)
       return std::string();
-    const std::string &t = currentColorTag().text;
+    const std::string &t = controller.editor.currentColorTag().text;
     return t.empty() ? t : "Color: " + t;
   });
   infoColor.fontSize = 13.0f;
   infoColor.color = kColorTextMid;
   infoColor.style.display = std::function<Display()>([] {
-    return state.editor.image && !currentColorTag().text.empty() ? Display::Flex
+    return state.editor.image && !controller.editor.currentColorTag().text.empty() ? Display::Flex
                                                           : Display::None;
   });
   infoPane.addChild(std::move(infoColor));
@@ -85,37 +87,37 @@ inline View buildInfoPane() {
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string s = exif::describeCamera(currentPhotoInfo());
+    const std::string s = exif::describeCamera(controller.editor.currentPhotoInfo());
     return s.empty() ? s : "Camera: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string &s = currentPhotoInfo().lens;
+    const std::string &s = controller.editor.currentPhotoInfo().lens;
     return s.empty() ? s : "Lens: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string s = exif::describeExposure(currentPhotoInfo());
+    const std::string s = exif::describeExposure(controller.editor.currentPhotoInfo());
     return s.empty() ? s : "Exposure: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
     const std::string s =
-        exif::describeFocalLength(currentPhotoInfo().focalLength);
+        exif::describeFocalLength(controller.editor.currentPhotoInfo().focalLength);
     return s.empty() ? s : "Focal length: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string &s = currentPhotoInfo().dateTaken;
+    const std::string &s = controller.editor.currentPhotoInfo().dateTaken;
     return s.empty() ? s : "Taken: " + s;
   }));
   infoPane.addChild(infoRow(
       []() -> std::string {
-        return state.editor.image && currentPhotoInfo().empty()
+        return state.editor.image && controller.editor.currentPhotoInfo().empty()
                    ? "No camera data in this file"
                    : std::string();
       },

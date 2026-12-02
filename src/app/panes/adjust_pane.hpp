@@ -10,12 +10,11 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // TextWrap, Display, Color
 
-#include "app/auto_tone_hist.hpp" // autoTone
 #include "app/constants.hpp"      // kAdjustActivity, kColorActivityHover,
                                   // kColorActivityActive, kColorTransparent,
                                   // kColorTextDark, kColorTextMuted
+#include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/wb_picker.hpp"      // toggleWbPicker, wbPickerActive
 #include "app/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
 #include "core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
 
@@ -106,7 +105,7 @@ inline View buildAdjustPane() {
 
   page(AdjustTab::Tone)
       .addChild(sidebarButton(
-          "Auto Tone (A)", [] { autoTone(); }, {}, false,
+          "Auto Tone (A)", [] { controller.editor.autoTone(); }, {}, false,
           [] { return state.editor.source != nullptr && !state.editor.dragging; }));
 
   bool pastGreyscale = false;
@@ -123,8 +122,9 @@ inline View buildAdjustPane() {
     // sets.
     if (spec.id == AdjId::Temperature)
       dst.addChild(sidebarButton(
-          "Pick White Balance (W)", [] { toggleWbPicker(); },
-          [] { return wbPickerActive(); }, false,
+          "Pick White Balance (W)",
+          [] { controller.editor.toggleWbPicker(); },
+          [] { return controller.editor.wbPickerActive(); }, false,
           [] { return state.editor.image != nullptr && !state.editor.dragging; }));
     dst.addChild(buildAdjustmentSlider(spec));
   }

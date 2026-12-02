@@ -10,6 +10,7 @@
                       // FontWeight, Display, Color
 
 #include "app/color_ui.hpp"  // buildMixSlider, resetColorMix
+#include "app/controller/controller.hpp" // controller.ui
 #include "app/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
                              // kColorDividerHover, kColorTextDark
@@ -54,7 +55,7 @@ inline View buildMixPane() {
     tab.style.borderWidth = std::function<float()>(
         [chan] { return state.ui.mix.chan == chan ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
-    tab.onClick = [chan] { state.ui.mix.chan = chan; };
+    tab.onClick = [chan] { controller.ui.setMixChannel(chan); };
 
     Text tabText;
     tabText.label = std::function<std::string()>([chan]() -> std::string {

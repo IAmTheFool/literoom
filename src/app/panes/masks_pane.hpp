@@ -15,6 +15,7 @@
                       // Color
 
 #include "app/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
+#include "app/controller/controller.hpp" // controller.ui
 #include "app/curve_editor.hpp" // curveChannelName
 #include "app/state/state.hpp"
 #include "app/history_panel.hpp" // buildPartRow, maskShapeSlider, maskRadialSlider,
@@ -674,7 +675,7 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          3, [chan] { state.ui.maskPane.mixChan = chan; },
+          3, [chan] { controller.ui.setMaskMixChannel(chan); },
           [chan] { return state.ui.maskPane.mixChan == chan; }));
     }
     fxMix.addChild(std::move(chanRow));
@@ -711,7 +712,7 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          4, [r] { state.ui.maskPane.gradeRange = r; },
+          4, [r] { controller.ui.setMaskGradeRange(r); },
           [r] { return state.ui.maskPane.gradeRange == r; }));
     fxGrade.addChild(std::move(rangeRow));
     for (int r = 0; r < static_cast<int>(kGradeRangeCount); ++r) {
@@ -754,11 +755,7 @@ inline MaskPaneViews buildMaskPanes() {
             return name;
           },
           4,
-          [ch] {
-            state.ui.maskPane.curveActive = -1;
-            state.ui.maskPane.curveCh = ch;
-            state.ui.maskPane.curveUiDirty = true;
-          },
+          [ch] { controller.ui.setMaskCurveChannel(ch); },
           [ch] { return state.ui.maskPane.curveCh == ch; }));
     }
     fxCurve.addChild(std::move(chRow));
@@ -834,7 +831,8 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          4, [t] { state.ui.maskFx = t; }, [t] { return state.ui.maskFx == t; }));
+          4, [t] { controller.ui.setMaskFx(t); },
+          [t] { return state.ui.maskFx == t; }));
   }
   maskTabEffect.addChild(std::move(fxTabs));
   maskTabEffect.addChild(std::move(fxBasic));
@@ -851,7 +849,7 @@ inline MaskPaneViews buildMaskPanes() {
     const char *const tabNames[3] = {"Effect", "Shape", "Parts"};
     for (int t = 0; t < 3; ++t)
       maskTabs.addChild(maskChip(
-          tabNames[t], 3, [t] { state.ui.maskTab = t; },
+          tabNames[t], 3, [t] { controller.ui.setMaskTab(t); },
           [t] { return state.ui.maskTab == t; }));
   }
   maskEditor.addChild(std::move(maskTabs));

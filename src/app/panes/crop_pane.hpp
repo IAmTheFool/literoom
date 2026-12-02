@@ -11,15 +11,13 @@
                       // EdgeInsets, FontWeight
 
 #include "app/constants.hpp"    // kCropActivity, kColorTextMuted, kColorTextMid
-#include "app/crop.hpp"         // resetCropSelection, setCropAspect
-#include "app/crop_tool.hpp"    // applyCrop, removeCrop
-#include "app/state/state.hpp"
-#include "app/geometry_worker.hpp" // geometryBusy
+#include "app/controller/controller.hpp" // controller.editor
+#include "app/state/state.hpp"     // kCropAspects
 #include "app/widgets.hpp"         // sidebarButton
 
 // -- "Crop" pane: aspect-ratio presets, a live readout, and the
 // Apply/Reset/Remove buttons. The selection itself is drawn and dragged
-// directly on the canvas (paintCropOverlay / cropPress / cropDrag).
+// directly on the canvas (paintCropOverlay / EditorController::cropPress / cropDrag).
 inline View buildCropPane() {
   View cropPane;
   cropPane.style.width = Size::full();
@@ -51,7 +49,7 @@ inline View buildCropPane() {
 
   for (size_t i = 0; i < kCropAspects.size(); ++i)
     cropPane.addChild(sidebarButton(
-        kCropAspects[i].label, [i] { setCropAspect(i); },
+        kCropAspects[i].label, [i] { controller.editor.setCropAspect(i); },
         [i] { return state.editor.crop.aspectIdx == i; }));
 
   Text cropInfo;
@@ -68,14 +66,16 @@ inline View buildCropPane() {
   cropInfo.style.margin = EdgeInsets{8, 0, 4, 0};
   cropPane.addChild(std::move(cropInfo));
 
-  cropPane.addChild(sidebarButton("Apply Crop", applyCrop, {}, true,
-                                  [] { return !geometryBusy(); }));
+  cropPane.addChild(sidebarButton(
+      "Apply Crop", [] { controller.editor.applyCrop(); }, {}, true,
+      [] { return !controller.editor.geometryBusy(); }));
   cropPane.addChild(sidebarButton("Reset Selection", [] {
-    resetCropSelection();
+    controller.editor.resetCropSelection();
     state.editor.markDirty();
   }));
-  cropPane.addChild(sidebarButton("Remove Crop", removeCrop, {}, false,
-                                  [] { return !geometryBusy(); }));
+  cropPane.addChild(sidebarButton(
+      "Remove Crop", [] { controller.editor.removeCrop(); }, {}, false,
+      [] { return !controller.editor.geometryBusy(); }));
 
   return cropPane;
 }
