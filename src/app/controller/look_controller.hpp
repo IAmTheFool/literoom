@@ -409,7 +409,7 @@ public:
 
   // Copies .cube files into the library (see importLutFile) and re-lists it; says
   // what happened in the status bar.
-  void importLutPaths(const const std::vector<std::string> &files) {
+  void importLutPaths(const std::vector<std::string> &files) {
     if (files.empty())
       return;
     size_t ok = 0, bad = 0;
