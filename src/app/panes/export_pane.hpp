@@ -9,13 +9,13 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
 #include "app/constants/activity.hpp" // kExportActivity
-#include "app/constants/layout.hpp" // kExportLongEdgeMax, kExportLongEdgeMin
-#include "app/constants/theme.hpp" // kColorTextMuted
+#include "app/constants/layout.hpp"   // kExportLongEdgeMax, kExportLongEdgeMin
+#include "app/constants/theme.hpp"    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"
-#include "app/widgets/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
-#include "engine/core/geometry.hpp"     // Dims
-#include "engine/core/raster_ops.hpp"   // fitLongEdge
+#include "app/widgets/widgets.hpp"  // SliderSpec, buildSliderRow, sidebarButton
+#include "engine/core/geometry.hpp" // Dims
+#include "engine/core/raster_ops.hpp" // fitLongEdge
 
 // -- "Export" pane: format, JPEG quality, metadata, and the Export button.
 // (The File menu's Export... and Ctrl+E use these same settings.)
@@ -26,18 +26,18 @@ inline View buildExportPane() {
   exportPane.style.gap = 6.0f;
   exportPane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kExportActivity ? Display::Flex
-                                                   : Display::None;
+                                                      : Display::None;
   });
 
   Text exportHint;
-  exportHint.label = std::function<std::string()>([]() -> std::string {
-    return state.editor.image ? "Saves the picture as you see it, with every edit, "
-                         "crop and rotation applied."
-                       : "Open an image to export it.";
-  });
+
+  exportHint.label = "Saves the picture as you see it, with every edit, crop "
+                     "and rotation applied.";
+
   exportHint.fontSize = 12.0f;
   exportHint.color = kColorTextMuted;
   exportHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  exportHint.style.width = Size::full();
   exportPane.addChild(std::move(exportHint));
 
   exportPane.addChild(sidebarButton(
@@ -63,7 +63,7 @@ inline View buildExportPane() {
   png16Hint.style.margin = EdgeInsets{4, 0, 0, 0};
   png16Hint.style.display = std::function<Display()>([] {
     return !state.exportCfg.jpeg && state.exportCfg.png16 ? Display::Flex
-                                                  : Display::None;
+                                                          : Display::None;
   });
   exportPane.addChild(std::move(png16Hint));
 
@@ -79,7 +79,9 @@ inline View buildExportPane() {
   qualitySlider.name = "Quality";
   qualitySlider.lo = 1.0f;
   qualitySlider.hi = 100.0f;
-  qualitySlider.get = [] { return static_cast<float>(state.exportCfg.jpegQuality); };
+  qualitySlider.get = [] {
+    return static_cast<float>(state.exportCfg.jpegQuality);
+  };
   qualitySlider.set = [](float v) { controller.exporter.setJpegQuality(v); };
   qualitySlider.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
@@ -95,8 +97,8 @@ inline View buildExportPane() {
   // carry), so it is dimmed otherwise.
   jpegOptions.addChild(sidebarButton(
       "Remove location (GPS)", [] { controller.exporter.toggleRemoveGps(); },
-      [] { return state.exportCfg.removeGps && state.exportCfg.keepMetadata; }, false,
-      [] { return state.exportCfg.keepMetadata; }));
+      [] { return state.exportCfg.removeGps && state.exportCfg.keepMetadata; },
+      false, [] { return state.exportCfg.keepMetadata; }));
   exportPane.addChild(std::move(jpegOptions));
 
   // Resize applies to both formats, so it sits outside the JPEG-only options.
@@ -163,8 +165,8 @@ inline View buildExportPane() {
   Text batchHint;
   batchHint.label = std::function<std::string()>([]() -> std::string {
     if (controller.exporter.busy())
-      return "Exporting " + std::to_string(controller.exporter.done()) + " of " +
-             std::to_string(controller.exporter.total()) + "...";
+      return "Exporting " + std::to_string(controller.exporter.done()) +
+             " of " + std::to_string(controller.exporter.total()) + "...";
     return "Batch: exports the picked filmstrip photos (Ctrl+click, "
            "Shift+click) to one folder, each with its own edits.";
   });
@@ -172,8 +174,7 @@ inline View buildExportPane() {
   batchHint.color = kColorTextMuted;
   batchOptions.addChild(std::move(batchHint));
   batchOptions.addChild(sidebarButton(
-      "Overwrite existing files",
-      [] { controller.exporter.toggleOverwrite(); },
+      "Overwrite existing files", [] { controller.exporter.toggleOverwrite(); },
       [] { return state.exportCfg.overwrite; }));
   batchOptions.addChild(sidebarButton(
       "Export Selected...", [] { controller.exporter.exportSelected(); }, {},

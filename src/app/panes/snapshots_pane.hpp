@@ -1,7 +1,7 @@
 // app/panes/snapshots_pane.hpp: the Snapshots pane (buildSnapshotsPane)
 #pragma once
 
-#include <algorithm> // std::min
+#include <algorithm>  // std::min
 #include <cstddef>    // size_t
 #include <functional> // std::function
 #include <string>     // std::string
@@ -14,10 +14,10 @@
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
                                    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
+#include "app/masks/mask_widgets.hpp"    // buildSnapshotRow
 #include "app/state/state.hpp"
-#include "app/masks/mask_widgets.hpp" // buildSnapshotRow
-#include "app/widgets/widgets.hpp"      // sidebarButton, registerTextField
-#include "engine/io/sidecar.hpp"       // kMaxSnapshots, kSnapshotNameMax
+#include "app/widgets/widgets.hpp" // sidebarButton, registerTextField
+#include "engine/io/sidecar.hpp"   // kMaxSnapshots, kSnapshotNameMax
 
 // -- "Snapshots" pane: named copies of every edit on this picture. Click one
 // to restore it (one undo step); type a name and Save to keep the current
@@ -46,7 +46,7 @@ inline View buildSnapshotsPane() {
   snapshotsPane.style.gap = 6.0f;
   snapshotsPane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kSnapshotsActivity ? Display::Flex
-                                                      : Display::None;
+                                                         : Display::None;
   });
 
   Text snapshotsHint;
@@ -61,6 +61,7 @@ inline View buildSnapshotsPane() {
   snapshotsHint.fontSize = 12.0f;
   snapshotsHint.color = kColorTextMuted;
   snapshotsHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  snapshotsHint.style.width = Size::full();
   snapshotsPane.addChild(std::move(snapshotsHint));
 
   {
@@ -89,7 +90,8 @@ inline View buildSnapshotsPane() {
     registerTextField(state.ui.names.snapshot, snapshotsPane.children.back());
   }
   snapshotsPane.addChild(sidebarButton(
-      "Save snapshot", [] { controller.editor.addSnapshot(); }, {}, true, [] {
+      "Save snapshot", [] { controller.editor.addSnapshot(); }, {}, true,
+      [] {
         return state.editor.original != nullptr &&
                state.editor.snapshots.size() < kMaxSnapshots;
       }));
@@ -100,8 +102,9 @@ inline View buildSnapshotsPane() {
   snapshotsEmpty.fontSize = 12.0f;
   snapshotsEmpty.color = kColorTextMuted;
   snapshotsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
-  snapshotsEmpty.style.display = std::function<Display()>(
-      [] { return state.editor.snapshots.empty() ? Display::Flex : Display::None; });
+  snapshotsEmpty.style.display = std::function<Display()>([] {
+    return state.editor.snapshots.empty() ? Display::Flex : Display::None;
+  });
   snapshotsPane.addChild(std::move(snapshotsEmpty));
 
   for (size_t i = 0; i < kMaxSnapshots; ++i)
@@ -109,7 +112,8 @@ inline View buildSnapshotsPane() {
 
   snapshotsPane.addChild(sidebarButton(
       "Delete selected snapshot",
-      [] { controller.editor.deleteSelectedSnapshot(); }, {}, false, [] {
+      [] { controller.editor.deleteSelectedSnapshot(); }, {}, false,
+      [] {
         return state.ui.snapshots.sel >= 0 &&
                static_cast<size_t>(state.ui.snapshots.sel) <
                    state.editor.snapshots.size();

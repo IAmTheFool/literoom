@@ -1,4 +1,5 @@
-// app/shell/center_column.hpp: canvas, "no image" placeholder and filmstrip
+// app/shell/center_column.hpp: canvas and filmstrip
+// (the "no image" placeholder now lives in main.cpp, under the titlebar)
 #pragma once
 
 #include <cmath>      // std::pow, std::abs
@@ -6,27 +7,24 @@
 #include <functional> // std::function
 #include <memory>     // std::make_shared
 #include <optional>   // std::optional
-#include <string>     // std::string
 #include <utility>    // std::move
 
-#include "liteui.hpp" // View, Text, Size, Display, Cursor, CanvasContext,
-                      // PointerEvent, WheelEvent, MouseButton, Justify, Align,
-                      // FlexDirection
+#include "liteui.hpp" // View, Size, Display, Cursor, CanvasContext,
+                      // PointerEvent, WheelEvent, MouseButton, FlexDirection
 
 #include "app/canvas/canvas_paint.hpp"   // paintCanvas
 #include "app/constants/layout.hpp" // kZoomStep
-#include "app/constants/theme.hpp" // kColorTextFaint, kColorViewportBg
 #include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
                                          // maskDrag, maskEndDrag, objectPress,
                                          // polygonRightPress), pumpFrame()
 #include "app/state/state.hpp"
 #include "app/widgets/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
-#include "app/widgets/widgets.hpp"   // sidebarButton
 #include "app/masks/masks.hpp"          // maskToolActive
 
 // ---- Center column: canvas viewport on top, filmstrip underneath ----
 // Keeps the filmstrip under the picture only, so the sidebar keeps its
-// full height.
+// full height. The whole workspace (this column included) is only shown while
+// an image is open.
 inline View buildCenterColumn() {
   View centerColumn;
   centerColumn.style.direction = FlexDirection::Column;
@@ -35,15 +33,11 @@ inline View buildCenterColumn() {
 
   // ---- Canvas: fills the whole area under the toolbar ----
   // The canvas is as big as that area, whatever the zoom; paintCanvas draws the
-  // picture into it, centered or scrolled (see ViewGeo). Only occupies the slot
-  // while an image is open; the "no image" placeholder below is the other child
-  // for that same slot.
+  // picture into it, centered or scrolled (see ViewGeo).
   View canvas;
   canvas.isCanvas = true;
   canvas.style.width = Size::full();
   canvas.style.flexGrow = 1;
-  canvas.style.display = std::function<Display()>(
-      [] { return state.editor.image ? Display::Flex : Display::None; });
   // The final size, on every relayout (window resize included).
   canvas.onLayout = [](float, float, float w, float h) {
     state.editor.view.w = w;
@@ -196,44 +190,6 @@ inline View buildCenterColumn() {
   };
 
   centerColumn.addChild(std::move(canvas));
-
-  View noImagePlaceholder;
-  noImagePlaceholder.style.width = Size::full();
-  noImagePlaceholder.style.flexGrow = 1;
-  noImagePlaceholder.style.backgroundColor = kColorViewportBg;
-  noImagePlaceholder.style.justifyContent = Justify::Center;
-  noImagePlaceholder.style.alignItems = Align::Center;
-  noImagePlaceholder.style.direction = FlexDirection::Column;
-  noImagePlaceholder.style.gap = 14.0f;
-  noImagePlaceholder.style.display = std::function<Display()>(
-      [] { return state.editor.image ? Display::None : Display::Flex; });
-
-  Text noImageText;
-  noImageText.label = std::string("No image selected");
-  noImageText.fontSize = 14.0f;
-  noImageText.color = kColorTextFaint;
-  noImagePlaceholder.addChild(std::move(noImageText));
-
-  // Same actions as File > Open Image... / Open Folder... (Ctrl+O, Ctrl+Shift+O).
-  View openButtons;
-  openButtons.style.direction = FlexDirection::Row;
-  openButtons.style.alignItems = Align::Center;
-  openButtons.style.gap = 10.0f;
-
-  auto openButton = [](const std::string &label, std::function<void()> onClick,
-                       bool primary) {
-    View b = sidebarButton(label, std::move(onClick), {}, primary);
-    b.style.width = Size::pixel(120);
-    b.style.justifyContent = Justify::Center; // sidebarButton left-aligns its label
-    return b;
-  };
-  openButtons.addChild(openButton(
-      "Open File", [] { controller.library.openImages(); }, true));
-  openButtons.addChild(openButton(
-      "Open Folder", [] { controller.library.openFolder(); }, false));
-  noImagePlaceholder.addChild(std::move(openButtons));
-
-  centerColumn.addChild(std::move(noImagePlaceholder));
 
   // Filmstrip: the open folder's pictures, under the canvas.
   View filmstrip;

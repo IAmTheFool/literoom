@@ -1,12 +1,13 @@
 // app/shell/titlebar.hpp: the title bar (buildTitlebar)
 #pragma once
 
-#include <string>  // std::string, std::to_string
-#include <utility> // std::move
-#include <vector>  // std::vector
+#include <functional> // std::function
+#include <string>     // std::string, std::to_string
+#include <utility>    // std::move
+#include <vector>     // std::vector
 
-#include "liteui.hpp" // LiteUI, View, Text, Size, Align, FlexDirection, EdgeInsets,
-                      // FontWeight, PointerEvent, MouseButton
+#include "liteui.hpp" // LiteUI, View, Text, Size, Align, Display, FlexDirection,
+                      // EdgeInsets, FontWeight, PointerEvent, MouseButton
 
 #include "app/constants/layout.hpp" // kTitlebarH, kZoomStep
 #include "app/constants/theme.hpp" // kColorCloseHover, kColorMenuHover, kColorTextDark,
@@ -18,8 +19,17 @@
 #include "app/widgets/widgets.hpp"   // MenuItem, menuButton, winButton, titlebarIconBtn
 #include "engine/core/geometry.hpp" // GeoOp
 #include "engine/io/photo_meta.hpp" // PhotoFlag, kMaxRating, kLabelCount
+
 // Titlebar: title, File/View menus, window controls.
-inline View buildTitlebar(LiteUI &ui) { 
+// While no image is open only the title and the window controls are shown;
+// the menus and undo/redo appear once an image is selected.
+inline View buildTitlebar(LiteUI &ui) {
+  // Shows the view only while an image is open.
+  auto showWithImage = [](View &v) {
+    v.style.display = std::function<Display()>(
+        [] { return state.editor.image ? Display::Flex : Display::None; });
+  };
+
   View titlebar;
   titlebar.style.direction = FlexDirection::Row;
   titlebar.style.width = Size::full();
@@ -46,71 +56,83 @@ inline View buildTitlebar(LiteUI &ui) {
   appTitle.style.margin = EdgeInsets{0, 16, 0, 14};
   titlebar.addChild(std::move(appTitle));
 
-  titlebar.addChild(
-      menuButton("File", 0,
-                 {
-                     {"Open Image...", [] { controller.library.openImages(); },
-                      "Ctrl+O"},
-                     {"Open Folder...", [] { controller.library.openFolder(); },
-                      "Ctrl+Shift+O"},
-                     {"Export...", [] { controller.exporter.exportImage(); },
-                      "Ctrl+E"},
-                     {"Export Selected...",
-                      [] { controller.exporter.exportSelected(); },
-                      "Ctrl+Shift+E"},
-                     {"Export All Shown...",
-                      [] { controller.exporter.exportAllShown(); }},
-                     {"Stop Export", [] { controller.exporter.stopExport(); }},
-                     {"Exit", [&] { ui.requestClose(); }, "Ctrl+Q"},
-                 }));
-  titlebar.addChild(menuButton(
-      "View", 1,
-      {
-          {"Zoom In",
-           [] { controller.editor.setZoom(state.editor.zoomDev * kZoomStep); },
-           "Ctrl+="},
-          {"Zoom Out",
-           [] { controller.editor.setZoom(state.editor.zoomDev / kZoomStep); },
-           "Ctrl+-"},
-          {"Actual Size (100%)", [] { controller.editor.setZoom(1.0f); },
-           "Ctrl+0"},
-          {"Toggle Sidebar", [] { controller.ui.toggleSidebar(); }, "Ctrl+B"},
-          {"Toggle Filmstrip", [] { controller.library.toggleVisible(); },
-           "F6"},
-          {"Previous Image", [] { controller.library.step(-1); }, "Left"},
-          {"Next Image", [] { controller.library.step(1); }, "Right"},
-          {"Before / After", [] { controller.editor.toggleBefore(); }, "\\"},
-          {"Before | After Split", [] { controller.editor.toggleSplit(); },
-           "Y"},
-          {"Clipping Warnings", [] { controller.ui.toggleClipping(); }, "J"},
-          {"Clipping: Per-Channel Colors",
-           [] { controller.ui.toggleChannelClipping(); }, "Shift+J"},
-      }));
+  {
+    View fileMenu = menuButton(
+        "File", 0,
+        {
+            {"Open Image...", [] { controller.library.openImages(); },
+             "Ctrl+O"},
+            {"Open Folder...", [] { controller.library.openFolder(); },
+             "Ctrl+Shift+O"},
+            {"Export...", [] { controller.exporter.exportImage(); }, "Ctrl+E"},
+            {"Export Selected...",
+             [] { controller.exporter.exportSelected(); }, "Ctrl+Shift+E"},
+            {"Export All Shown...",
+             [] { controller.exporter.exportAllShown(); }},
+            {"Stop Export", [] { controller.exporter.stopExport(); }},
+            {"Exit", [&] { ui.requestClose(); }, "Ctrl+Q"},
+        });
+    showWithImage(fileMenu);
+    titlebar.addChild(std::move(fileMenu));
+  }
 
-  titlebar.addChild(menuButton(
-      "Image", 2,
-      {
-          {"Rotate Left 90\u00B0",
-           [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, "Ctrl+["},
-          {"Rotate Right 90\u00B0",
-           [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, "Ctrl+]"},
-          {"Flip Horizontal",
-           [] { controller.editor.applyGeoOp(GeoOp::FlipH); }},
-          {"Flip Vertical",
-           [] { controller.editor.applyGeoOp(GeoOp::FlipV); }},
-          {"Auto Tone", [] { controller.editor.autoTone(); }, "A"},
-          {"Copy Settings", [] { controller.look.copySettings(); },
-           "Ctrl+Shift+C"},
-          {"Paste Settings", [] { controller.look.pasteSettings(); },
-           "Ctrl+Shift+V"},
-          {"Select All Photos", [] { controller.library.selectAll(); },
-           "Ctrl+A"},
-          {"Sync Settings to Selected",
-           [] { controller.editor.syncSettings(); }, "Ctrl+Shift+S"},
-          {"Create Virtual Copy", [] { controller.library.createVirtualCopy(); },
-           "Ctrl+Shift+N"},
-          {"Delete Virtual Copy", [] { controller.library.deleteVirtualCopy(); }},
-      }));
+  {
+    View viewMenu = menuButton(
+        "View", 1,
+        {
+            {"Zoom In",
+             [] { controller.editor.setZoom(state.editor.zoomDev * kZoomStep); },
+             "Ctrl+="},
+            {"Zoom Out",
+             [] { controller.editor.setZoom(state.editor.zoomDev / kZoomStep); },
+             "Ctrl+-"},
+            {"Actual Size (100%)", [] { controller.editor.setZoom(1.0f); },
+             "Ctrl+0"},
+            {"Toggle Sidebar", [] { controller.ui.toggleSidebar(); }, "Ctrl+B"},
+            {"Toggle Filmstrip", [] { controller.library.toggleVisible(); },
+             "F6"},
+            {"Previous Image", [] { controller.library.step(-1); }, "Left"},
+            {"Next Image", [] { controller.library.step(1); }, "Right"},
+            {"Before / After", [] { controller.editor.toggleBefore(); }, "\\"},
+            {"Before | After Split", [] { controller.editor.toggleSplit(); },
+             "Y"},
+            {"Clipping Warnings", [] { controller.ui.toggleClipping(); }, "J"},
+            {"Clipping: Per-Channel Colors",
+             [] { controller.ui.toggleChannelClipping(); }, "Shift+J"},
+        });
+    showWithImage(viewMenu);
+    titlebar.addChild(std::move(viewMenu));
+  }
+
+  {
+    View imageMenu = menuButton(
+        "Image", 2,
+        {
+            {"Rotate Left 90\u00B0",
+             [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, "Ctrl+["},
+            {"Rotate Right 90\u00B0",
+             [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, "Ctrl+]"},
+            {"Flip Horizontal",
+             [] { controller.editor.applyGeoOp(GeoOp::FlipH); }},
+            {"Flip Vertical",
+             [] { controller.editor.applyGeoOp(GeoOp::FlipV); }},
+            {"Auto Tone", [] { controller.editor.autoTone(); }, "A"},
+            {"Copy Settings", [] { controller.look.copySettings(); },
+             "Ctrl+Shift+C"},
+            {"Paste Settings", [] { controller.look.pasteSettings(); },
+             "Ctrl+Shift+V"},
+            {"Select All Photos", [] { controller.library.selectAll(); },
+             "Ctrl+A"},
+            {"Sync Settings to Selected",
+             [] { controller.editor.syncSettings(); }, "Ctrl+Shift+S"},
+            {"Create Virtual Copy",
+             [] { controller.library.createVirtualCopy(); }, "Ctrl+Shift+N"},
+            {"Delete Virtual Copy",
+             [] { controller.library.deleteVirtualCopy(); }},
+        });
+    showWithImage(imageMenu);
+    titlebar.addChild(std::move(imageMenu));
+  }
 
   { // Photo: rating, flag and color label of the open picture (see ratePhoto)
     std::vector<MenuItem> photo;
@@ -135,19 +157,30 @@ inline View buildTitlebar(LiteUI &ui) {
                        c <= 4 ? std::to_string(5 + c) : std::string()});
     photo.push_back(
         {"Clear Label", [] { controller.editor.labelPhoto(0); }});
-    titlebar.addChild(menuButton("Photo", 3, std::move(photo)));
+    View photoMenu = menuButton("Photo", 3, std::move(photo));
+    showWithImage(photoMenu);
+    titlebar.addChild(std::move(photoMenu));
   }
 
   View undoRedoGap;
   undoRedoGap.style.width = Size::pixel(8);
+  showWithImage(undoRedoGap);
   titlebar.addChild(std::move(undoRedoGap));
 
-  titlebar.addChild(titlebarIconBtn(
-      "\u21B6", [] { controller.editor.undo(); },
-      [] { return controller.editor.canUndo(); }));
-  titlebar.addChild(titlebarIconBtn(
-      "\u21B7", [] { controller.editor.redo(); },
-      [] { return controller.editor.canRedo(); }));
+  {
+    View undoBtn = titlebarIconBtn(
+        "\u21B6", [] { controller.editor.undo(); },
+        [] { return controller.editor.canUndo(); });
+    showWithImage(undoBtn);
+    titlebar.addChild(std::move(undoBtn));
+  }
+  {
+    View redoBtn = titlebarIconBtn(
+        "\u21B7", [] { controller.editor.redo(); },
+        [] { return controller.editor.canRedo(); });
+    showWithImage(redoBtn);
+    titlebar.addChild(std::move(redoBtn));
+  }
 
   View titlebarSpacer;
   titlebarSpacer.style.flexGrow = 1;

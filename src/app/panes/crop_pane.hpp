@@ -10,15 +10,16 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display,
                       // EdgeInsets, FontWeight
 
-#include "app/constants/activity.hpp" // kCropActivity
-#include "app/constants/theme.hpp" // kColorTextMid, kColorTextMuted
+#include "app/constants/activity.hpp"    // kCropActivity
+#include "app/constants/theme.hpp"       // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
-#include "app/state/state.hpp"     // kCropAspects
-#include "app/widgets/widgets.hpp"         // sidebarButton
+#include "app/state/state.hpp"           // kCropAspects
+#include "app/widgets/widgets.hpp"       // sidebarButton
 
 // -- "Crop" pane: aspect-ratio presets, a live readout, and the
 // Apply/Reset/Remove buttons. The selection itself is drawn and dragged
-// directly on the canvas (paintCropOverlay / EditorController::cropPress / cropDrag).
+// directly on the canvas (paintCropOverlay / EditorController::cropPress /
+// cropDrag).
 inline View buildCropPane() {
   View cropPane;
   cropPane.style.width = Size::full();
@@ -26,7 +27,7 @@ inline View buildCropPane() {
   cropPane.style.gap = 6.0f;
   cropPane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kCropActivity ? Display::Flex
-                                                 : Display::None;
+                                                    : Display::None;
   });
 
   Text cropHint;
@@ -39,6 +40,7 @@ inline View buildCropPane() {
   cropHint.fontSize = 12.0f;
   cropHint.color = kColorTextMuted;
   cropHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  cropHint.style.width = Size::full();
   cropPane.addChild(std::move(cropHint));
 
   Text cropAspectTitle;
@@ -57,8 +59,10 @@ inline View buildCropPane() {
   cropInfo.label = std::function<std::string()>([]() -> std::string {
     if (!state.editor.image)
       return std::string();
-    const int w = static_cast<int>(std::lround(state.editor.crop.r - state.editor.crop.l));
-    const int h = static_cast<int>(std::lround(state.editor.crop.b - state.editor.crop.t));
+    const int w = static_cast<int>(
+        std::lround(state.editor.crop.r - state.editor.crop.l));
+    const int h = static_cast<int>(
+        std::lround(state.editor.crop.b - state.editor.crop.t));
     return "Selection: " + std::to_string(w) + " x " + std::to_string(h) +
            " px";
   });

@@ -14,7 +14,7 @@
                                    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
+#include "app/widgets/widgets.hpp"  // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/geometry.hpp" // GeoOp, kAngleMax
 
 // -- "Rotate" pane: 90-degree turns, mirrors, and a reset. Lossless (pure
@@ -26,33 +26,37 @@ inline View buildRotatePane() {
   rotatePane.style.gap = 6.0f;
   rotatePane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kRotateActivity ? Display::Flex
-                                                   : Display::None;
+                                                      : Display::None;
   });
 
   Text rotateHint;
   rotateHint.label = std::function<std::string()>([]() -> std::string {
-    return state.editor.image ? "Turn or flip the whole image, or straighten it with "
-                         "the angle slider. Straightening clears any crop."
-                       : "Open an image to rotate it.";
+    return state.editor.image
+               ? "Turn or flip the whole image, or straighten it with "
+                 "the angle slider. Straightening clears any crop."
+               : "Open an image to rotate it.";
   });
   rotateHint.fontSize = 12.0f;
   rotateHint.color = kColorTextMuted;
   rotateHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  rotateHint.style.width = Size::full();
   rotatePane.addChild(std::move(rotateHint));
 
   const auto geoIdle = [] { return !controller.editor.geometryBusy(); };
   rotatePane.addChild(sidebarButton(
-      "\u21BA  Rotate Left 90\u00B0", [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {},
-      false, geoIdle));
-  rotatePane.addChild(sidebarButton(
-      "\u21BB  Rotate Right 90\u00B0", [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, {},
-      false, geoIdle));
-  rotatePane.addChild(sidebarButton(
-      "\u2194  Flip Horizontal", [] { controller.editor.applyGeoOp(GeoOp::FlipH); }, {}, false,
+      "\u21BA  Rotate Left 90\u00B0",
+      [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {}, false,
       geoIdle));
   rotatePane.addChild(sidebarButton(
-      "\u2195  Flip Vertical", [] { controller.editor.applyGeoOp(GeoOp::FlipV); }, {}, false,
+      "\u21BB  Rotate Right 90\u00B0",
+      [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, {}, false,
       geoIdle));
+  rotatePane.addChild(sidebarButton(
+      "\u2194  Flip Horizontal",
+      [] { controller.editor.applyGeoOp(GeoOp::FlipH); }, {}, false, geoIdle));
+  rotatePane.addChild(sidebarButton(
+      "\u2195  Flip Vertical",
+      [] { controller.editor.applyGeoOp(GeoOp::FlipV); }, {}, false, geoIdle));
   rotatePane.addChild(sidebarButton(
       "Reset Turns & Flips", [] { controller.editor.resetOrientation(); }, {},
       false, geoIdle));

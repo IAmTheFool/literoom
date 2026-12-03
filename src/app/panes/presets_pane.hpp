@@ -10,15 +10,15 @@
                       // EdgeInsets, Color
 
 #include "app/constants/activity.hpp" // kPresetsActivity
-#include "app/constants/layout.hpp" // kPresetRows
+#include "app/constants/layout.hpp"   // kPresetRows
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
                                    // kColorTextMuted
-#include "app/state/state.hpp"
-#include "app/masks/mask_widgets.hpp" // buildPresetRow
 #include "app/controller/controller.hpp" // controller.look
-#include "app/panes/presets.hpp"      // filterPresetNameField
-#include "app/widgets/widgets.hpp"      // sidebarButton, registerTextField
-#include "engine/io/preset.hpp"        // presetDir
+#include "app/masks/mask_widgets.hpp"    // buildPresetRow
+#include "app/panes/presets.hpp"         // filterPresetNameField
+#include "app/state/state.hpp"
+#include "app/widgets/widgets.hpp" // sidebarButton, registerTextField
+#include "engine/io/preset.hpp"    // presetDir
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
 // type a name and Save to store the current look. The list is re-read from
 // disk each time the pane is opened.
@@ -45,6 +45,7 @@ inline View buildPresetsPane() {
   presetsHint.fontSize = 12.0f;
   presetsHint.color = kColorTextMuted;
   presetsHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  presetsHint.style.width = Size::full();
   presetsPane.addChild(std::move(presetsHint));
 
   {
@@ -70,10 +71,9 @@ inline View buildPresetsPane() {
     presetsPane.addChild(std::move(ti));
     registerTextField(state.ui.names.preset, presetsPane.children.back());
   }
-  presetsPane.addChild(sidebarButton("Save current look",
-                                      [] { controller.look.saveCurrentPreset(); }, {},
-                                     true,
-                                     [] { return state.editor.original != nullptr; }));
+  presetsPane.addChild(sidebarButton(
+      "Save current look", [] { controller.look.saveCurrentPreset(); }, {},
+      true, [] { return state.editor.original != nullptr; }));
 
   Text presetsEmpty;
   presetsEmpty.label =
@@ -90,8 +90,9 @@ inline View buildPresetsPane() {
     presetsPane.addChild(buildPresetRow(i));
 
   presetsPane.addChild(sidebarButton(
-      "Delete selected preset",
-      [] { controller.look.deleteSelectedPreset(); }, {}, false, [] {
+      "Delete selected preset", [] { controller.look.deleteSelectedPreset(); },
+      {}, false,
+      [] {
         return state.ui.presets.sel >= 0 &&
                static_cast<size_t>(state.ui.presets.sel) <
                    state.ui.presets.list.size();

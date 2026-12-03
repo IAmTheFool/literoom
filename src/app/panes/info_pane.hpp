@@ -7,14 +7,14 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display
 
-#include "app/constants/activity.hpp" // kInfoActivity
-#include "app/constants/theme.hpp" // kColorTextMid, kColorTextMuted
+#include "app/constants/activity.hpp"    // kInfoActivity
+#include "app/constants/theme.hpp"       // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor.currentPhotoInfo,
                                          // currentColorTag
+#include "app/runtime/saved_edits.hpp"   // pictureLabel
 #include "app/state/state.hpp"
-#include "app/runtime/saved_edits.hpp" // pictureLabel
-#include "engine/io/exif.hpp"         // exif::describeCamera, describeExposure,
-                               // describeFocalLength
+#include "engine/io/exif.hpp" // exif::describeCamera, describeExposure,
+                              // describeFocalLength
 
 // -- "Info" pane: real data about the open image.
 inline View buildInfoPane() {
@@ -24,16 +24,18 @@ inline View buildInfoPane() {
   infoPane.style.gap = 6.0f;
   infoPane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kInfoActivity ? Display::Flex
-                                                 : Display::None;
+                                                    : Display::None;
   });
 
   Text infoName;
   infoName.label = std::function<std::string()>([] {
-    return state.editor.image ? ("File: " + pictureLabel(state.editor.imagePath))
-                       : std::string("No image open");
+    return state.editor.image
+               ? ("File: " + pictureLabel(state.editor.imagePath))
+               : std::string("No image open");
   });
   infoName.fontSize = 13.0f;
   infoName.color = kColorTextMid;
+  infoName.style.width = Size::full();
   infoPane.addChild(std::move(infoName));
 
   Text infoDims;
@@ -50,7 +52,8 @@ inline View buildInfoPane() {
   Text infoZoom;
   infoZoom.label = std::function<std::string()>([] {
     return "Zoom: " +
-           std::to_string(static_cast<int>(state.editor.zoomDev * 100.0f + 0.5f)) +
+           std::to_string(
+               static_cast<int>(state.editor.zoomDev * 100.0f + 0.5f)) +
            "%";
   });
   infoZoom.fontSize = 13.0f;
@@ -67,8 +70,10 @@ inline View buildInfoPane() {
   infoColor.fontSize = 13.0f;
   infoColor.color = kColorTextMid;
   infoColor.style.display = std::function<Display()>([] {
-    return state.editor.image && !controller.editor.currentColorTag().text.empty() ? Display::Flex
-                                                          : Display::None;
+    return state.editor.image &&
+                   !controller.editor.currentColorTag().text.empty()
+               ? Display::Flex
+               : Display::None;
   });
   infoPane.addChild(std::move(infoColor));
 
@@ -88,7 +93,8 @@ inline View buildInfoPane() {
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string s = exif::describeCamera(controller.editor.currentPhotoInfo());
+    const std::string s =
+        exif::describeCamera(controller.editor.currentPhotoInfo());
     return s.empty() ? s : "Camera: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
@@ -100,14 +106,15 @@ inline View buildInfoPane() {
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string s = exif::describeExposure(controller.editor.currentPhotoInfo());
+    const std::string s =
+        exif::describeExposure(controller.editor.currentPhotoInfo());
     return s.empty() ? s : "Exposure: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
     if (!state.editor.image)
       return {};
-    const std::string s =
-        exif::describeFocalLength(controller.editor.currentPhotoInfo().focalLength);
+    const std::string s = exif::describeFocalLength(
+        controller.editor.currentPhotoInfo().focalLength);
     return s.empty() ? s : "Focal length: " + s;
   }));
   infoPane.addChild(infoRow([]() -> std::string {
@@ -118,7 +125,8 @@ inline View buildInfoPane() {
   }));
   infoPane.addChild(infoRow(
       []() -> std::string {
-        return state.editor.image && controller.editor.currentPhotoInfo().empty()
+        return state.editor.image &&
+                       controller.editor.currentPhotoInfo().empty()
                    ? "No camera data in this file"
                    : std::string();
       },

@@ -15,41 +15,41 @@
                       // Color
 
 #include "app/constants/activity.hpp" // kMasksActivity
-#include "app/constants/layout.hpp" // kMaskTrackW
+#include "app/constants/layout.hpp"   // kMaskTrackW
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
-                                   // kColorDropdownRowHover, kColorTextDark, kColorTextFaint,
-                                   // kColorTextMid, kColorTextMuted
-#include "engine/core/limits.hpp" // kMixBandCount
+    // kColorDropdownRowHover, kColorTextDark, kColorTextFaint,
+    // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.ui, controller.mask
-#include "app/widgets/curve_editor.hpp" // curveChannelName
 #include "app/state/state.hpp"
+#include "app/widgets/curve_editor.hpp" // curveChannelName
 #include "app/widgets/history_panel.hpp" // buildPartRow, maskShapeSlider, maskRadialSlider,
-                                 // maskLinearSlider, buildMaskAdjustmentSlider
-#include "app/masks/mask_curve.hpp"   // maskCurveCopy, buildMaskCurveCanvas
+#include "engine/core/limits.hpp" // kMixBandCount
+                                  // maskLinearSlider, buildMaskAdjustmentSlider
+#include "app/masks/mask_curve.hpp" // maskCurveCopy, buildMaskCurveCanvas
 #include "app/masks/mask_effects.hpp" // buildMaskAmountSlider, buildMaskMixSlider,
-                                // buildMaskGradeSlider, buildMaskGradeShared
+// buildMaskGradeSlider, buildMaskGradeShared
 #include "app/masks/mask_widgets.hpp" // buildMaskRow
-#include "app/masks/masks.hpp"        // selMask, selPart, selectedMask, selectedPart,
-                                // selectedPartType, selectedIsBrush, tintFlag,
-                                // maskChipW, kMaskTintPalette, kMaskTintCount,
-                                // syncMaskNameField, editShapeInView, kMaskCtl*
+#include "app/masks/masks.hpp" // selMask, selPart, selectedMask, selectedPart,
+                               // selectedPartType, selectedIsBrush, tintFlag,
+                               // maskChipW, kMaskTintPalette, kMaskTintCount,
+                               // syncMaskNameField, editShapeInView, kMaskCtl*
 #include "app/panes/pane_helpers.hpp" // sectionLabel
-#include "app/widgets/widgets.hpp"        // SliderSpec, buildSliderRow, sidebarButton,
-                                  // registerTextField
-#include "app/runtime/workers.hpp"        // getSegInfo
+#include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton,
+                                   // registerTextField
+#include "app/runtime/workers.hpp" // getSegInfo
 #include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade, kGradeRangeCount
-#include "engine/color/color_mix.hpp"   // MixChan, kMixChanCount, kMixBandCount,
-                                 // mixAnyNonZero, mixChanAnyNonZero
+#include "engine/color/color_mix.hpp" // MixChan, kMixChanCount, kMixBandCount,
+                                      // mixAnyNonZero, mixChanAnyNonZero
 #include "engine/color/curves.hpp" // CurvePoints, CurveChannel, kCurveChannelCount,
-                            // identityCurve, identityCurves
+                                   // identityCurve, identityCurves
 #include "engine/core/adjustments.hpp" // AdjustmentSpec, kAdjustmentSpecs, AdjId
 #include "engine/core/geometry.hpp"    // GeoFrame
-#include "engine/mask/mask.hpp"        // Mask, MaskPart, MaskType, MaskOp, maskOpName,
+#include "engine/mask/mask.hpp" // Mask, MaskPart, MaskType, MaskOp, maskOpName,
                                 // kMaxMasks, kMaxMaskParts
-#include "engine/mask/mask_brush.hpp"  // BrushShape, kBrushMinSize, kBrushMaxSize
-#include "engine/mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius,
-                                // kMaskMaxRadius
-#include "engine/mask/mask_object.hpp" // ObjectShape
+#include "engine/mask/mask_brush.hpp" // BrushShape, kBrushMinSize, kBrushMaxSize
+#include "engine/mask/mask_geom.hpp" // RadialShape, LinearShape, kMaskMinRadius,
+                                     // kMaskMaxRadius
+#include "engine/mask/mask_object.hpp"  // ObjectShape
 #include "engine/mask/mask_polygon.hpp" // PolygonShape
 #include "engine/mask/mask_range.hpp"   // LuminosityShape, ColorRangeShape
 #include "engine/mask/mask_rect.hpp"    // RectShape
@@ -72,7 +72,7 @@ inline MaskPaneViews buildMaskPanes() {
   maskPane.style.gap = 6.0f;
   maskPane.style.display = std::function<Display()>([] {
     return state.ui.activeActivity == kMasksActivity ? Display::Flex
-                                                  : Display::None;
+                                                     : Display::None;
   });
 
   Text maskHint;
@@ -90,33 +90,35 @@ inline MaskPaneViews buildMaskPanes() {
   maskHint.fontSize = 12.0f;
   maskHint.color = kColorTextMuted;
   maskHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  maskHint.style.width = Size::full();
   maskPane.addChild(std::move(maskHint));
 
   // One button per kind of mask.
   maskPane.addChild(sidebarButton(
-      "+ Radial Gradient", [] { controller.mask.addMask(MaskType::Radial); }, {}, true,
-      [] { return state.editor.original != nullptr; }));
+      "+ Radial Gradient", [] { controller.mask.addMask(MaskType::Radial); },
+      {}, true, [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
-      "+ Linear Gradient", [] { controller.mask.addMask(MaskType::Linear); }, {}, true,
-      [] { return state.editor.original != nullptr; }));
+      "+ Linear Gradient", [] { controller.mask.addMask(MaskType::Linear); },
+      {}, true, [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
-      "+ Rectangle", [] { controller.mask.addMask(MaskType::Rectangle); }, {}, true,
-      [] { return state.editor.original != nullptr; }));
+      "+ Rectangle", [] { controller.mask.addMask(MaskType::Rectangle); }, {},
+      true, [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
-      "+ Polygon / Lasso", [] { controller.mask.addMask(MaskType::Polygon); }, {}, true,
-      [] { return state.editor.original != nullptr; }));
+      "+ Polygon / Lasso", [] { controller.mask.addMask(MaskType::Polygon); },
+      {}, true, [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Brush", [] { controller.mask.addMask(MaskType::Brush); }, {}, true,
       [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
-      "+ Luminosity Range", [] { controller.mask.addMask(MaskType::Luminosity); }, {}, true,
+      "+ Luminosity Range",
+      [] { controller.mask.addMask(MaskType::Luminosity); }, {}, true,
       [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Object", [] { controller.mask.addMask(MaskType::Object); }, {}, true,
       [] { return state.editor.original != nullptr; }));
   maskPane.addChild(sidebarButton(
-      "+ Color Range", [] { controller.mask.addMask(MaskType::ColorRange); }, {}, true,
-      [] { return state.editor.original != nullptr; }));
+      "+ Color Range", [] { controller.mask.addMask(MaskType::ColorRange); },
+      {}, true, [] { return state.editor.original != nullptr; }));
 
   for (size_t i = 0; i < kMaxMasks; ++i)
     maskPane.addChild(buildMaskRow(i));
@@ -176,14 +178,19 @@ inline MaskPaneViews buildMaskPanes() {
   maskFlags.style.flexShrink = 0;
   maskFlags.addChild(maskChip(
       "On", 3,
-      [] { controller.mask.maskEditDiscrete([](Mask &m) { m.enabled = !m.enabled; }); },
+      [] {
+        controller.mask.maskEditDiscrete(
+            [](Mask &m) { m.enabled = !m.enabled; });
+      },
       [] {
         const Mask *m = selectedMask();
         return m && m->enabled;
       }));
   maskFlags.addChild(maskChip(
       "Invert", 3,
-      [] { controller.mask.maskEditDiscrete([](Mask &m) { m.invert = !m.invert; }); },
+      [] {
+        controller.mask.maskEditDiscrete([](Mask &m) { m.invert = !m.invert; });
+      },
       [] {
         const Mask *m = selectedMask();
         return m && m->invert;
@@ -220,7 +227,9 @@ inline MaskPaneViews buildMaskPanes() {
     ti.style.borderWidth = 1.0f;
     ti.style.borderRadius = 4.0f;
     ti.style.backgroundColor = kColorActivityBarBg;
-    ti.onChange = [](const std::string &s) { controller.mask.renameSelectedMask(s); };
+    ti.onChange = [](const std::string &s) {
+      controller.mask.renameSelectedMask(s);
+    };
     ti.onSubmit = [](const std::string &) {
       state.editor.adjust.endMaskEdit();
     }; // Enter closes the undo step
@@ -239,7 +248,8 @@ inline MaskPaneViews buildMaskPanes() {
   maskTintRow.style.flexShrink = 0;
   for (int k = 0; k < kMaskTintCount; ++k)
     maskTintRow.addChild(maskChip(
-        kMaskTintPalette[k].name, kMaskTintCount, [k] { controller.mask.setMaskTintColor(k); },
+        kMaskTintPalette[k].name, kMaskTintCount,
+        [k] { controller.mask.setMaskTintColor(k); },
         [k] { return state.editor.maskTintColor == k; }));
   maskEditor.addChild(std::move(maskTintRow));
 
@@ -283,22 +293,25 @@ inline MaskPaneViews buildMaskPanes() {
           return p && selPart() > 0 && p->op == op;
         }));
   partsSec.addChild(std::move(opRow));
-  partsSec.addChild(
-      sidebarButton("+ Part: Radial", [] { controller.mask.addPart(MaskType::Radial); }));
-  partsSec.addChild(
-      sidebarButton("+ Part: Linear", [] { controller.mask.addPart(MaskType::Linear); }));
-  partsSec.addChild(
-      sidebarButton("+ Part: Rectangle", [] { controller.mask.addPart(MaskType::Rectangle); }));
-  partsSec.addChild(
-      sidebarButton("+ Part: Polygon", [] { controller.mask.addPart(MaskType::Polygon); }));
-  partsSec.addChild(
-      sidebarButton("+ Part: Brush", [] { controller.mask.addPart(MaskType::Brush); }));
-  partsSec.addChild(sidebarButton("+ Part: Luminosity",
-                                  [] { controller.mask.addPart(MaskType::Luminosity); }));
-  partsSec.addChild(
-      sidebarButton("+ Part: Object", [] { controller.mask.addPart(MaskType::Object); }));
-  partsSec.addChild(sidebarButton("+ Part: Color Range",
-                                  [] { controller.mask.addPart(MaskType::ColorRange); }));
+  partsSec.addChild(sidebarButton(
+      "+ Part: Radial", [] { controller.mask.addPart(MaskType::Radial); }));
+  partsSec.addChild(sidebarButton(
+      "+ Part: Linear", [] { controller.mask.addPart(MaskType::Linear); }));
+  partsSec.addChild(sidebarButton("+ Part: Rectangle", [] {
+    controller.mask.addPart(MaskType::Rectangle);
+  }));
+  partsSec.addChild(sidebarButton(
+      "+ Part: Polygon", [] { controller.mask.addPart(MaskType::Polygon); }));
+  partsSec.addChild(sidebarButton(
+      "+ Part: Brush", [] { controller.mask.addPart(MaskType::Brush); }));
+  partsSec.addChild(sidebarButton("+ Part: Luminosity", [] {
+    controller.mask.addPart(MaskType::Luminosity);
+  }));
+  partsSec.addChild(sidebarButton(
+      "+ Part: Object", [] { controller.mask.addPart(MaskType::Object); }));
+  partsSec.addChild(sidebarButton("+ Part: Color Range", [] {
+    controller.mask.addPart(MaskType::ColorRange);
+  }));
 
   View removeRow;
   removeRow.style.width = Size::full();
@@ -306,7 +319,8 @@ inline MaskPaneViews buildMaskPanes() {
     const Mask *m = selectedMask();
     return m && m->parts.size() > 1 ? Display::Flex : Display::None;
   });
-  removeRow.addChild(sidebarButton("Remove Part", [] { controller.mask.removeSelectedPart(); }));
+  removeRow.addChild(sidebarButton(
+      "Remove Part", [] { controller.mask.removeSelectedPart(); }));
   partsSec.addChild(std::move(removeRow));
   maskTabParts.addChild(std::move(partsSec));
 
@@ -537,12 +551,14 @@ inline MaskPaneViews buildMaskPanes() {
             std::clamp(v / 100.0f, kBrushMinSize, kBrushMaxSize);
       }));
   brushShape.addChild(brushSlider(
-      "Feather", 0.0f, 100.0f, [] { return state.editor.mask.brushFeather * 100.0f; },
+      "Feather", 0.0f, 100.0f,
+      [] { return state.editor.mask.brushFeather * 100.0f; },
       [](float v) {
         state.editor.mask.brushFeather = std::clamp(v / 100.0f, 0.0f, 1.0f);
       }));
   brushShape.addChild(brushSlider(
-      "Density", 1.0f, 100.0f, [] { return state.editor.mask.brushDensity * 100.0f; },
+      "Density", 1.0f, 100.0f,
+      [] { return state.editor.mask.brushDensity * 100.0f; },
       [](float v) {
         state.editor.mask.brushDensity = std::clamp(v / 100.0f, 0.01f, 1.0f);
       }));
@@ -591,7 +607,8 @@ inline MaskPaneViews buildMaskPanes() {
         state.editor.markDirty();
       },
       [] { return state.editor.mask.objBg; }));
-  objectShape.addChild(sidebarButton("Clear selection", [] { controller.mask.clearSelectedObject(); }));
+  objectShape.addChild(sidebarButton(
+      "Clear selection", [] { controller.mask.clearSelectedObject(); }));
   {
     Text segInfo;
     segInfo.label = std::function<std::string()>([] { return getSegInfo(); });
@@ -684,7 +701,8 @@ inline MaskPaneViews buildMaskPanes() {
       group.style.direction = FlexDirection::Column;
       group.style.gap = 12.0f;
       group.style.display = std::function<Display()>([chan]() -> Display {
-        return state.ui.maskPane.mixChan == chan ? Display::Flex : Display::None;
+        return state.ui.maskPane.mixChan == chan ? Display::Flex
+                                                 : Display::None;
       });
       for (size_t band = 0; band < kMixBandCount; ++band)
         group.addChild(buildMaskMixSlider(chan, band));
@@ -719,7 +737,8 @@ inline MaskPaneViews buildMaskPanes() {
       group.style.direction = FlexDirection::Column;
       group.style.gap = 12.0f;
       group.style.display = std::function<Display()>([r]() -> Display {
-        return state.ui.maskPane.gradeRange == r ? Display::Flex : Display::None;
+        return state.ui.maskPane.gradeRange == r ? Display::Flex
+                                                 : Display::None;
       });
       group.addChild(buildMaskGradeSlider("Hue", r, &GradeWheel::hue, 0, 0.0f,
                                           359.0f, false));
@@ -752,8 +771,7 @@ inline MaskPaneViews buildMaskPanes() {
               name += " \u2022";
             return name;
           },
-          4,
-          [ch] { controller.ui.setMaskCurveChannel(ch); },
+          4, [ch] { controller.ui.setMaskCurveChannel(ch); },
           [ch] { return state.ui.maskPane.curveCh == ch; }));
     }
     fxCurve.addChild(std::move(chRow));
@@ -795,7 +813,8 @@ inline MaskPaneViews buildMaskPanes() {
     fxCurve.addChild(sidebarButton("Reset All Curves", [] {
       state.ui.maskPane.curveActive = -1;
       state.ui.maskPane.curveUiDirty = true;
-      controller.mask.maskEditDiscrete([](Mask &m) { m.curves = identityCurves(); });
+      controller.mask.maskEditDiscrete(
+          [](Mask &m) { m.curves = identityCurves(); });
     }));
   }
 
@@ -856,20 +875,26 @@ inline MaskPaneViews buildMaskPanes() {
   maskEditor.addChild(std::move(maskTabParts));
   // Mask list operations. Order matters: masks apply top to bottom.
   View maskOps1 = chipRow();
-  maskOps1.addChild(
-      maskChip("Duplicate", 3, [] { controller.mask.duplicateSelectedMask(); }, [] { return false; }));
   maskOps1.addChild(maskChip(
-      "Move Up", 3, [] { controller.mask.moveSelectedMask(-1); }, [] { return false; }));
+      "Duplicate", 3, [] { controller.mask.duplicateSelectedMask(); },
+      [] { return false; }));
   maskOps1.addChild(maskChip(
-      "Move Down", 3, [] { controller.mask.moveSelectedMask(+1); }, [] { return false; }));
+      "Move Up", 3, [] { controller.mask.moveSelectedMask(-1); },
+      [] { return false; }));
+  maskOps1.addChild(maskChip(
+      "Move Down", 3, [] { controller.mask.moveSelectedMask(+1); },
+      [] { return false; }));
   maskEditor.addChild(std::move(maskOps1));
   View maskOps2 = chipRow();
-  maskOps2.addChild(
-      maskChip("Copy Effects", 2, [] { controller.mask.copyMaskEffects(); }, [] { return false; }));
-  maskOps2.addChild(
-      maskChip("Paste Effects", 2, [] { controller.mask.pasteMaskEffects(); }, [] { return false; }));
+  maskOps2.addChild(maskChip(
+      "Copy Effects", 2, [] { controller.mask.copyMaskEffects(); },
+      [] { return false; }));
+  maskOps2.addChild(maskChip(
+      "Paste Effects", 2, [] { controller.mask.pasteMaskEffects(); },
+      [] { return false; }));
   maskEditor.addChild(std::move(maskOps2));
-  maskEditor.addChild(sidebarButton("Delete Mask", [] { controller.mask.deleteSelectedMask(); }));
+  maskEditor.addChild(sidebarButton(
+      "Delete Mask", [] { controller.mask.deleteSelectedMask(); }));
   // maskEditor is added to the right-hand panel below (after the canvas).
 
   return {std::move(maskPane), std::move(maskEditor)};

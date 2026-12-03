@@ -1,5 +1,5 @@
-// app/app_all.hpp - every app header the editor's main() uses, in the order main.cpp
-// used to include them.
+// app/app_all.hpp - every app header the editor's main() uses, in the order
+// main.cpp used to include them.
 //
 // Why this file exists: the golden render test, the LUT pane test and both
 // translation units of the ODR test used to #include "main.cpp" with `main`
@@ -15,19 +15,20 @@
 
 #include "liteui.hpp"
 
-#include "app/canvas/canvas_view.hpp"    // ViewGeo, paintViewBars
-#include "app/state/state.hpp"
+#include "app/canvas/canvas_view.hpp"     // ViewGeo, paintViewBars
+#include "app/controller/controller.hpp"  // controller, pumpFrame()
 #include "app/runtime/saved_edits.hpp"    // sidecarPath, pictureLabel
 #include "app/runtime/startup_checks.hpp" // verifyAdjustmentSpecs
-#include "app/widgets/widgets.hpp"        // applyClickCursors
 #include "app/runtime/workers.hpp"        // workers(), WorkersShutdownGuard
-#include "app/controller/controller.hpp" // controller, pumpFrame()
+#include "app/state/state.hpp"
+#include "app/widgets/widgets.hpp" // applyClickCursors
 
-#include "app/shell/activity_bar.hpp"    // buildActivityBar
-#include "app/shell/center_column.hpp"   // buildCenterColumn
-#include "app/shell/mask_panel.hpp"      // addMaskPanel
-#include "app/shell/shortcuts.hpp"       // installShortcuts
-#include "app/shell/sidebar.hpp"         // buildSidebar
-#include "app/shell/sidebar_divider.hpp" // buildSidebarDivider
-#include "app/shell/status_bar.hpp"      // buildStatusBar
-#include "app/shell/titlebar.hpp"        // buildTitlebar
+#include "app/shell/activity_bar.hpp"         // buildActivityBar
+#include "app/shell/center_column.hpp"        // buildCenterColumn
+#include "app/shell/mask_panel.hpp"           // addMaskPanel
+#include "app/shell/no_image_placeholder.hpp" // buildNoImagePlaceholder
+#include "app/shell/shortcuts.hpp"            // installShortcuts
+#include "app/shell/sidebar.hpp"              // buildSidebar
+#include "app/shell/sidebar_divider.hpp"      // buildSidebarDivider
+#include "app/shell/status_bar.hpp"           // buildStatusBar
+#include "app/shell/titlebar.hpp"             // buildTitlebar

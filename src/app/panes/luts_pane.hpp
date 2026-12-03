@@ -9,14 +9,14 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants/activity.hpp" // kLutsActivity
-#include "app/constants/pane_sizes.hpp" // kLutRows
-#include "app/constants/theme.hpp" // kColorTextDark, kColorTextMuted
-#include "app/state/state.hpp"
+#include "app/constants/activity.hpp"    // kLutsActivity
+#include "app/constants/pane_sizes.hpp"  // kLutRows
+#include "app/constants/theme.hpp"       // kColorTextDark, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.look
-#include "app/runtime/lut_queries.hpp" // state.lut.rows, lutCurrentText
-#include "app/masks/mask_widgets.hpp" // buildLutRow
-#include "app/widgets/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
+#include "app/masks/mask_widgets.hpp"    // buildLutRow
+#include "app/runtime/lut_queries.hpp"   // state.lut.rows, lutCurrentText
+#include "app/state/state.hpp"
+#include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/adjustments.hpp" // AdjId
 #include "engine/io/lut_library.hpp"   // lutDir
 
@@ -24,7 +24,8 @@
 // / Rec.709 pictures). Click one to apply it (one undo step); LUT Amount sets
 // its strength. Import copies files into the library folder. Each row
 // previews the open picture under that LUT (made on a background worker; see
-// controller.look.pollLutPreviews). The list is re-read each time the pane is opened.
+// controller.look.pollLutPreviews). The list is re-read each time the pane is
+// opened.
 inline View buildLutsPane() {
   View lutsPane;
   lutsPane.style.width = Size::full();
@@ -49,10 +50,11 @@ inline View buildLutsPane() {
   lutsHint.fontSize = 12.0f;
   lutsHint.color = kColorTextMuted;
   lutsHint.style.margin = EdgeInsets{0, 0, 6, 0};
+  lutsHint.style.width = Size::full();
   lutsPane.addChild(std::move(lutsHint));
 
-  lutsPane.addChild(sidebarButton("Import LUT...", [] { controller.look.importLuts(); },
-                                  {}, true));
+  lutsPane.addChild(sidebarButton(
+      "Import LUT...", [] { controller.look.importLuts(); }, {}, true));
 
   Text lutsCurrent;
   lutsCurrent.label = std::function<std::string()>(
@@ -81,9 +83,11 @@ inline View buildLutsPane() {
     amountBox.addChild(buildSliderRow(s));
     lutsPane.addChild(std::move(amountBox));
   }
-  lutsPane.addChild(sidebarButton("Remove LUT", [] { controller.look.removeLut(); }, {}, false, [] {
-    return !state.editor.adjust.lut().empty() && !state.editor.dragging;
-  }));
+  lutsPane.addChild(sidebarButton(
+      "Remove LUT", [] { controller.look.removeLut(); }, {}, false,
+      [] {
+        return !state.editor.adjust.lut().empty() && !state.editor.dragging;
+      }));
 
   Text lutsEmpty;
   lutsEmpty.label = std::string("No LUTs yet. Import a .cube file.");

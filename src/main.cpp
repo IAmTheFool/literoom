@@ -9,23 +9,25 @@
 #define LITEUI_IMPLEMENTATION
 #include "liteui.hpp"
 
-#include <utility> // std::move
-#include <vector>  // std::vector<Activity>
+#include <functional> // std::function
+#include <utility>    // std::move
+#include <vector>     // std::vector<Activity>
 
 #include "app/app_all.hpp"
 #include "app/constants/activity.hpp" // Activity, kAdjustActivity, kColorGradingActivity,
-                                      // kColorMixActivity, kCropActivity, kCurveActivity,
-                                      // kExportActivity, kHistoryActivity, kInfoActivity,
-                                      // kLutsActivity, kMasksActivity, kPresetsActivity,
-                                      // kRotateActivity, kSnapshotsActivity
+    // kColorMixActivity, kCropActivity, kCurveActivity,
+    // kExportActivity, kHistoryActivity, kInfoActivity,
+    // kLutsActivity, kMasksActivity, kPresetsActivity,
+    // kRotateActivity, kSnapshotsActivity
 #include "app/constants/theme.hpp" // kColorRootBg
 
 int main() {
   verifyAdjustmentSpecs();
   LiteUI ui("Literoom", -1, -1, /*hideTitlebar=*/true);
-  // Zoom is in device pixels (100% = one image pixel per physical pixel), so the
-  // display scale must be known before the first layout and follow the window
-  // between monitors. The handler runs before LiteUI relayouts and repaints.
+  // Zoom is in device pixels (100% = one image pixel per physical pixel), so
+  // the display scale must be known before the first layout and follow the
+  // window between monitors. The handler runs before LiteUI relayouts and
+  // repaints.
   controller.editor.setDpr(ui.contentScale());
   ui.setScaleChangedHandler(
       [&ui] { controller.editor.setDpr(ui.contentScale()); });
@@ -37,19 +39,19 @@ int main() {
   installShortcuts(ui);
 
   const std::vector<Activity> activities = {
-      {kInfoActivity,        "Info",          "I"},
-      {kHistoryActivity,     "History",       "H"},
-      {kSnapshotsActivity,   "Snapshots",     "S"},
-      {kAdjustActivity,      "Adjust",        "A"},
-      {kPresetsActivity,     "Presets",       "P"},
-      {kLutsActivity,        "LUTs",          "L"},
-      {kCurveActivity,       "Curve",         "~"},
-      {kColorMixActivity,    "Color Mix",     "M"},
-      {kColorGradingActivity,"Color Grading", "G"},
-      {kMasksActivity,       "Masks",         "\u25D0"},
-      {kCropActivity,        "Crop",          "C"},
-      {kRotateActivity,      "Rotate",        "R"},
-      {kExportActivity,      "Export",        "E"},
+      {kInfoActivity, "Info", "I"},
+      {kHistoryActivity, "History", "H"},
+      {kSnapshotsActivity, "Snapshots", "S"},
+      {kAdjustActivity, "Adjust", "A"},
+      {kPresetsActivity, "Presets", "P"},
+      {kLutsActivity, "LUTs", "L"},
+      {kCurveActivity, "Curve", "~"},
+      {kColorMixActivity, "Color Mix", "M"},
+      {kColorGradingActivity, "Color Grading", "G"},
+      {kMasksActivity, "Masks", "\u25D0"},
+      {kCropActivity, "Crop", "C"},
+      {kRotateActivity, "Rotate", "R"},
+      {kExportActivity, "Export", "E"},
   };
 
   View root;
@@ -58,14 +60,21 @@ int main() {
   root.style.height = Size::full();
   root.style.backgroundColor = kColorRootBg;
 
+  // The titlebar hides its menus itself while no image is open.
   root.addChild(buildTitlebar(ui));
 
+  // No image: the placeholder fills everything under the titlebar.
+  root.addChild(buildNoImagePlaceholder());
+
   // Workspace: activity bar, sidebar, divider, canvas viewport.
+  // Only shown while an image is open.
 
   View workspace;
   workspace.style.direction = FlexDirection::Row;
   workspace.style.width = Size::full();
   workspace.style.flexGrow = 1;
+  workspace.style.display = std::function<Display()>(
+      [] { return state.editor.image ? Display::Flex : Display::None; });
   // Clicking anywhere in the workspace that isn't itself a button
   // (e.g. the canvas, or blank sidebar space) closes an open menu too.
   workspace.onPointerDown = [](PointerEvent &e) {
@@ -85,7 +94,10 @@ int main() {
 
   root.addChild(std::move(workspace));
 
-  root.addChild(buildStatusBar());
+  View statusBar = buildStatusBar();
+  statusBar.style.display = std::function<Display()>(
+      [] { return state.editor.image ? Display::Flex : Display::None; });
+  root.addChild(std::move(statusBar));
 
   applyClickCursors(root);
   ui.setRoot(std::move(root));
