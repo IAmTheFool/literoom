@@ -1,4 +1,4 @@
-// app/masks/mask_polygon.hpp: polygon / lasso tool (canvas side)
+// app/masks/polygon_tool.hpp: polygon / lasso tool (canvas side)
 #pragma once
 
 #include <algorithm>  // std::clamp, std::min, std::max

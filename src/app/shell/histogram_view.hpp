@@ -7,7 +7,7 @@
 #include "liteui.hpp" // View, Size, EdgeInsets, Cursor, CanvasContext,
                       // PointerEvent, MouseButton
 
-#include "app/widgets/auto_tone_hist.hpp" // paintHistogram
+#include "app/widgets/histogram_paint.hpp" // paintHistogram
 #include "app/constants/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
 #include "app/controller/controller.hpp" // controller.ui, pumpFrame()
 #include "app/state/state.hpp"

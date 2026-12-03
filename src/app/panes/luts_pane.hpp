@@ -12,7 +12,7 @@
 #include "app/constants/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look
-#include "app/runtime/lut_pane.hpp" // state.lut.rows, lutCurrentText
+#include "app/runtime/lut_queries.hpp" // state.lut.rows, lutCurrentText
 #include "app/masks/mask_widgets.hpp" // buildLutRow
 #include "app/widgets/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/adjustments.hpp" // AdjId

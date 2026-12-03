@@ -10,7 +10,7 @@
 //
 // Replaces: app/render_worker.hpp, app/decode.hpp, and the worker objects in
 // app/geometry_worker.hpp, app/segmentation.hpp, app/sync.hpp, app/export.hpp,
-// app/runtime/lut_pane.hpp and app/widgets/filmstrip.hpp (their UI-thread glue stays there).
+// app/runtime/lut_queries.hpp and app/widgets/filmstrip.hpp (their UI-thread glue stays there).
 //
 // Included by main.cpp where app/render_worker.hpp used to be, i.e. before
 // EditorState, because EditorState::showPreview() asks the render worker.

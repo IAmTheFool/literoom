@@ -1,4 +1,4 @@
-// app/masks/mask_brush.hpp: brush painting, mask press / drag, mask overlay painting
+// app/masks/brush_tool.hpp: brush painting, mask press / drag, mask overlay painting
 #pragma once
 
 #include <algorithm> // std::min, std::max, std::clamp
@@ -17,7 +17,7 @@
 
 #include "app/constants/constants.hpp"    // kMaskHitPx, kMaskHandlePx, kColorWhite
 #include "app/state/state.hpp"
-#include "app/masks/mask_polygon.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
+#include "app/masks/polygon_tool.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
 #include "app/masks/mask_shapes.hpp" // MaskGeom, LinGeom, radialGeom, rectGeom, linearGeom,
                                // maskHit, linearHit, rectHit, kMaskHit*
 #include "app/masks/masks.hpp" // brushInView, radialInView, linearInView, rectInView,

@@ -24,7 +24,7 @@
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/widgets/filmstrip.hpp"        // starsText, kLabelDisplay
-#include "app/runtime/lut_pane.hpp"         // dropLutCache, noteLutProblem,
+#include "app/runtime/lut_queries.hpp"         // dropLutCache, noteLutProblem,
                                     // backUpIgnoredSidecar
 #include "app/runtime/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/state/state.hpp"      // state, setStatus, clearStatus, applyZoomDev

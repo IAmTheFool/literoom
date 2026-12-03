@@ -6,8 +6,8 @@
 // Effect tab's tone curve, and the Object tool's segmentation results.
 // The data is state.editor.mask / state.editor.adjust.masks(); the read-only
 // helpers (selMask, selectedMask, shapeInView, hit tests) are masks.hpp,
-// mask_shapes.hpp and mask_polygon.hpp; the painters are mask_overlays.hpp,
-// mask_brush.hpp, mask_curve.hpp. Those headers include no controller, so this
+// mask_shapes.hpp and polygon_tool.hpp; the painters are mask_overlays.hpp,
+// brush_tool.hpp, mask_curve.hpp. Those headers include no controller, so this
 // one can include them.
 //
 // Method names are the old free functions' names, unchanged.
@@ -33,10 +33,10 @@
 #include "app/constants/constants.hpp"                    // kMaskHitPx, kCurve*, ...
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/controller/ui_controller.hpp"     // UiController
-#include "app/masks/mask_brush.hpp"        // brushPinHit, samplePreMaskColor
+#include "app/masks/brush_tool.hpp"        // brushPinHit, samplePreMaskColor
 #include "app/masks/mask_ctl.hpp"          // kMaskCtl*, kMaskCurveSizePx
 #include "app/masks/mask_curve_geom.hpp"   // mcFromLocal, mcHit, maskCurveCopy
-#include "app/masks/mask_polygon.hpp"      // polyClampCoord, polyDocPts, polyVertexAt,
+#include "app/masks/polygon_tool.hpp"      // polyClampCoord, polyDocPts, polyVertexAt,
                                      // polygonBodyHit, polygonEditPts
 #include "app/masks/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit
 #include "app/masks/masks.hpp"             // selMask, selectedMask, *InView, ...

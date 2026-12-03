@@ -1,4 +1,4 @@
-// app/runtime/lut_pane.hpp: 3D LUT list, previews and cache
+// app/runtime/lut_queries.hpp: 3D LUT list, previews and cache
 //
 // Read-only helpers over state.lut and the picture's LUT: where it stands in
 // the library, the pane's texts, the cache drop. What changes the rows (refresh,

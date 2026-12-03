@@ -15,7 +15,7 @@
 #include "app/constants/constants.hpp"      // kMaskHandlePx, kColorWhite, kBrushTintEdge,
                                   // kLumTintEdge, kCompTintEdge
 #include "app/state/state.hpp"
-#include "app/masks/mask_brush.hpp"     // paintRadialTint, paintRadialOutline,
+#include "app/masks/brush_tool.hpp"     // paintRadialTint, paintRadialOutline,
                                   // paintLinearTint, paintLinearOutline,
                                   // paintRectOutline, paintPolygonOutline
 #include "app/masks/masks.hpp"          // selMask, selPart, selectedPart, selectedIsBrush,

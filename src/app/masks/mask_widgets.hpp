@@ -22,7 +22,7 @@
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry,
                                          // controller.look.applyPreset, applyLutRow
-#include "app/runtime/lut_pane.hpp"         // state.lut.rows, lutRowDetail
+#include "app/runtime/lut_queries.hpp"         // state.lut.rows, lutRowDetail
 #include "app/masks/masks.hpp"            // selMask
 #include "engine/color/lut3d.hpp"          // LutRef
 #include "engine/io/file_utils.hpp"        // filmLower

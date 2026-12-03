@@ -14,7 +14,7 @@
 //             deleteSelectedPreset, copySettings, pasteSettings
 //   LUTs      refreshLuts, pollLutPreviews, applyLutRow, removeLut,
 //             setLutAmount, importLutPaths, importLuts   (the rows and the
-//             preview bookkeeping are app/runtime/lut_pane.hpp)
+//             preview bookkeeping are app/runtime/lut_queries.hpp)
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
@@ -31,7 +31,7 @@
 #include "app/constants/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/widgets/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
-#include "app/runtime/lut_pane.hpp"           // lutPreviewsCurrent,
+#include "app/runtime/lut_queries.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
 #include "app/runtime/saved_edits.hpp"         // pictureLabel
 #include "app/state/state.hpp"         // state (state.lut), setStatus
@@ -274,7 +274,7 @@ public:
   }
 
   // ---------------- 3D LUTs ----------------
-  // The LUTs pane's actions (the data is lut_pane.hpp: state.lut.rows and friends).
+  // The LUTs pane's actions (the data is lut_queries.hpp: state.lut.rows and friends).
 
   // Lists the library folder afresh. Rows keep what is known about a file that is
   // still there (its preview, size, warning), and the previews are only made

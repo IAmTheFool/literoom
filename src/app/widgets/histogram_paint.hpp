@@ -1,4 +1,4 @@
-// app/widgets/auto_tone_hist.hpp: the histogram and scope painters
+// app/widgets/histogram_paint.hpp: the histogram and scope painters
 //
 // Painting only. The logic that used to live here is UiController (histogram,
 // scopes, clipping: computeHistogram, setClipping, toggleClipping,
