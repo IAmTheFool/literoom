@@ -14,7 +14,12 @@
                       // Justify, Align, Display, EdgeInsets, FontWeight,
                       // Color
 
-#include "app/constants/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
+#include "app/constants/activity.hpp" // kMasksActivity
+#include "app/constants/layout.hpp" // kMaskTrackW
+#include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
+                                   // kColorDropdownRowHover, kColorTextDark, kColorTextFaint,
+                                   // kColorTextMid, kColorTextMuted
+#include "engine/core/limits.hpp" // kMixBandCount
 #include "app/controller/controller.hpp" // controller.ui, controller.mask
 #include "app/widgets/curve_editor.hpp" // curveChannelName
 #include "app/state/state.hpp"

@@ -5,7 +5,8 @@
 
 #include "liteui.hpp"            // CanvasContext, CanvasImage, CanvasTexture
 
-#include "app/constants/constants.hpp"     // kColor* palette
+#include "app/constants/theme.hpp" // kColorCanvasBorder, kColorCanvasPlaceholderBg,
+                                   // kColorEmptyCorner, kColorViewportBg, kColorWhite
 #include "app/state/state.hpp"
 
 #include "app/canvas/canvas_view.hpp"   // ViewGeo, paintViewBars

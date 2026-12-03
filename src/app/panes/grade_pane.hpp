@@ -13,9 +13,9 @@
 #include "app/widgets/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
                              // gradeRangeName, kGradeTabW
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "app/constants/constants.hpp" // kColorGradingActivity, kColorActivityHover,
-                             // kColorDropdownRowHover, kColorActivityBarBg,
-    // kColorDividerHover, kColorTextDark, kColorTextMid
+#include "app/constants/activity.hpp" // kColorGradingActivity
+#include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
+                                   // kColorDropdownRowHover, kColorTextDark, kColorTextMid
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade

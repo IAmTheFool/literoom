@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
-#include "app/constants/constants.hpp"        // mixBandColor(), kColorTextMuted
+#include "app/constants/theme.hpp" // kColorTextMuted, mixBandColor
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look (editGrade, endGradeDrag)
 #include "app/widgets/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()

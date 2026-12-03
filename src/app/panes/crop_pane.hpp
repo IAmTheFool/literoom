@@ -10,7 +10,8 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display,
                       // EdgeInsets, FontWeight
 
-#include "app/constants/constants.hpp"    // kCropActivity, kColorTextMuted, kColorTextMid
+#include "app/constants/activity.hpp" // kCropActivity
+#include "app/constants/theme.hpp" // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"     // kCropAspects
 #include "app/widgets/widgets.hpp"         // sidebarButton

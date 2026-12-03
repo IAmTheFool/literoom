@@ -16,7 +16,8 @@
 #include "engine/render/histogram.hpp" // histogram::clipChannelColor
 #include "engine/render/scopes.hpp"    // scopes::
 
-#include "app/constants/constants.hpp"    // kColorWhite, kHistTriPx
+#include "app/constants/layout.hpp" // kHistTriPx
+#include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
 
 // Luma as gray bars, R/G/B as thin colored outlines on top. Bar heights use

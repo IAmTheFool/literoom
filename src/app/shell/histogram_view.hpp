@@ -8,7 +8,8 @@
                       // PointerEvent, MouseButton
 
 #include "app/widgets/histogram_paint.hpp" // paintHistogram
-#include "app/constants/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
+#include "app/constants/activity.hpp" // kNeverSeenActivity
+#include "app/constants/layout.hpp" // kHistHeightPx, kScopeHeightPx
 #include "app/controller/controller.hpp" // controller.ui, pumpFrame()
 #include "app/state/state.hpp"
 // Histogram of the picture as currently shown (see UiController::computeHistogram).

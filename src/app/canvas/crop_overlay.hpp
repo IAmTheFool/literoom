@@ -7,7 +7,8 @@
 #pragma once
 
 #include "liteui.hpp"            // CanvasContext, Color
-#include "app/constants/constants.hpp"     // kColorWhite, kCropHandlePx (if it lives there)
+#include "app/constants/layout.hpp" // kCropHandlePx
+#include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
 
 inline void paintCropOverlay(CanvasContext &ctx) {

@@ -13,6 +13,12 @@
 #include <vector>  // std::vector<Activity>
 
 #include "app/app_all.hpp"
+#include "app/constants/activity.hpp" // Activity, kAdjustActivity, kColorGradingActivity,
+                                      // kColorMixActivity, kCropActivity, kCurveActivity,
+                                      // kExportActivity, kHistoryActivity, kInfoActivity,
+                                      // kLutsActivity, kMasksActivity, kPresetsActivity,
+                                      // kRotateActivity, kSnapshotsActivity
+#include "app/constants/theme.hpp" // kColorRootBg
 
 int main() {
   verifyAdjustmentSpecs();

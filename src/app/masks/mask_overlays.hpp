@@ -12,8 +12,8 @@
 
 #include "liteui.hpp"             // CanvasImage, CanvasContext, Color
 
-#include "app/constants/constants.hpp"      // kMaskHandlePx, kColorWhite, kBrushTintEdge,
-                                  // kLumTintEdge, kCompTintEdge
+#include "app/constants/layout.hpp" // kBrushTintEdge, kCompTintEdge, kLumTintEdge, kMaskHandlePx
+#include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
 #include "app/masks/brush_tool.hpp"     // paintRadialTint, paintRadialOutline,
                                   // paintLinearTint, paintLinearOutline,

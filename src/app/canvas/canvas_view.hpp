@@ -6,7 +6,7 @@
 #include <cmath>     // std::round
 
 #include "liteui.hpp"               // CanvasContext, kScrollbarThickness
-#include "app/constants/constants.hpp"        // kColorTrack, kColorScrollThumb
+#include "app/constants/theme.hpp" // kColorScrollThumb, kColorTrack
 #include "app/state/state.hpp"
 // ---- The canvas view: where the picture sits inside the canvas ----
 // The picture is state.editor.docWidth() x docHeight() image pixels shown at

@@ -46,6 +46,7 @@
 
 #include <charconv>
 #include <chrono>
+#include "app/constants/activity.hpp" // kLutsActivity
 
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;

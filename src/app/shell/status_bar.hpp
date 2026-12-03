@@ -8,8 +8,9 @@
 #include "liteui.hpp" // View, Text, Size, EdgeInsets, Align, Justify,
                       // FlexDirection, TextWrap, Color
 
-#include "app/constants/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
-    // kColorStatusHover, kColorStatusError, kColorWhite
+#include "app/constants/layout.hpp" // kStatusBarH, kZoomStep
+#include "app/constants/theme.hpp" // kColorStatusBarBg, kColorStatusError, kColorStatusHover,
+                                   // kColorWhite
 #include "app/controller/controller.hpp" // controller.editor.setZoom
 #include "app/state/state.hpp"
 #include "app/runtime/saved_edits.hpp"  // pictureLabel

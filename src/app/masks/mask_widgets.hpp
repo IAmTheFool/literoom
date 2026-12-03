@@ -14,11 +14,12 @@
                                     // Overflow, TextWrap, FlexDirection, Color,
                                     // CanvasContext, CanvasImage
 
-#include "app/constants/constants.hpp"        // kColorActivityHover, kColorDropdownRowHover,
-                                    // kColorActivityBarBg, kColorDividerHover,
-                                    // kColorTextDark, kColorTextMuted, kColorTrack,
-                                    // kLutRowH, kLutRowNamesH, kPresetsActivity,
-                                    // kSnapshotsActivity, kLutsActivity
+#include "app/constants/activity.hpp" // kLutsActivity, kPresetsActivity, kSnapshotsActivity
+#include "app/constants/pane_sizes.hpp" // kLutRowH, kLutRowNamesH
+#include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
+                                   // kColorDropdownRowHover, kColorTextDark, kColorTextMuted,
+                                   // kColorTrack
+#include "engine/core/limits.hpp" // kFilmThumbH, kFilmThumbW
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry,
                                          // controller.look.applyPreset, applyLutRow

@@ -8,9 +8,10 @@
 #include "liteui.hpp"            // View, Text, Size, Align, Justify, FlexDirection, EdgeInsets,
                                  // FontWeight, Color
 
-#include "app/constants/constants.hpp"     // Activity, kActivityBarW, kColorActivityBarBg,
-                                 // kColorActivityHover, kColorActivityActive,
-                                 // kColorTextIcon
+#include "app/constants/activity.hpp" // Activity
+#include "app/constants/layout.hpp" // kActivityBarW
+#include "app/constants/theme.hpp" // kColorActivityActive, kColorActivityBarBg,
+                                   // kColorActivityHover, kColorTextIcon
 #include "app/controller/controller.hpp" // controller.ui.selectActivity
 #include "app/state/state.hpp"
 

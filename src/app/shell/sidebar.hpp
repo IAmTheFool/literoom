@@ -9,7 +9,8 @@
 #include "liteui.hpp" // View, Text, Size, Overflow, FlexDirection, EdgeInsets,
                       // FontWeight
 
-#include "app/constants/constants.hpp" // Activity, kNoActivity, kColorPanelBg, kColorTextMuted
+#include "app/constants/activity.hpp" // Activity, kNoActivity
+#include "app/constants/theme.hpp" // kColorPanelBg, kColorTextMuted
 #include "app/state/state.hpp"
 #include "app/panes/adjust_pane.hpp"    // buildAdjustPane
 #include "app/panes/crop_pane.hpp"      // buildCropPane

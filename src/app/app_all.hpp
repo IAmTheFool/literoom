@@ -16,7 +16,6 @@
 #include "liteui.hpp"
 
 #include "app/canvas/canvas_view.hpp"    // ViewGeo, paintViewBars
-#include "app/constants/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
 #include "app/state/state.hpp"
 #include "app/runtime/saved_edits.hpp"    // sidecarPath, pictureLabel
 #include "app/runtime/startup_checks.hpp" // verifyAdjustmentSpecs

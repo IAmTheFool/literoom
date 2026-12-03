@@ -10,9 +10,9 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // TextWrap, Display, Color
 
-#include "app/constants/constants.hpp"      // kAdjustActivity, kColorActivityHover,
-                                  // kColorActivityActive, kColorTransparent,
-                                  // kColorTextDark, kColorTextMuted
+#include "app/constants/activity.hpp" // kAdjustActivity
+#include "app/constants/theme.hpp" // kColorActivityActive, kColorActivityHover, kColorTextDark,
+                                   // kColorTextMuted, kColorTransparent
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"        // sidebarButton, buildAdjustmentSlider

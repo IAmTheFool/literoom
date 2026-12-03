@@ -14,12 +14,14 @@
                       // FlexDirection
 
 #include "app/canvas/canvas_paint.hpp"   // paintCanvas
-#include "app/constants/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
+#include "app/constants/layout.hpp" // kZoomStep
+#include "app/constants/theme.hpp" // kColorTextFaint, kColorViewportBg
 #include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
                                          // maskDrag, maskEndDrag, objectPress,
                                          // polygonRightPress), pumpFrame()
 #include "app/state/state.hpp"
 #include "app/widgets/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
+#include "app/widgets/widgets.hpp"   // sidebarButton
 #include "app/masks/masks.hpp"          // maskToolActive
 
 // ---- Center column: canvas viewport on top, filmstrip underneath ----
@@ -201,6 +203,8 @@ inline View buildCenterColumn() {
   noImagePlaceholder.style.backgroundColor = kColorViewportBg;
   noImagePlaceholder.style.justifyContent = Justify::Center;
   noImagePlaceholder.style.alignItems = Align::Center;
+  noImagePlaceholder.style.direction = FlexDirection::Column;
+  noImagePlaceholder.style.gap = 14.0f;
   noImagePlaceholder.style.display = std::function<Display()>(
       [] { return state.editor.image ? Display::None : Display::Flex; });
 
@@ -209,6 +213,25 @@ inline View buildCenterColumn() {
   noImageText.fontSize = 14.0f;
   noImageText.color = kColorTextFaint;
   noImagePlaceholder.addChild(std::move(noImageText));
+
+  // Same actions as File > Open Image... / Open Folder... (Ctrl+O, Ctrl+Shift+O).
+  View openButtons;
+  openButtons.style.direction = FlexDirection::Row;
+  openButtons.style.alignItems = Align::Center;
+  openButtons.style.gap = 10.0f;
+
+  auto openButton = [](const std::string &label, std::function<void()> onClick,
+                       bool primary) {
+    View b = sidebarButton(label, std::move(onClick), {}, primary);
+    b.style.width = Size::pixel(120);
+    b.style.justifyContent = Justify::Center; // sidebarButton left-aligns its label
+    return b;
+  };
+  openButtons.addChild(openButton(
+      "Open File", [] { controller.library.openImages(); }, true));
+  openButtons.addChild(openButton(
+      "Open Folder", [] { controller.library.openFolder(); }, false));
+  noImagePlaceholder.addChild(std::move(openButtons));
 
   centerColumn.addChild(std::move(noImagePlaceholder));
 

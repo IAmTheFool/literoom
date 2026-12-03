@@ -12,7 +12,8 @@
 
 #include "liteui.hpp"            // Color, TextInputState, kScrollbarThickness
 
-#include "app/constants/constants.hpp"     // kMasksActivity, kMaskPanelPad
+#include "app/constants/activity.hpp" // kMasksActivity
+#include "app/constants/layout.hpp" // kMaskPanelPad
 #include "app/state/state.hpp"
 #include "engine/core/geometry.hpp"     // GeoFrame
 #include "engine/mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,

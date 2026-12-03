@@ -11,9 +11,11 @@
 
 #include "app/widgets/color_ui.hpp"  // buildMixSlider
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "app/constants/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
-                             // kColorDropdownRowHover, kColorActivityBarBg,
-                             // kColorDividerHover, kColorTextDark
+#include "app/constants/activity.hpp" // kColorMixActivity
+#include "app/constants/layout.hpp" // kMixTabW
+#include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
+                                   // kColorDropdownRowHover, kColorTextDark
+#include "engine/core/limits.hpp" // kMixBandCount
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"      // sidebarButton
 #include "engine/color/color_mix.hpp"  // MixChan, kMixChanCount, kMixBandCount,

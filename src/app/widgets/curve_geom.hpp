@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 
-#include "app/constants/constants.hpp"      // kCurveSizePx/PadPx/HitPx
+#include "app/constants/layout.hpp" // kCurveHitPx, kCurvePadPx, kCurveSizePx
 #include "app/state/state.hpp"
 #include "engine/color/curves.hpp"       // CurvePoint(s)
 

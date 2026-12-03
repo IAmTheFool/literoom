@@ -8,8 +8,9 @@
 #include "liteui.hpp" // LiteUI, View, Text, Size, Align, FlexDirection, EdgeInsets,
                       // FontWeight, PointerEvent, MouseButton
 
-#include "app/constants/constants.hpp" // kTitlebarH, kZoomStep, kColorTitlebarBg, kColorTextDark,
-                             // kColorMenuHover, kColorCloseHover
+#include "app/constants/layout.hpp" // kTitlebarH, kZoomStep
+#include "app/constants/theme.hpp" // kColorCloseHover, kColorMenuHover, kColorTextDark,
+                                   // kColorTitlebarBg
 #include "app/controller/controller.hpp" // controller (editor, ui, library,
                                          // exporter)
 #include "app/state/state.hpp"
@@ -18,7 +19,7 @@
 #include "engine/core/geometry.hpp" // GeoOp
 #include "engine/io/photo_meta.hpp" // PhotoFlag, kMaxRating, kLabelCount
 // Titlebar: title, File/View menus, window controls.
-inline View buildTitlebar(LiteUI &ui) {
+inline View buildTitlebar(LiteUI &ui) { 
   View titlebar;
   titlebar.style.direction = FlexDirection::Row;
   titlebar.style.width = Size::full();

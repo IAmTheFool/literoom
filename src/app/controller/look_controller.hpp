@@ -28,7 +28,9 @@
 
 #include "liteui.hpp"                    // openFilesPicker
 
-#include "app/constants/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
+#include "app/constants/activity.hpp" // kLutsActivity
+#include "app/constants/layout.hpp" // kPresetRows
+#include "app/constants/pane_sizes.hpp" // kLutRows
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/widgets/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
 #include "app/runtime/lut_queries.hpp"           // lutPreviewsCurrent,

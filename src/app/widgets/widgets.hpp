@@ -16,13 +16,13 @@
     // FlexDirection, Display, Dynamic, PointerEvent, KeyEvent,
     // MouseButton, Cursor, TextInputState, Color
 
-#include "app/constants/constants.hpp" // kColorMenuHover, kColorTransparent, kColorTextMid,
-    // kColorTextDark, kColorTextMuted, kColorTextFaint,
-    // kColorDropdownBg, kColorDropdownBorder,
-    // kColorDropdownRowHover, kColorActivityBarBg,
-    // kColorActivityHover, kColorAccent, kColorAccentHover,
-    // kColorDividerHover, kColorWhite, kTitlebarH,
-    // kTrackFill, kTrackEdge, kThumbFill, kThumbEdge
+#include "app/constants/layout.hpp" // kTitlebarH
+#include "app/constants/theme.hpp" // kColorAccent, kColorAccentHover, kColorActivityBarBg,
+                                   // kColorActivityHover, kColorDividerHover, kColorDropdownBg,
+                                   // kColorDropdownBorder, kColorDropdownRowHover, kColorMenuHover,
+                                   // kColorTextDark, kColorTextFaint, kColorTextMid,
+                                   // kColorTextMuted, kColorTransparent, kColorWhite, kThumbEdge,
+                                   // kThumbFill, kTrackEdge, kTrackFill
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor (beginDrag / endDrag),
                                          // controller.ui (menus)

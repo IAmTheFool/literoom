@@ -8,7 +8,7 @@
 #include <algorithm> // std::clamp
 #include <cstddef>   // size_t
 
-#include "app/constants/constants.hpp"   // kCurvePadPx, kCurveHitPx
+#include "app/constants/layout.hpp" // kCurveHitPx, kCurvePadPx
 #include "app/masks/mask_ctl.hpp"    // kMaskCurveSizePx
 #include "app/masks/masks.hpp"       // selectedMask
 #include "app/state/state.hpp"

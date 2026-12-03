@@ -15,9 +15,9 @@
 #include "liteui.hpp"            // CanvasContext, CanvasTexture, CanvasImage, Color,
                                  // TextAlign, TextBaseline
 
-#include "app/constants/constants.hpp"     // kColorRootBg, kColorTrack, kColorTextFaint,
-                                 // kColorTextDark, kColorTextMuted, kColorAccent,
-                                 // kColorActivityActive
+#include "app/constants/theme.hpp" // kColorAccent, kColorActivityActive, kColorRootBg,
+                                   // kColorTextDark, kColorTextFaint, kColorTextMuted, kColorTrack
+#include "engine/core/limits.hpp" // kFilmThumbH, kFilmThumbW
 #include "app/state/state.hpp"
 #include "engine/io/file_utils.hpp"     // baseName, fsPath, u8ToString, listImageFiles
 #include "engine/io/photo_meta.hpp"     // PhotoMeta, PhotoFlag, MetaFilter, kMaxRating, kLabelCount

@@ -9,7 +9,10 @@
 #include "liteui.hpp" // View, Text, TextInput, Size, FlexDirection, Display,
                       // EdgeInsets, Color
 
-#include "app/constants/constants.hpp"    // kPresetsActivity, kPresetRows, kColor*
+#include "app/constants/activity.hpp" // kPresetsActivity
+#include "app/constants/layout.hpp" // kPresetRows
+#include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
+                                   // kColorTextMuted
 #include "app/state/state.hpp"
 #include "app/masks/mask_widgets.hpp" // buildPresetRow
 #include "app/controller/controller.hpp" // controller.look

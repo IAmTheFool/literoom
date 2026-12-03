@@ -15,7 +15,8 @@
 
 #include "liteui.hpp" // CanvasContext, CanvasImage, CanvasGradient, Color
 
-#include "app/constants/constants.hpp"    // kMaskHitPx, kMaskHandlePx, kColorWhite
+#include "app/constants/layout.hpp" // kMaskHandlePx, kMaskHitPx
+#include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
 #include "app/masks/polygon_tool.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
 #include "app/masks/mask_shapes.hpp" // MaskGeom, LinGeom, radialGeom, rectGeom, linearGeom,

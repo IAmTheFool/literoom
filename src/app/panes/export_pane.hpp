@@ -8,8 +8,9 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants/constants.hpp"     // kExportActivity, kColorTextMuted,
-                                 // kExportLongEdgeMin / Max
+#include "app/constants/activity.hpp" // kExportActivity
+#include "app/constants/layout.hpp" // kExportLongEdgeMax, kExportLongEdgeMin
+#include "app/constants/theme.hpp" // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton

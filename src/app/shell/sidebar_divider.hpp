@@ -5,8 +5,9 @@
 
 #include "liteui.hpp" // View, Size, Cursor
 
-#include "app/constants/constants.hpp"    // kColorDivider, kColorDividerHover, kDividerW,
-                                // kNoActivity
+#include "app/constants/activity.hpp" // kNoActivity
+#include "app/constants/layout.hpp" // kDividerW
+#include "app/constants/theme.hpp" // kColorDivider, kColorDividerHover
 #include "app/controller/controller.hpp" // controller.ui.dragSidebarDivider
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"      // bindDrag

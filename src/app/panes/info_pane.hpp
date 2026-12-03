@@ -7,7 +7,8 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display
 
-#include "app/constants/constants.hpp"    // kInfoActivity, kColorTextMid, kColorTextMuted
+#include "app/constants/activity.hpp" // kInfoActivity
+#include "app/constants/theme.hpp" // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor.currentPhotoInfo,
                                          // currentColorTag
 #include "app/state/state.hpp"

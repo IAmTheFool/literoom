@@ -6,7 +6,7 @@
 
 #include "liteui.hpp" // LiteUI, Key, KeyModifiers, KeyEvent
 
-#include "app/constants/constants.hpp"    // kZoomStep
+#include "app/constants/layout.hpp" // kZoomStep
 #include "app/controller/controller.hpp" // controller (editor, ui, library,
                                          // exporter)
 #include "app/state/state.hpp"
