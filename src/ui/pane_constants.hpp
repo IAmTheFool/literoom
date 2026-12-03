@@ -10,7 +10,7 @@
 #include "liteui.hpp"               // Color
 #include "color/color_mix.hpp"      // kMixBandCount
 #include "io/lut_library.hpp"       // kLutMaxFiles
-#include "workers/thumb_worker.hpp" // kFilmThumbW, kFilmThumbH
+#include "workers/thumb_worker.hpp" // kFilmThumbW, kFilmThumbH 
 
 inline constexpr size_t kLutRows = kLutMaxFiles; 
 inline constexpr float kLutRowH =

@@ -14,7 +14,6 @@
                                          // exporter)
 #include "app/state/state.hpp"
 #include "app/filmstrip.hpp" // starsText, kLabelDisplay
-#include "app/virtual_copies.hpp" // createVirtualCopy, deleteVirtualCopy
 #include "app/widgets.hpp"   // MenuItem, menuButton, winButton, titlebarIconBtn
 #include "core/geometry.hpp" // GeoOp
 #include "io/photo_meta.hpp" // PhotoFlag, kMaxRating, kLabelCount
@@ -107,8 +106,9 @@ inline View buildTitlebar(LiteUI &ui) {
            "Ctrl+A"},
           {"Sync Settings to Selected",
            [] { controller.editor.syncSettings(); }, "Ctrl+Shift+S"},
-          {"Create Virtual Copy", createVirtualCopy, "Ctrl+Shift+N"},
-          {"Delete Virtual Copy", deleteVirtualCopy},
+          {"Create Virtual Copy", [] { controller.library.createVirtualCopy(); },
+           "Ctrl+Shift+N"},
+          {"Delete Virtual Copy", [] { controller.library.deleteVirtualCopy(); }},
       }));
 
   { // Photo: rating, flag and color label of the open picture (see ratePhoto)

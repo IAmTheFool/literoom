@@ -20,24 +20,22 @@
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. The one dependency between them is
 // that the editor tells the library when the open picture changes, so
-// `editor` is built with a reference to `library` and `exporter` with one to
-// `editor`; the other direction (the
-// library asking the editor to adopt a picture) is a handler set in the
-// constructor below. Member order below matters:
-// `library` is declared (and so constructed) first.
+// `editor` is built with a reference to `library`, `exporter` and `look` with
+// one to `editor`, and `mask` with `editor` and `ui`. The other direction (the
+// library asking the editor to do something) is a handler set in the
+// constructor below: adopt a picture that needs no decode, and save the open
+// picture's pending edits (a new virtual copy starts from them). Member order
+// below matters: `library` is declared (and so constructed) first.
 //
-// Per frame, call pumpFrame() once before painting: it runs the editor's pump,
-// the LUT preview poll and the export batch's poll. The histogram canvas then calls
-// controller.ui.recomputeIfStale().
+// Per frame, call pumpFrame() once before painting: it runs the object
+// segmentation poll, the editor's pump, the LUT preview poll and the export
+// batch's poll. The histogram canvas then calls controller.ui.recomputeIfStale().
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
-// the mask files, ...) include it too. The old free-function logic headers
-// (render_update, rotate, crop, export, meta_commands, ...) are gone: what they
-// did is in the four controllers. Virtual copies have no
-// controller yet and still run through their own free functions, which reach the pipeline through controller.editor
-// (beginDrag / endDrag, refreshImage, flushSidecar) and controller.library
-// (insertEntry, removeEntry, openIndex).
+// the mask files, ...) include it too. Everything that changes `state` is in
+// a controller now; the free-function headers that remain are painters,
+// read-only helpers (selMask, curveHit, lutRowDetail, ...) and widget builders.
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
@@ -60,11 +58,13 @@ struct Controller {
   MaskController mask{editor, ui};
 
   // The library asks the editor to adopt a picture that needs no decode (a
-  // virtual copy of the open one); this is the only link in that direction.
+  // virtual copy of the open one) and to save the open picture's edits before a
+  // virtual copy is made from them; these are the only links in that direction.
   Controller() {
     library.setAdoptHandler([this](DecodeWorker::Result &&r) {
       editor.adoptDecoded(std::move(r));
     });
+    library.setFlushHandler([this] { editor.flushSidecar(); });
   }
   Controller(const Controller &) = delete; // the handler captures `this`
   Controller &operator=(const Controller &) = delete;
