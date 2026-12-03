@@ -10,10 +10,10 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display,
                       // EdgeInsets, FontWeight
 
-#include "constants/constants.hpp"    // kCropActivity, kColorTextMuted, kColorTextMid
+#include "app/constants/constants.hpp"    // kCropActivity, kColorTextMuted, kColorTextMid
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"     // kCropAspects
-#include "app/widgets.hpp"         // sidebarButton
+#include "app/widgets/widgets.hpp"         // sidebarButton
 
 // -- "Crop" pane: aspect-ratio presets, a live readout, and the
 // Apply/Reset/Remove buttons. The selection itself is drawn and dragged

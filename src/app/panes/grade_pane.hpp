@@ -10,14 +10,14 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, Color
 
-#include "app/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
+#include "app/widgets/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
                              // gradeRangeName, kGradeTabW
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "constants/constants.hpp" // kColorGradingActivity, kColorActivityHover,
+#include "app/constants/constants.hpp" // kColorGradingActivity, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextDark, kColorTextMid
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
+#include "app/widgets/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade
 
 // -- "Color Grade" pane: 3-way / single-range color wheels (Shadows,

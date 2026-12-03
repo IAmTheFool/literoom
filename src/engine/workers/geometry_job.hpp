@@ -6,7 +6,7 @@
 // Moved out of app/geometry_worker.hpp. This part is pure (no `state`); the
 // UI-thread glue (geometryDirty, submitGeometryJob, adoptGeometryBundle, ...)
 // stays in app/geometry_worker.hpp. The one GeometryWorker lives in `Workers`
-// (app/workers.hpp).
+// (app/runtime/workers.hpp).
 //
 // Same thread model and cancellation contract as the render worker (a
 // generation number supersedes stale work; the running job polls it and

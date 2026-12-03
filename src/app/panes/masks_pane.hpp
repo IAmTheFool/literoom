@@ -14,24 +14,24 @@
                       // Justify, Align, Display, EdgeInsets, FontWeight,
                       // Color
 
-#include "constants/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
+#include "app/constants/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
 #include "app/controller/controller.hpp" // controller.ui, controller.mask
-#include "app/curve_editor.hpp" // curveChannelName
+#include "app/widgets/curve_editor.hpp" // curveChannelName
 #include "app/state/state.hpp"
-#include "app/history_panel.hpp" // buildPartRow, maskShapeSlider, maskRadialSlider,
+#include "app/widgets/history_panel.hpp" // buildPartRow, maskShapeSlider, maskRadialSlider,
                                  // maskLinearSlider, buildMaskAdjustmentSlider
-#include "app/mask_curve.hpp"   // maskCurveCopy, buildMaskCurveCanvas
-#include "app/mask_effects.hpp" // buildMaskAmountSlider, buildMaskMixSlider,
+#include "app/masks/mask_curve.hpp"   // maskCurveCopy, buildMaskCurveCanvas
+#include "app/masks/mask_effects.hpp" // buildMaskAmountSlider, buildMaskMixSlider,
                                 // buildMaskGradeSlider, buildMaskGradeShared
-#include "app/mask_widgets.hpp" // buildMaskRow
-#include "app/masks.hpp"        // selMask, selPart, selectedMask, selectedPart,
+#include "app/masks/mask_widgets.hpp" // buildMaskRow
+#include "app/masks/masks.hpp"        // selMask, selPart, selectedMask, selectedPart,
                                 // selectedPartType, selectedIsBrush, tintFlag,
                                 // maskChipW, kMaskTintPalette, kMaskTintCount,
                                 // syncMaskNameField, editShapeInView, kMaskCtl*
 #include "app/panes/pane_helpers.hpp" // sectionLabel
-#include "app/widgets.hpp"        // SliderSpec, buildSliderRow, sidebarButton,
+#include "app/widgets/widgets.hpp"        // SliderSpec, buildSliderRow, sidebarButton,
                                   // registerTextField
-#include "app/workers.hpp"        // getSegInfo
+#include "app/runtime/workers.hpp"        // getSegInfo
 #include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade, kGradeRangeCount
 #include "engine/color/color_mix.hpp"   // MixChan, kMixChanCount, kMixBandCount,
                                  // mixAnyNonZero, mixChanAnyNonZero

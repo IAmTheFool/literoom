@@ -8,13 +8,13 @@
 // endDrag), exactly as the old free functions did.
 //
 //   curves    curvePress / curveDrag / curveEnd / curveRightPress, resetCurve,
-//             resetAllCurves   (the geometry is app/curve_geom.hpp)
+//             resetAllCurves   (the geometry is app/widgets/curve_geom.hpp)
 //   color     resetColorMix, editGrade / endGradeDrag, resetColorGrade
 //   presets   refreshPresets, applyPreset, saveCurrentPreset,
 //             deleteSelectedPreset, copySettings, pasteSettings
 //   LUTs      refreshLuts, pollLutPreviews, applyLutRow, removeLut,
 //             setLutAmount, importLutPaths, importLuts   (the rows and the
-//             preview bookkeeping are app/lut_pane.hpp)
+//             preview bookkeeping are app/runtime/lut_pane.hpp)
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
@@ -28,14 +28,14 @@
 
 #include "liteui.hpp"                    // openFilesPicker
 
-#include "constants/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
+#include "app/constants/constants.hpp"           // kPresetRows, kLutRows, kLutsActivity
 #include "app/controller/editor_controller.hpp" // EditorController
-#include "app/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
-#include "app/lut_pane.hpp"           // lutPreviewsCurrent,
+#include "app/widgets/curve_geom.hpp"          // curveActiveCurve, curveFromLocal, curveHit
+#include "app/runtime/lut_pane.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
-#include "app/saved_edits.hpp"         // pictureLabel
+#include "app/runtime/saved_edits.hpp"         // pictureLabel
 #include "app/state/state.hpp"         // state (state.lut), setStatus
-#include "app/workers.hpp"             // workers().lutPreview
+#include "app/runtime/workers.hpp"             // workers().lutPreview
 #include "engine/color/color_grade.hpp"       // ColorGrade
 #include "engine/color/lut3d.hpp"             // LutRef
 #include "engine/core/adjustments.hpp"        // AdjId

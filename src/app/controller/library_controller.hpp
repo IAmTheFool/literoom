@@ -17,13 +17,13 @@
 #include "liteui.hpp" // KeyModifiers, openFolderPicker, openFilesPicker,
                       // CanvasImage
 
-#include "app/filmstrip.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
+#include "app/widgets/filmstrip.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
                                // filmBarItems, FilmBarItem, VcMap,
                                // filmListFolder, filmPushWithCopies
-#include "app/saved_edits.hpp" // sidecarPath
+#include "app/runtime/saved_edits.hpp" // sidecarPath
 #include "app/state/state.hpp" // state, setStatus
-#include "app/sync_busy.hpp"   // syncBusy
-#include "app/workers.hpp"     // workers() (.thumb, .decode)
+#include "app/runtime/sync_busy.hpp"   // syncBusy
+#include "app/runtime/workers.hpp"     // workers() (.thumb, .decode)
 #include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
                                // fileExtLower, naturalLess
 #include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter

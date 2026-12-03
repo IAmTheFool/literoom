@@ -20,9 +20,9 @@
 #include "app/controller/editor_controller.hpp" // EditorController
                                     // (finishGeometryJob, finishFullRender,
                                     // flushSidecar)
-#include "app/saved_edits.hpp"     // pictureLabel
+#include "app/runtime/saved_edits.hpp"     // pictureLabel
 #include "app/state/state.hpp"     // state, setStatus
-#include "app/workers.hpp"         // workers() (.exporter)
+#include "app/runtime/workers.hpp"         // workers() (.exporter)
 #include "engine/core/geometry.hpp"       // Dims
 #include "engine/core/image16.hpp"        // Image16
 #include "engine/core/image16_convert.hpp" // toImageBuffer, exportPngOptions
@@ -32,7 +32,7 @@
 #include "engine/io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
 #include "engine/io/virtual_copy.hpp"     // vcImageOf
 #include "engine/render/render_core.hpp"  // renderToImage16
-#include "constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
+#include "app/constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
 #include "engine/workers/export_worker.hpp" // ExportSettings, ExportOutcome,
                                      // exportStemOf, saveJpegFile
 
@@ -321,7 +321,7 @@ private:
   static constexpr int kJpegQualityMin = 1;
   static constexpr int kJpegQualityMax = 100;
 
-  // kExportLongEdgeMin / Max / Step come from constants/layout.hpp (plain numbers, so
+  // kExportLongEdgeMin / Max / Step come from app/constants/layout.hpp (plain numbers, so
   // this controller needs no UI header for them).
   static int clampLongEdge(int px) {
     return std::clamp(px, kExportLongEdgeMin, kExportLongEdgeMax);

@@ -10,12 +10,12 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // TextWrap, Display, Color
 
-#include "constants/constants.hpp"      // kAdjustActivity, kColorActivityHover,
+#include "app/constants/constants.hpp"      // kAdjustActivity, kColorActivityHover,
                                   // kColorActivityActive, kColorTransparent,
                                   // kColorTextDark, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
+#include "app/widgets/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
 #include "engine/core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
 
 // Tabs of the Adjust pane.

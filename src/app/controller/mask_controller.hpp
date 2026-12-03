@@ -30,18 +30,18 @@
 #include <variant>    // std::get_if, std::holds_alternative
 #include <vector>     // std::vector
 
-#include "constants/constants.hpp"                    // kMaskHitPx, kCurve*, ...
+#include "app/constants/constants.hpp"                    // kMaskHitPx, kCurve*, ...
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/controller/ui_controller.hpp"     // UiController
-#include "app/mask_brush.hpp"        // brushPinHit, samplePreMaskColor
-#include "app/mask_ctl.hpp"          // kMaskCtl*, kMaskCurveSizePx
-#include "app/mask_curve_geom.hpp"   // mcFromLocal, mcHit, maskCurveCopy
-#include "app/mask_polygon.hpp"      // polyClampCoord, polyDocPts, polyVertexAt,
+#include "app/masks/mask_brush.hpp"        // brushPinHit, samplePreMaskColor
+#include "app/masks/mask_ctl.hpp"          // kMaskCtl*, kMaskCurveSizePx
+#include "app/masks/mask_curve_geom.hpp"   // mcFromLocal, mcHit, maskCurveCopy
+#include "app/masks/mask_polygon.hpp"      // polyClampCoord, polyDocPts, polyVertexAt,
                                      // polygonBodyHit, polygonEditPts
-#include "app/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit
-#include "app/masks.hpp"             // selMask, selectedMask, *InView, ...
+#include "app/masks/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit
+#include "app/masks/masks.hpp"             // selMask, selectedMask, *InView, ...
 #include "app/state/state.hpp"       // state, setStatus, clearStatus
-#include "app/workers.hpp"           // workers().segment
+#include "app/runtime/workers.hpp"           // workers().segment
 #include "engine/color/curves.hpp"          // CurvePoint(s), curveInsert, curveMovePoint,
                                      // curveRemove
 #include "engine/core/geometry.hpp"         // GeoFrame

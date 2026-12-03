@@ -6,8 +6,8 @@
 // the finished result is parked until the UI thread collect()s it, and the
 // notify callback wakes the sleeping event loop. Until the result lands the
 // previously open image stays fully usable; nothing about the editor state
-// changes until adoptDecoded() (app/filmstrip.hpp) swaps the new file in. The
-// one DecodeWorker lives in `Workers` (app/workers.hpp).
+// changes until adoptDecoded() (app/widgets/filmstrip.hpp) swaps the new file in. The
+// one DecodeWorker lives in `Workers` (app/runtime/workers.hpp).
 //
 // A decode already running can't be interrupted (the image libraries have no
 // cancel hook), so opening a second file queues behind it and the first

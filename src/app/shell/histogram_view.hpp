@@ -7,8 +7,8 @@
 #include "liteui.hpp" // View, Size, EdgeInsets, Cursor, CanvasContext,
                       // PointerEvent, MouseButton
 
-#include "app/auto_tone_hist.hpp" // paintHistogram
-#include "constants/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
+#include "app/widgets/auto_tone_hist.hpp" // paintHistogram
+#include "app/constants/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
 #include "app/controller/controller.hpp" // controller.ui, pumpFrame()
 #include "app/state/state.hpp"
 // Histogram of the picture as currently shown (see UiController::computeHistogram).

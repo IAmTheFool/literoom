@@ -10,11 +10,11 @@
 #include "liteui.hpp" // View, Text, TextInput, Size, FlexDirection, Display,
                       // EdgeInsets, Color
 
-#include "constants/constants.hpp"    // kSnapshotsActivity, kColor*
+#include "app/constants/constants.hpp"    // kSnapshotsActivity, kColor*
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/mask_widgets.hpp" // buildSnapshotRow
-#include "app/widgets.hpp"      // sidebarButton, registerTextField
+#include "app/masks/mask_widgets.hpp" // buildSnapshotRow
+#include "app/widgets/widgets.hpp"      // sidebarButton, registerTextField
 #include "engine/io/sidecar.hpp"       // kMaxSnapshots, kSnapshotNameMax
 
 // -- "Snapshots" pane: named copies of every edit on this picture. Click one

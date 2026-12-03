@@ -3,7 +3,7 @@
 // Moved out of app/segmentation.hpp. The old segmentObject() kept its state in
 // function-local statics (the loaded model, which backend is in use, which
 // picture the encoder holds) plus a global label guarded by a mutex. All of
-// that is now one SamEngine object, owned by `Workers` (app/workers.hpp)
+// that is now one SamEngine object, owned by `Workers` (app/runtime/workers.hpp)
 // and borrowed by the segment worker's job function, so there is exactly one,
 // it has an owner, and it is destroyed after the worker thread that uses it
 // has been joined. The UI-thread glue (adoptSegment, collectSegmentJob) stays

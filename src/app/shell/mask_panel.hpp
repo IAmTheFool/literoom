@@ -8,13 +8,13 @@
 #include "liteui.hpp" // View, Text, Size, Display, Overflow, FlexDirection,
                       // EdgeInsets, FontWeight, Cursor
 
-#include "constants/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
+#include "app/constants/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
                              // kColorPanelBg, kMaskPanelPad, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.ui.dragMaskPanelDivider
 #include "app/state/state.hpp"
-#include "app/mask_widgets.hpp" // maskLabel
-#include "app/masks.hpp"        // maskToolActive, selMask, selectedMask
-#include "app/widgets.hpp"      // bindDrag
+#include "app/masks/mask_widgets.hpp" // maskLabel
+#include "app/masks/masks.hpp"        // maskToolActive, selMask, selectedMask
+#include "app/widgets/widgets.hpp"      // bindDrag
 #include "engine/mask/mask.hpp"        // Mask
 
 // ---- Right-hand panel: the selected mask's controls ----

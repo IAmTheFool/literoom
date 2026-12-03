@@ -15,13 +15,13 @@
 
 #include "liteui.hpp"
 
-#include "app/canvas_view.hpp"    // ViewGeo, paintViewBars
-#include "constants/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
+#include "app/canvas/canvas_view.hpp"    // ViewGeo, paintViewBars
+#include "app/constants/constants.hpp"      // Activity, k*Activity ids, kColorRootBg
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp"    // sidecarPath, pictureLabel
-#include "app/startup_checks.hpp" // verifyAdjustmentSpecs
-#include "app/widgets.hpp"        // applyClickCursors
-#include "app/workers.hpp"        // workers(), WorkersShutdownGuard
+#include "app/runtime/saved_edits.hpp"    // sidecarPath, pictureLabel
+#include "app/runtime/startup_checks.hpp" // verifyAdjustmentSpecs
+#include "app/widgets/widgets.hpp"        // applyClickCursors
+#include "app/runtime/workers.hpp"        // workers(), WorkersShutdownGuard
 #include "app/controller/controller.hpp" // controller, pumpFrame()
 
 #include "app/shell/activity_bar.hpp"    // buildActivityBar

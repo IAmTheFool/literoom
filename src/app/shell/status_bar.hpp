@@ -8,11 +8,11 @@
 #include "liteui.hpp" // View, Text, Size, EdgeInsets, Align, Justify,
                       // FlexDirection, TextWrap, Color
 
-#include "constants/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
+#include "app/constants/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
     // kColorStatusHover, kColorStatusError, kColorWhite
 #include "app/controller/controller.hpp" // controller.editor.setZoom
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp"  // pictureLabel
+#include "app/runtime/saved_edits.hpp"  // pictureLabel
 
 // Status bar: image info on the left, zoom controls on the right.
 inline View buildStatusBar() {

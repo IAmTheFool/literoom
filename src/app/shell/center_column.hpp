@@ -13,14 +13,14 @@
                       // PointerEvent, WheelEvent, MouseButton, Justify, Align,
                       // FlexDirection
 
-#include "app/canvas_paint.hpp"   // paintCanvas
-#include "constants/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
+#include "app/canvas/canvas_paint.hpp"   // paintCanvas
+#include "app/constants/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
 #include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
                                          // maskDrag, maskEndDrag, objectPress,
                                          // polygonRightPress), pumpFrame()
 #include "app/state/state.hpp"
-#include "app/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
-#include "app/masks.hpp"          // maskToolActive
+#include "app/widgets/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
+#include "app/masks/masks.hpp"          // maskToolActive
 
 // ---- Center column: canvas viewport on top, filmstrip underneath ----
 // Keeps the filmstrip under the picture only, so the sidebar keeps its

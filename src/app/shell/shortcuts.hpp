@@ -6,12 +6,12 @@
 
 #include "liteui.hpp" // LiteUI, Key, KeyModifiers, KeyEvent
 
-#include "constants/constants.hpp"    // kZoomStep
+#include "app/constants/constants.hpp"    // kZoomStep
 #include "app/controller/controller.hpp" // controller (editor, ui, library,
                                          // exporter)
 #include "app/state/state.hpp"
-#include "app/masks.hpp"     // maskToolActive, typingInTextField
-#include "app/widgets.hpp"        // forwardKeyToTextField
+#include "app/masks/masks.hpp"     // maskToolActive, typingInTextField
+#include "app/widgets/widgets.hpp"        // forwardKeyToTextField
 #include "engine/core/geometry.hpp"      // GeoOp
 #include "engine/io/photo_meta.hpp"      // PhotoFlag, kMaxRating
 

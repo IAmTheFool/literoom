@@ -18,7 +18,7 @@
 // sidecarSyncLook, with the same rules and the same refusals.
 //
 // This part is pure (no `state`). The one SyncWorker lives in `Workers`
-// (app/workers.hpp); the UI-thread glue (syncBusy, collectSyncJob,
+// (app/runtime/workers.hpp); the UI-thread glue (syncBusy, collectSyncJob,
 // syncSettings) stays in app/sync.hpp.
 //
 // Failure handling.

@@ -10,12 +10,12 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // Cursor, CanvasContext, FontWeight, Color
 
-#include "constants/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
+#include "app/constants/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
                                   // kNeverSeenActivity, kColor*
 #include "app/controller/controller.hpp" // controller.ui, controller.look, pumpFrame()
-#include "app/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName
+#include "app/widgets/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"        // bindDrag, sidebarButton
+#include "app/widgets/widgets.hpp"        // bindDrag, sidebarButton
 #include "engine/color/curves.hpp" // CurveChannel, kCurveChannelCount, identityCurve
 
 // -- "Curve" pane: tone curves — RGB (master) plus per-channel R, G, B, one

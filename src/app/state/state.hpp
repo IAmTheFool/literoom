@@ -24,7 +24,7 @@
 #include "app/state/lut_state.hpp"
 #include "app/state/ui_state.hpp"
 
-#include "constants/layout.hpp" // kZoomMin, kZoomMax
+#include "app/constants/layout.hpp" // kZoomMin, kZoomMax
 
 struct State {
   EditorState editor;
@@ -37,7 +37,7 @@ struct State {
 inline State state;
 
 // showPreview() (the old EditorState::showPreview) needs the render worker, so
-// it is NOT here: include app/preview.hpp where you call it.
+// it is NOT here: include app/runtime/preview.hpp where you call it.
 
 // Shows `msg` in the status bar. Kept to one short line: newlines (library
 // error strings sometimes have them) become spaces, and long text is cut on

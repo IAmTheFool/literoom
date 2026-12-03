@@ -9,12 +9,12 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "constants/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
+#include "app/constants/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look
-#include "app/lut_pane.hpp" // state.lut.rows, lutCurrentText
-#include "app/mask_widgets.hpp" // buildLutRow
-#include "app/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
+#include "app/runtime/lut_pane.hpp" // state.lut.rows, lutCurrentText
+#include "app/masks/mask_widgets.hpp" // buildLutRow
+#include "app/widgets/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/adjustments.hpp" // AdjId
 #include "engine/io/lut_library.hpp"   // lutDir
 

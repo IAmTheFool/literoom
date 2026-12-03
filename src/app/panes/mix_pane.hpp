@@ -9,13 +9,13 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, Color
 
-#include "app/color_ui.hpp"  // buildMixSlider
+#include "app/widgets/color_ui.hpp"  // buildMixSlider
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "constants/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
+#include "app/constants/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
                              // kColorDividerHover, kColorTextDark
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"      // sidebarButton
+#include "app/widgets/widgets.hpp"      // sidebarButton
 #include "engine/color/color_mix.hpp"  // MixChan, kMixChanCount, kMixBandCount,
                                 // mixChanAnyNonZero
 

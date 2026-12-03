@@ -9,12 +9,12 @@
 #include "liteui.hpp" // View, Text, TextInput, Size, FlexDirection, Display,
                       // EdgeInsets, Color
 
-#include "constants/constants.hpp"    // kPresetsActivity, kPresetRows, kColor*
+#include "app/constants/constants.hpp"    // kPresetsActivity, kPresetRows, kColor*
 #include "app/state/state.hpp"
-#include "app/mask_widgets.hpp" // buildPresetRow
+#include "app/masks/mask_widgets.hpp" // buildPresetRow
 #include "app/controller/controller.hpp" // controller.look
-#include "app/presets.hpp"      // filterPresetNameField
-#include "app/widgets.hpp"      // sidebarButton, registerTextField
+#include "app/panes/presets.hpp"      // filterPresetNameField
+#include "app/widgets/widgets.hpp"      // sidebarButton, registerTextField
 #include "engine/io/preset.hpp"        // presetDir
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
 // type a name and Save to store the current look. The list is re-read from

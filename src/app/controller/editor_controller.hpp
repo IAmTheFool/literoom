@@ -18,18 +18,18 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "constants/constants.hpp"        // kCropActivity, kAdjustActivity,
+#include "app/constants/constants.hpp"        // kCropActivity, kAdjustActivity,
                                     // kCropHitPx, kCropMinPx
-#include "app/canvas_view.hpp"      // ViewGeo, ViewThumb, viewThumb, kViewPad,
+#include "app/canvas/canvas_view.hpp"      // ViewGeo, ViewThumb, viewThumb, kViewPad,
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
-#include "app/filmstrip.hpp"        // starsText, kLabelDisplay
-#include "app/lut_pane.hpp"         // dropLutCache, noteLutProblem,
+#include "app/widgets/filmstrip.hpp"        // starsText, kLabelDisplay
+#include "app/runtime/lut_pane.hpp"         // dropLutCache, noteLutProblem,
                                     // backUpIgnoredSidecar
-#include "app/saved_edits.hpp"      // sidecarPath, pictureLabel
+#include "app/runtime/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/state/state.hpp"      // state, setStatus, clearStatus, applyZoomDev
-#include "app/sync_busy.hpp"        // syncBusy
-#include "app/workers.hpp"          // workers()
+#include "app/runtime/sync_busy.hpp"        // syncBusy
+#include "app/runtime/workers.hpp"          // workers()
 #include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
 #include "engine/core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
 #include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,

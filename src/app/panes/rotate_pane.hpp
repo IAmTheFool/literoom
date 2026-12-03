@@ -9,10 +9,10 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, EdgeInsets
 
-#include "constants/constants.hpp"       // kRotateActivity, kColor*
+#include "app/constants/constants.hpp"       // kRotateActivity, kColor*
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
-#include "app/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
+#include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/geometry.hpp" // GeoOp, kAngleMax
 
 // -- "Rotate" pane: 90-degree turns, mirrors, and a reset. Lossless (pure

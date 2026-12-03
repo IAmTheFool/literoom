@@ -7,11 +7,11 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display
 
-#include "constants/constants.hpp"    // kInfoActivity, kColorTextMid, kColorTextMuted
+#include "app/constants/constants.hpp"    // kInfoActivity, kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor.currentPhotoInfo,
                                          // currentColorTag
 #include "app/state/state.hpp"
-#include "app/saved_edits.hpp" // pictureLabel
+#include "app/runtime/saved_edits.hpp" // pictureLabel
 #include "engine/io/exif.hpp"         // exif::describeCamera, describeExposure,
                                // describeFocalLength
 

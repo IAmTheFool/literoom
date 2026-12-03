@@ -5,11 +5,11 @@
 
 #include "liteui.hpp" // View, Size, Cursor
 
-#include "constants/constants.hpp"    // kColorDivider, kColorDividerHover, kDividerW,
+#include "app/constants/constants.hpp"    // kColorDivider, kColorDividerHover, kDividerW,
                                 // kNoActivity
 #include "app/controller/controller.hpp" // controller.ui.dragSidebarDivider
 #include "app/state/state.hpp"
-#include "app/widgets.hpp"      // bindDrag
+#include "app/widgets/widgets.hpp"      // bindDrag
 
 // ---- Vertical divider — drag to resize the sidebar ----
 inline View buildSidebarDivider() {

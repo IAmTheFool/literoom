@@ -30,7 +30,7 @@
 #include "engine/mask/mask_polygon.hpp"   // PolyPt
 #include "engine/mask/mask_range.hpp"     // LuminosityShape
 
-#include "constants/layout.hpp" // kPlaceholderW/H
+#include "app/constants/layout.hpp" // kPlaceholderW/H
 
 // ---------------- Crop tool state ----------------
 
