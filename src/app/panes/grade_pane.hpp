@@ -13,7 +13,7 @@
 #include "app/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
                              // gradeRangeName, kGradeTabW
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "app/constants.hpp" // kColorGradingActivity, kColorActivityHover,
+#include "constants/constants.hpp" // kColorGradingActivity, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextDark, kColorTextMid
 #include "app/state/state.hpp"

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "constants/limits.hpp" // kMixBandCount
 #include "core/pixel_math.hpp"
 
 // Color Mixer (HSL): 8 hue bands x (Hue, Saturation, Luminance), each slider
@@ -53,7 +54,8 @@ enum class MixChan : int
   Luminance,
   Count
 };
-constexpr std::size_t kMixBandCount = static_cast<std::size_t>(MixBand::Count);
+static_assert(static_cast<std::size_t>(MixBand::Count) == kMixBandCount,
+              "MixBand and kMixBandCount (constants/limits.hpp) must agree");
 constexpr std::size_t kMixChanCount = static_cast<std::size_t>(MixChan::Count);
 
 // Flat storage: channel-major, so index = chan * kMixBandCount + band.

@@ -1,4 +1,4 @@
-// ui/activity.hpp: the sidebar tabs (Activity) and their ids (ActivityId)
+// constants/activity.hpp: the sidebar tabs (Activity) and their ids (ActivityId)
 #pragma once
 
 #include <string>

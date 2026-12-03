@@ -1,4 +1,4 @@
-// ui/layout.hpp: sizes of the UI (panels, dividers, zoom range, tool handles)
+// constants/layout.hpp: sizes of the UI (panels, dividers, zoom range, tool handles)
 //
 // Plain numbers only: this header includes nothing but <cstddef>, so any file
 // can use it without pulling in the engine, the workers or liteui.

@@ -8,7 +8,7 @@
 #include "liteui.hpp" // View, Text, Size, Display, Overflow, FlexDirection,
                       // EdgeInsets, FontWeight, Cursor
 
-#include "app/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
+#include "constants/constants.hpp" // kColorDivider, kColorDividerHover, kDividerW,
                              // kColorPanelBg, kMaskPanelPad, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.ui.dragMaskPanelDivider
 #include "app/state/state.hpp"

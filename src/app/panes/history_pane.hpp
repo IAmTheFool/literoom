@@ -8,7 +8,7 @@
 
 #include "liteui.hpp"              // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants.hpp"       // kHistoryActivity, kColorTextMuted
+#include "constants/constants.hpp"       // kHistoryActivity, kColorTextMuted
 #include "app/state/state.hpp"
 #include "app/history_panel.hpp"   // buildHistoryRow 
 #include "edit/adjustment_set.hpp" // kMaxUndoSteps

@@ -8,9 +8,9 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "app/constants.hpp"   // k*Activity, kNoActivity, kDividerW,
+#include "constants/constants.hpp"   // k*Activity, kNoActivity, kDividerW,
                                // kMin/MaxSidebarW, kMin/MaxMaskPanelW,
-                               // kHistTriHitPx, kGradePaneW (ui/layout.hpp)
+                               // kHistTriHitPx, kGradePaneW (constants/layout.hpp)
 #include "app/preview.hpp"     // showPreview
 #include "app/state/state.hpp" // state
 #include "color/color_mix.hpp" // MixChan

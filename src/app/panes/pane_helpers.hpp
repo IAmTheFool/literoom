@@ -5,7 +5,7 @@
 
 #include "liteui.hpp"        // Text
 
-#include "app/constants.hpp" // kColorTextMuted
+#include "constants/constants.hpp" // kColorTextMuted
 
 // A small muted heading above a group of controls (Adjust sections, mask
 // shape sections).

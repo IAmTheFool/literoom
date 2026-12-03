@@ -32,7 +32,7 @@
 #include "io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
 #include "io/virtual_copy.hpp"     // vcImageOf
 #include "render/render_core.hpp"  // renderToImage16
-#include "ui/layout.hpp"           // kExportLongEdgeMin / Max / Step
+#include "constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
 #include "workers/export_worker.hpp" // ExportSettings, ExportOutcome,
                                      // exportStemOf, saveJpegFile
 
@@ -321,7 +321,7 @@ private:
   static constexpr int kJpegQualityMin = 1;
   static constexpr int kJpegQualityMax = 100;
 
-  // kExportLongEdgeMin / Max / Step come from ui/layout.hpp (plain numbers, so
+  // kExportLongEdgeMin / Max / Step come from constants/layout.hpp (plain numbers, so
   // this controller needs no UI header for them).
   static int clampLongEdge(int px) {
     return std::clamp(px, kExportLongEdgeMin, kExportLongEdgeMax);

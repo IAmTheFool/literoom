@@ -14,7 +14,7 @@
                       // Justify, Align, Display, EdgeInsets, FontWeight,
                       // Color
 
-#include "app/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
+#include "constants/constants.hpp"    // kMasksActivity, kMaskTrackW, kColor*
 #include "app/controller/controller.hpp" // controller.ui, controller.mask
 #include "app/curve_editor.hpp" // curveChannelName
 #include "app/state/state.hpp"

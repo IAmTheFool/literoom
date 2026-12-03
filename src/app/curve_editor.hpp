@@ -9,7 +9,7 @@
 #include <cstdint>
 
 #include "liteui.hpp"             // CanvasContext, Color
-#include "app/constants.hpp"      // kCurveSizePx/PadPx/HitPx/PointPx, kColorWhite, kColorDividerHover
+#include "constants/constants.hpp"      // kCurveSizePx/PadPx/HitPx/PointPx, kColorWhite, kColorDividerHover
 #include "app/state/state.hpp"
 #include "app/curve_geom.hpp"     // curvePlotPx, curveFromLocal, curveToLocal, curveHit,
                                   // curveActiveCurve

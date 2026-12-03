@@ -10,7 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // Cursor, CanvasContext, FontWeight, Color
 
-#include "app/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
+#include "constants/constants.hpp"      // kCurveActivity, kCurveSizePx, kCurveTabW,
                                   // kNeverSeenActivity, kColor*
 #include "app/controller/controller.hpp" // controller.ui, controller.look, pumpFrame()
 #include "app/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName

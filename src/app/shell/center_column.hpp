@@ -14,7 +14,7 @@
                       // FlexDirection
 
 #include "app/canvas_paint.hpp"   // paintCanvas
-#include "app/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
+#include "constants/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
 #include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
                                          // maskDrag, maskEndDrag, objectPress,
                                          // polygonRightPress), pumpFrame()

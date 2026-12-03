@@ -7,7 +7,7 @@
 
 #include "liteui.hpp"             // View, Size, Cursor, CanvasContext, Color
 
-#include "app/constants.hpp"      // kCurvePadPx, kCurveHitPx, kCurvePointPx,
+#include "constants/constants.hpp"      // kCurvePadPx, kCurveHitPx, kCurvePointPx,
                                   // kColorWhite, kColorDividerHover
 #include "app/curve_editor.hpp"   // curveChannelColor
 #include "app/state/state.hpp"

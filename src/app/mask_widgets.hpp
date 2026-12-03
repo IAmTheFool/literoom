@@ -14,7 +14,7 @@
                                     // Overflow, TextWrap, FlexDirection, Color,
                                     // CanvasContext, CanvasImage
 
-#include "app/constants.hpp"        // kColorActivityHover, kColorDropdownRowHover,
+#include "constants/constants.hpp"        // kColorActivityHover, kColorDropdownRowHover,
                                     // kColorActivityBarBg, kColorDividerHover,
                                     // kColorTextDark, kColorTextMuted, kColorTrack,
                                     // kLutRowH, kLutRowNamesH, kPresetsActivity,

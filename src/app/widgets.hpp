@@ -16,7 +16,7 @@
     // FlexDirection, Display, Dynamic, PointerEvent, KeyEvent,
     // MouseButton, Cursor, TextInputState, Color
 
-#include "app/constants.hpp" // kColorMenuHover, kColorTransparent, kColorTextMid,
+#include "constants/constants.hpp" // kColorMenuHover, kColorTransparent, kColorTextMid,
     // kColorTextDark, kColorTextMuted, kColorTextFaint,
     // kColorDropdownBg, kColorDropdownBorder,
     // kColorDropdownRowHover, kColorActivityBarBg,
@@ -325,7 +325,7 @@ inline View sidebarButton(const std::string &label,
 // What a slider row needs to know: its label, range, how to read/write the
 // value, and how to print it. Shared by the Adjust sliders (via
 // buildAdjustmentSlider) and the Straighten angle slider.
-// (Export's kExportLongEdgeMin / Max / Step are in ui/layout.hpp.)
+// (Export's kExportLongEdgeMin / Max / Step are in constants/layout.hpp.)
 struct SliderSpec {
   std::string name;
   float lo = 0.0f, hi = 1.0f;

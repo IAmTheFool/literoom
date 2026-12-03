@@ -8,7 +8,7 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants.hpp"     // kExportActivity, kColorTextMuted,
+#include "constants/constants.hpp"     // kExportActivity, kColorTextMuted,
                                  // kExportLongEdgeMin / Max
 #include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"

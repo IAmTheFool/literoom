@@ -24,7 +24,7 @@
 // lutDir, listLutEntries, acquireLut, importLutFile
 #include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
-#include "app/constants.hpp"    // kLutRows, kLutsActivity
+#include "constants/constants.hpp"    // kLutRows, kLutsActivity
 #include "app/state/state.hpp"
 #include "app/workers.hpp"      // workers().lutPreview
 

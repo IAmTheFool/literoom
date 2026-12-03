@@ -18,7 +18,7 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "app/constants.hpp"        // kCropActivity, kAdjustActivity,
+#include "constants/constants.hpp"        // kCropActivity, kAdjustActivity,
                                     // kCropHitPx, kCropMinPx
 #include "app/canvas_view.hpp"      // ViewGeo, ViewThumb, viewThumb, kViewPad,
                                     // kViewBar

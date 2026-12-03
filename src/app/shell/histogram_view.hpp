@@ -8,7 +8,7 @@
                       // PointerEvent, MouseButton
 
 #include "app/auto_tone_hist.hpp" // paintHistogram
-#include "app/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
+#include "constants/constants.hpp"    // kHistHeightPx, kScopeHeightPx, kNeverSeenActivity
 #include "app/controller/controller.hpp" // controller.ui, pumpFrame()
 #include "app/state/state.hpp"
 // Histogram of the picture as currently shown (see UiController::computeHistogram).

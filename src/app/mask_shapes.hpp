@@ -4,7 +4,7 @@
 #include <algorithm> // std::min, std::max
 #include <cmath>     // std::cos, std::sin, std::hypot, std::fabs
 
-#include "app/constants.hpp"    // kMaskHitPx
+#include "constants/constants.hpp"    // kMaskHitPx
 #include "app/state/state.hpp"
 #include "mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius
 #include "mask/mask_rect.hpp"   // RectShape

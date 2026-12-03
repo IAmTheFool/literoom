@@ -8,7 +8,7 @@
 #include "liteui.hpp" // View, Text, Size, EdgeInsets, Align, Justify,
                       // FlexDirection, TextWrap, Color
 
-#include "app/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
+#include "constants/constants.hpp"   // kStatusBarH, kZoomStep, kColorStatusBarBg,
     // kColorStatusHover, kColorStatusError, kColorWhite
 #include "app/controller/controller.hpp" // controller.editor.setZoom
 #include "app/state/state.hpp"

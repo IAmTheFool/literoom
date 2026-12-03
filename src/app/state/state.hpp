@@ -24,7 +24,7 @@
 #include "app/state/lut_state.hpp"
 #include "app/state/ui_state.hpp"
 
-#include "ui/layout.hpp" // kZoomMin, kZoomMax
+#include "constants/layout.hpp" // kZoomMin, kZoomMax
 
 struct State {
   EditorState editor;

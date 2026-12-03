@@ -6,7 +6,7 @@
 #include <string>  // std::string, std::to_string
 
 #include "liteui.hpp"            // View
-#include "app/constants.hpp"     // kMaskTrackW, mixBandColor
+#include "constants/constants.hpp"     // kMaskTrackW, mixBandColor
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.mask.maskEdit
 #include "app/mask_ctl.hpp"      // kMaskCtl* ids, kMaskCurveSizePx

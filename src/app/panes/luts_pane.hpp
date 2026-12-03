@@ -9,7 +9,7 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
-#include "app/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
+#include "constants/constants.hpp" // kLutsActivity, kLutRows, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look
 #include "app/lut_pane.hpp" // state.lut.rows, lutCurrentText

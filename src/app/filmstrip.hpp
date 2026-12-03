@@ -15,7 +15,7 @@
 #include "liteui.hpp"            // CanvasContext, CanvasTexture, CanvasImage, Color,
                                  // TextAlign, TextBaseline
 
-#include "app/constants.hpp"     // kColorRootBg, kColorTrack, kColorTextFaint,
+#include "constants/constants.hpp"     // kColorRootBg, kColorTrack, kColorTextFaint,
                                  // kColorTextDark, kColorTextMuted, kColorAccent,
                                  // kColorActivityActive
 #include "app/state/state.hpp"

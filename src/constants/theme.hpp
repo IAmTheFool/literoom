@@ -1,7 +1,10 @@
-// ui/theme.hpp: the color palette (dark, Lightroom-like)
+// constants/theme.hpp: the color palette (dark, Lightroom-like)
 #pragma once
 
-#include "liteui.hpp" // Color
+#include <cstddef>
+
+#include "constants/limits.hpp" // kMixBandCount
+#include "liteui.hpp"      // Color
 
 // ---------------- Palette (dark, Lightroom-like) ----------------
 // Base swatches.
@@ -65,3 +68,13 @@ inline constexpr Color kColorEmptyCorner{50, 50, 50, 255}; // behind transparent
 inline constexpr Color kColorStatusBarBg = kHeaderBg;
 inline constexpr Color kColorStatusHover = kPanelBg;
 inline constexpr Color kColorStatusError{255, 214, 102, 255};
+
+// Display color of each Color Mixer band (UI only; the math is in
+// color_mix.hpp).
+inline constexpr Color kMixBandColors[kMixBandCount] = {
+    {230, 60, 60, 255},  {240, 140, 50, 255}, {225, 195, 40, 255},
+    {70, 180, 80, 255},  {50, 185, 190, 255}, {60, 110, 230, 255},
+    {140, 80, 210, 255}, {215, 70, 170, 255}};
+inline constexpr Color mixBandColor(std::size_t band) {
+  return kMixBandColors[band];
+}

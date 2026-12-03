@@ -8,7 +8,7 @@
 #include <string>     // std::to_string
 #include <vector>     // std::vector
 
-#include "app/constants.hpp"     // kMaskHitPx
+#include "constants/constants.hpp"     // kMaskHitPx
 #include "app/state/state.hpp"
 #include "app/masks.hpp"         // selMask, selPart, maskToolActive, selectedIsPolygon,
                                  // maskEdit, maskEditDiscrete, editShapeInView,

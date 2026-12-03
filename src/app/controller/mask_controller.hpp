@@ -30,7 +30,7 @@
 #include <variant>    // std::get_if, std::holds_alternative
 #include <vector>     // std::vector
 
-#include "app/constants.hpp"                    // kMaskHitPx, kCurve*, ...
+#include "constants/constants.hpp"                    // kMaskHitPx, kCurve*, ...
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/controller/ui_controller.hpp"     // UiController
 #include "app/mask_brush.hpp"        // brushPinHit, samplePreMaskColor

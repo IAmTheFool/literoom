@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
-#include "app/constants.hpp"        // mixBandColor(), kColorTextMuted
+#include "constants/constants.hpp"        // mixBandColor(), kColorTextMuted
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look (editGrade, endGradeDrag)
 #include "app/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()
@@ -39,7 +39,7 @@ inline View buildMixSlider(MixChan chan, size_t band) {
 }
 
 // ---------------- Color Grading UI ----------------
-// kGradePaneW (the sidebar width the wheels are laid out for) is in ui/layout.hpp.
+// kGradePaneW (the sidebar width the wheels are laid out for) is in constants/layout.hpp.
 inline constexpr float kGradePi = 3.14159265358979f;
 inline constexpr int kGradeMainWheel = 130;   // Midtones wheel in 3-way mode
 inline constexpr int kGradeSmallWheel = 84;   // Shadows / Highlights in 3-way mode

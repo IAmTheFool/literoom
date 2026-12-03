@@ -8,7 +8,7 @@
 #include "liteui.hpp" // LiteUI, View, Text, Size, Align, FlexDirection, EdgeInsets,
                       // FontWeight, PointerEvent, MouseButton
 
-#include "app/constants.hpp" // kTitlebarH, kZoomStep, kColorTitlebarBg, kColorTextDark,
+#include "constants/constants.hpp" // kTitlebarH, kZoomStep, kColorTitlebarBg, kColorTextDark,
                              // kColorMenuHover, kColorCloseHover
 #include "app/controller/controller.hpp" // controller (editor, ui, library,
                                          // exporter)

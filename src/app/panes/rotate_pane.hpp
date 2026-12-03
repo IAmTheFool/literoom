@@ -9,7 +9,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, EdgeInsets
 
-#include "app/constants.hpp"       // kRotateActivity, kColor*
+#include "constants/constants.hpp"       // kRotateActivity, kColor*
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton

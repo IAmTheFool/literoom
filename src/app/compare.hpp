@@ -5,7 +5,7 @@
 #include <string>
 
 #include "liteui.hpp"            // CanvasContext, Color, FontWeight, TextAlign, TextBaseline
-#include "app/constants.hpp"     // kColorWhite
+#include "constants/constants.hpp"     // kColorWhite
 #include "app/state/state.hpp"
 
 // BEGIN compare

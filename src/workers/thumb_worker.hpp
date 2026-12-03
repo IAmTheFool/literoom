@@ -22,6 +22,7 @@
 // one that is present but unreadable.
 #pragma once
 #include "core/geometry.hpp"   // Orient
+#include "constants/limits.hpp"     // kFilmThumbW, kFilmThumbH
 #include "core/raster_ops.hpp" // orientImage
 #include "io/file_utils.hpp"   // fsPath
 #include "io/image_source.hpp" // decodeForThumb
@@ -47,8 +48,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-constexpr int kFilmThumbW = 96, kFilmThumbH = 72;
 
 // The sidecar's text; false if there is no file, it is empty, too big or
 // unreadable. *exists says whether the file was there at all (a file that can't

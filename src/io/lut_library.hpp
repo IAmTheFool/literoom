@@ -34,12 +34,12 @@
 #include <vector>
 
 #include "color/lut3d.hpp"
+#include "constants/limits.hpp" // kLutMaxFiles
 #include "io/file_utils.hpp"
 #include "io/lut_cube.hpp"
 
 constexpr const char *kLutExt = ".cube";
 constexpr size_t kLutMaxFileBytes = size_t{16} << 20; // 16 MiB: a 65^3 cube is ~6 MB
-constexpr size_t kLutMaxFiles = 100;
 constexpr size_t kLutCacheEntries = 4;
 
 // ---------------- Hash ----------------

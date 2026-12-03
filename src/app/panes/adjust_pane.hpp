@@ -10,7 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // TextWrap, Display, Color
 
-#include "app/constants.hpp"      // kAdjustActivity, kColorActivityHover,
+#include "constants/constants.hpp"      // kAdjustActivity, kColorActivityHover,
                                   // kColorActivityActive, kColorTransparent,
                                   // kColorTextDark, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor

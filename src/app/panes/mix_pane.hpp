@@ -11,7 +11,7 @@
 
 #include "app/color_ui.hpp"  // buildMixSlider
 #include "app/controller/controller.hpp" // controller.ui, controller.look
-#include "app/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
+#include "constants/constants.hpp" // kColorMixActivity, kMixTabW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
                              // kColorDividerHover, kColorTextDark
 #include "app/state/state.hpp"

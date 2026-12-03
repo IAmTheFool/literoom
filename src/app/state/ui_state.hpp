@@ -17,7 +17,7 @@
 #include "core/adjustments.hpp"  // AdjValues
 #include "io/preset.hpp"         // Preset
 #include "render/scopes.hpp"      // scopes::Kind
-#include "ui/activity.hpp"        // kInfoActivity
+#include "constants/activity.hpp"        // kInfoActivity
 
 // ---------------- UI-only state ----------------
 // What the panes remember that is neither an edit nor part of the picture:

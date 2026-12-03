@@ -10,7 +10,7 @@
 #include "liteui.hpp" // View, Text, TextInput, Size, FlexDirection, Display,
                       // EdgeInsets, Color
 
-#include "app/constants.hpp"    // kSnapshotsActivity, kColor*
+#include "constants/constants.hpp"    // kSnapshotsActivity, kColor*
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildSnapshotRow

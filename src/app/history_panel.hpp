@@ -11,7 +11,7 @@
 #include "liteui.hpp" // View, Text, Size, Align, EdgeInsets, Overflow,
                       // TextWrap, Display, Color
 
-#include "app/constants.hpp" // kHistoryActivity, kMaskTrackW, kColorActivityHover,
+#include "constants/constants.hpp" // kHistoryActivity, kMaskTrackW, kColorActivityHover,
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
