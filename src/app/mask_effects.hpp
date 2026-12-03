@@ -8,7 +8,9 @@
 #include "liteui.hpp"            // View
 #include "app/constants.hpp"     // kMaskTrackW, mixBandColor
 #include "app/state/state.hpp"
-#include "app/masks.hpp"         // kMaskCtl* ids, selectedMask, selMask, maskEdit
+#include "app/controller/controller.hpp" // controller.mask.maskEdit
+#include "app/mask_ctl.hpp"      // kMaskCtl* ids, kMaskCurveSizePx
+#include "app/masks.hpp"         // selectedMask, selMask
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
 #include "color/color_grade.hpp" // GradeWheel
 #include "color/color_mix.hpp"   // MixChan, kMix*, mixIndex, mixBandName
@@ -16,65 +18,7 @@
 #include "mask/mask.hpp"         // Mask
 
 // ---------------- Mask effects: Amount, Color Mix, Grading, Curve ----------
-// The Effect tab of the right-hand mask panel. Everything here edits the
-// SELECTED mask through maskEdit, so it is undoable and a drag folds into one
-// step. The ids below are the "control" part of that undo key: they must stay
-// below kMaskCtlStride and differ from the kMaskCtl* ids above.
-inline constexpr int kMaskCtlAmount = 6;
-inline constexpr int kMaskCtlMix = 30;   // + chan * kMixBandCount + band   (30..53)
-inline constexpr int kMaskCtlGrade = 60; // + field * 4 + range             (60..71)
-inline constexpr int kMaskCtlBlend = 72;
-inline constexpr int kMaskCtlBalance = 73;
-inline constexpr int kMaskCtlCurve = 80; // + channel                       (80..83)
-
-// All control ids of one mask, as inclusive ranges. They must not overlap and
-// must stay in 0..kMaskCtlStride-1, or two different controls would fold into
-// one undo step. (Adj used to be 10+AdjId, which overlapped the Color Mixer
-// ids.)
-static_assert(
-    [] {
-      struct R {
-        int lo, hi;
-      };
-      constexpr int kMixN = static_cast<int>(kMixChanCount * kMixBandCount);
-      constexpr R r[] = {
-          {kMaskCtlFeather, kMaskCtlFeather},
-          {kMaskCtlAngle, kMaskCtlAngle},
-          {kMaskCtlWidth, kMaskCtlWidth},
-          {kMaskCtlHeight, kMaskCtlHeight},
-          {kMaskCtlLength, kMaskCtlLength},
-          {kMaskCtlAmount, kMaskCtlAmount},
-          {kMaskCtlMix, kMaskCtlMix + kMixN - 1},
-          {kMaskCtlGrade, kMaskCtlGrade + 11},
-          {kMaskCtlBlend, kMaskCtlBlend},
-          {kMaskCtlBalance, kMaskCtlBalance},
-          {kMaskCtlCurve, kMaskCtlCurve + 3},
-          {kMaskCtlRange, kMaskCtlRange},
-          {kMaskCtlName, kMaskCtlName},
-          {kMaskCtlMove, kMaskCtlMove},
-          {kMaskCtlResizeX, kMaskCtlResizeX},
-          {kMaskCtlResizeY, kMaskCtlResizeY},
-          {kMaskCtlLinEnd, kMaskCtlLinEnd},
-          {kMaskCtlLinStart, kMaskCtlLinStart},
-          {kMaskCtlBrush, kMaskCtlBrush},
-          {kMaskCtlLumLo, kMaskCtlLumLo},
-          {kMaskCtlLumHi, kMaskCtlLumHi},
-          {kMaskCtlPolyVertex, kMaskCtlPolyVertex},
-          {kMaskCtlPolyMove, kMaskCtlPolyMove},
-          {kMaskCtlPolyLasso, kMaskCtlPolyLasso},
-          {kMaskCtlAdj, kMaskCtlAdj + static_cast<int>(AdjId::Count) - 1}};
-      constexpr int n = static_cast<int>(sizeof(r) / sizeof(r[0]));
-      for (int i = 0; i < n; ++i) {
-        if (r[i].lo < 0 || r[i].hi >= kMaskCtlStride || r[i].lo > r[i].hi)
-          return false;
-        for (int j = i + 1; j < n; ++j)
-          if (r[i].lo <= r[j].hi && r[j].lo <= r[i].hi)
-            return false;
-      }
-      return true;
-    }(),
-    "mask control ids overlap or exceed kMaskCtlStride (see maskEdit)");
-inline constexpr float kMaskCurveSizePx = 240.0f;
+// The Effect tab of the right-hand mask panel (the control ids are app/mask_ctl.hpp).
 
 
 inline std::string maskIntText(float v) {
@@ -98,7 +42,7 @@ inline View buildMaskAmountSlider() {
     return m ? m->amount : 100.0f;
   };
   s.set = [](float v) {
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(), [&](Mask &m) { m.amount = std::round(v); }, kMaskCtlAmount);
   };
   s.format = maskIntText;
@@ -118,7 +62,7 @@ inline View buildMaskMixSlider(MixChan chan, size_t band) {
     return m ? m->mix[mixIndex(chan, band)] : 0.0f;
   };
   s.set = [chan, band](float v) {
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(),
         [&](Mask &m) { m.mix[mixIndex(chan, band)] = std::round(v); },
         kMaskCtlMix + static_cast<int>(chan) * static_cast<int>(kMixBandCount) +
@@ -146,7 +90,7 @@ inline View buildMaskGradeSlider(const char *name, int range,
     return m ? m->grade.wheel[static_cast<size_t>(range)].*field : 0.0f;
   };
   s.set = [range, field, fieldIdx](float v) {
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(),
         [&](Mask &m) {
           m.grade.wheel[static_cast<size_t>(range)].*field = std::round(v);
@@ -174,7 +118,7 @@ inline View buildMaskGradeShared(bool balance) {
     return balance ? m->grade.balance : m->grade.blending;
   };
   s.set = [balance](float v) {
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(),
         [&](Mask &m) {
           if (balance)

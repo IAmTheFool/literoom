@@ -12,116 +12,15 @@
 #include "app/curve_editor.hpp"   // curveChannelColor
 #include "app/state/state.hpp"
 #include "app/mask_effects.hpp"   // kMaskCurveSizePx, kMaskCtlCurve
-#include "app/masks.hpp"          // selMask, selectedMask, maskEdit
-#include "app/controller/controller.hpp" // controller.editor.beginDrag / endDrag
+#include "app/mask_curve_geom.hpp" // mcPlotPx, mcFromLocal, mcToLocal, mcHit,
+                                  // maskCurveCopy
+#include "app/masks.hpp"          // selMask, selectedMask
+#include "app/controller/controller.hpp" // controller.mask (curve press / drag)
 #include "app/widgets.hpp"        // bindDrag
 #include "color/curves.hpp"       // CurvePoint, CurvePoints, CurveChannel, kCurveChannelCount,
                                   // kCurveMaxPoints, curveInsert, curveMovePoint,
                                   // curveRemove, curveToLut, identityCurve
 #include "mask/mask.hpp"          // Mask (.curves)
-
-// ---- Mask tone curve editor (canvas side) ----
-// Same behavior as the Curve pane (click = add point, drag = move,
-// right-click = delete) but on the selected mask's own curves, and a bit
-// larger (kMaskCurveSizePx).
-inline float mcPlotPx() { return kMaskCurveSizePx - 2.0f * kCurvePadPx; }
-inline CurvePoint mcFromLocal(float lx, float ly) {
-  const float plot = mcPlotPx();
-  return {
-      std::clamp((lx - kCurvePadPx) / plot * 255.0f, 0.0f, 255.0f),
-      std::clamp(255.0f - (ly - kCurvePadPx) / plot * 255.0f, 0.0f, 255.0f)};
-}
-inline void mcToLocal(float x, float y, float &lx, float &ly) {
-  const float plot = mcPlotPx();
-  lx = kCurvePadPx + x / 255.0f * plot;
-  ly = kCurvePadPx + (255.0f - y) / 255.0f * plot;
-}
-inline int mcHit(const CurvePoints &pts, float lx, float ly) {
-  int hit = -1;
-  float best = kCurveHitPx * kCurveHitPx;
-  for (size_t i = 0; i < pts.size(); ++i) {
-    float px, py;
-    mcToLocal(pts[i].x, pts[i].y, px, py);
-    const float d2 = (px - lx) * (px - lx) + (py - ly) * (py - ly);
-    if (d2 <= best) {
-      best = d2;
-      hit = static_cast<int>(i);
-    }
-  }
-  return hit;
-}
-
-// The curve being edited, copied (empty list if no mask is selected).
-inline CurvePoints maskCurveCopy() {
-  const Mask *m = selectedMask();
-  return m ? m->curves[static_cast<size_t>(state.ui.maskPane.curveCh)] : CurvePoints{};
-}
-// coalesce = true folds a drag into one undo step; false = its own step.
-inline void maskCurveCommit(const CurvePoints &pts, bool coalesce) {
-  const CurveChannel ch = state.ui.maskPane.curveCh;
-  maskEdit(
-      selMask(), [&](Mask &m) { m.curves[static_cast<size_t>(ch)] = pts; },
-      coalesce ? kMaskCtlCurve + static_cast<int>(ch) : -1);
-}
-
-inline void maskCurvePress(float lx, float ly) {
-  if (!state.editor.original || !selectedMask())
-    return;
-  CurvePoints pts = maskCurveCopy();
-  int hit = mcHit(pts, lx, ly);
-  state.ui.maskPane.curveGrabDx = state.ui.maskPane.curveGrabDy = 0.0f;
-  if (hit >= 0) {
-    const CurvePoint m = mcFromLocal(lx, ly);
-    state.ui.maskPane.curveGrabDx = pts[static_cast<size_t>(hit)].x - m.x;
-    state.ui.maskPane.curveGrabDy = pts[static_cast<size_t>(hit)].y - m.y;
-  } else {
-    if (pts.size() >= kCurveMaxPoints)
-      return;
-    const CurvePoint m = mcFromLocal(lx, ly);
-    hit = curveInsert(pts, m.x, m.y);
-    if (hit < 0)
-      return;
-    maskCurveCommit(pts, true); // the drag that follows folds into this step
-    state.editor.markAdjustDirty();
-  }
-  state.ui.maskPane.curveActive = hit;
-  state.ui.maskPane.curveUiDirty = true;
-}
-
-inline void maskCurveDrag(float lx, float ly) {
-  if (state.ui.maskPane.curveActive < 0 || !state.editor.original || !selectedMask())
-    return;
-  CurvePoints pts = maskCurveCopy();
-  if (state.ui.maskPane.curveActive >= static_cast<int>(pts.size()))
-    return;
-  const CurvePoint m = mcFromLocal(lx, ly);
-  const CurvePoints before = pts;
-  curveMovePoint(pts, state.ui.maskPane.curveActive, m.x + state.ui.maskPane.curveGrabDx,
-                 m.y + state.ui.maskPane.curveGrabDy);
-  if (pts == before)
-    return;
-  maskCurveCommit(pts, true);
-  controller.editor.beginDrag(false); // switches recompute+paint to the preview
-                                      // path
-  state.editor.markAdjustDirty();
-}
-
-inline void maskCurveEnd() {
-  state.ui.maskPane.curveActive = -1;
-  state.ui.maskPane.curveUiDirty = true;
-  state.editor.adjust.endMaskEdit();
-  controller.editor.endDrag(); // leave preview mode: one full-resolution recompute
-}
-
-inline void maskCurveRightPress(float lx, float ly) {
-  if (!state.editor.original || !selectedMask())
-    return;
-  CurvePoints pts = maskCurveCopy();
-  if (curveRemove(pts, mcHit(pts, lx, ly))) {
-    maskCurveCommit(pts, false);
-    state.editor.markAdjustDirty();
-  }
-}
 
 inline void paintMaskCurve(CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
@@ -213,9 +112,9 @@ inline View buildMaskCurveCanvas() {
     return true;
   };
   bindDrag(
-      c, [](float lx, float ly) { maskCurvePress(lx, ly); },
-      [](float lx, float ly) { maskCurveDrag(lx, ly); }, [] { maskCurveEnd(); },
-      [](float lx, float ly) { maskCurveRightPress(lx, ly); },
+      c, [](float lx, float ly) { controller.mask.maskCurvePress(lx, ly); },
+      [](float lx, float ly) { controller.mask.maskCurveDrag(lx, ly); }, [] { controller.mask.maskCurveEnd(); },
+      [](float lx, float ly) { controller.mask.maskCurveRightPress(lx, ly); },
       Cursor::Crosshair);
   return c;
 }

@@ -23,7 +23,7 @@
 #include "app/controller/controller.hpp" // controller.editor.applySnapshotEntry,
                                          // controller.look.applyPreset, applyLutRow
 #include "app/lut_pane.hpp"         // state.lut.rows, lutRowDetail
-#include "app/masks.hpp"            // selMask, selectMask
+#include "app/masks.hpp"            // selMask
 #include "color/lut3d.hpp"          // LutRef
 #include "io/file_utils.hpp"        // filmLower
 #include "mask/mask.hpp"            // Mask, MaskSet, maskNameBlank, maskTypeName
@@ -71,7 +71,7 @@ inline View buildMaskRow(size_t i) {
   b.onClick = [i] {
     if (state.editor.maskSel != static_cast<int>(i))
       state.editor.mask.part = 0; // a different mask: start on its first part
-    selectMask(static_cast<int>(i));
+    controller.mask.selectMask(static_cast<int>(i));
     state.editor.markDirty(); // move the overlay to it
   };
 

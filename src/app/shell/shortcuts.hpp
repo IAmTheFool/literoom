@@ -11,7 +11,7 @@
                                          // exporter)
 #include "app/state/state.hpp"
 #include "app/masks.hpp"     // maskToolActive, typingInTextField
-#include "app/virtual_copies.hpp" // createVirtualCopy, deleteSelectedMask
+#include "app/virtual_copies.hpp" // createVirtualCopy
 #include "app/widgets.hpp"        // forwardKeyToTextField
 #include "core/geometry.hpp"      // GeoOp
 #include "io/photo_meta.hpp"      // PhotoFlag, kMaxRating
@@ -136,7 +136,7 @@ inline void installShortcuts(LiteUI &ui) {
   });
   ui.addShortcut(none, Key::Delete, fieldFirst(Key::Delete, notTyping([] {
                                                  if (maskToolActive())
-                                                   deleteSelectedMask();
+                                                   controller.mask.deleteSelectedMask();
                                                })));
   ui.addShortcut(
       none, Key::Enter,

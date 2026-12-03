@@ -68,7 +68,7 @@ struct CropUi {
   float grabX = 0, grabY = 0; // Move: pointer offset from selection's l/t
 };
 
-// Mask-overlay drag in progress (see maskPress / maskDrag).
+// Mask-overlay drag in progress (see MaskController::maskPress / maskDrag).
 struct MaskUi {
   enum class Drag {
     None,

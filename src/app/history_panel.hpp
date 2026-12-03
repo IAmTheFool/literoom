@@ -15,7 +15,7 @@
                              // kColorDropdownRowHover, kColorActivityBarBg,
     // kColorDividerHover, kColorTextMuted, kColorTextDark
 #include "app/state/state.hpp"
-#include "app/masks.hpp" // selectedMask, selectedPart, selMask, selPart, maskEdit,
+#include "app/masks.hpp" // selectedMask, selectedPart, selMask, selPart,
                          // shapeInView, editShapeInView, kMaskCtlAdj
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
@@ -152,7 +152,7 @@ inline SliderSpec maskShapeSlider(const char *name, float lo, float hi,
   s.set = [set, control](float v) {
     const GeoFrame frame = state.editor.adjust.geoFrame();
     const size_t part = static_cast<size_t>(selPart());
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(),
         [&](Mask &m) {
           editShapeInView<Shape>(m, part, frame, [&](Shape &r) { set(r, v); });
@@ -194,7 +194,7 @@ inline View buildMaskAdjustmentSlider(const AdjustmentSpec &spec) {
     return m ? m->adj[static_cast<size_t>(id)] : 0.0f;
   };
   s.set = [id](float v) {
-    maskEdit(
+    controller.mask.maskEdit(
         selMask(),
         [&](Mask &m) { m.adj[static_cast<size_t>(id)] = std::round(v); },
         kMaskCtlAdj + static_cast<int>(id));

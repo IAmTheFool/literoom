@@ -14,6 +14,8 @@
 //   controller.look      the look: tone curves, Color Mixer / Grading,
 //                        presets, Copy / Paste Settings, LUTs
 //                        (look_controller.hpp)
+//   controller.mask      masks: list, parts, canvas tools, object selection
+//                        (mask_controller.hpp)
 //
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. The one dependency between them is
@@ -32,7 +34,7 @@
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
 // the mask files, ...) include it too. The old free-function logic headers
 // (render_update, rotate, crop, export, meta_commands, ...) are gone: what they
-// did is in the four controllers. Masks and virtual copies have no
+// did is in the four controllers. Virtual copies have no
 // controller yet and still run through their own free functions, which reach the pipeline through controller.editor
 // (beginDrag / endDrag, refreshImage, flushSidecar) and controller.library
 // (insertEntry, removeEntry, openIndex).
@@ -44,6 +46,7 @@
 #include "app/controller/export_controller.hpp"
 #include "app/controller/library_controller.hpp"
 #include "app/controller/look_controller.hpp"
+#include "app/controller/mask_controller.hpp"
 #include "app/controller/ui_controller.hpp"
 
 #include <utility> // std::move
@@ -54,6 +57,7 @@ struct Controller {
   UiController ui;
   ExportController exporter{editor};
   LookController look{editor};
+  MaskController mask{editor, ui};
 
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one); this is the only link in that direction.
@@ -73,6 +77,8 @@ inline Controller controller;
 // change, and runs the deferred recompute of a slider drag. Idempotent, so the
 // main canvas and the histogram canvas may both call it.
 inline void pumpFrame() {
+  controller.mask.collectSegmentJob(); // before the pump, so its edit is
+                                       // rendered in this same frame
   controller.editor.pump();
   controller.look.pollLutPreviews();
   controller.exporter.collectExportJob();

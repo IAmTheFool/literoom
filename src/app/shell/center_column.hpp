@@ -15,14 +15,12 @@
 
 #include "app/canvas_paint.hpp"   // paintCanvas
 #include "app/constants.hpp"   // kZoomStep, kColorViewportBg, kColorTextFaint
-#include "app/controller/controller.hpp" // controller, pumpFrame()
+#include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
+                                         // maskDrag, maskEndDrag, objectPress,
+                                         // polygonRightPress), pumpFrame()
 #include "app/state/state.hpp"
 #include "app/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
-#include "app/mask_brush.hpp"     // maskPress, maskDrag
-#include "app/mask_list.hpp"      // maskEndDrag
-#include "app/mask_polygon.hpp"   // polygonRightPress
 #include "app/masks.hpp"          // maskToolActive
-#include "app/virtual_copies.hpp" // objectPress
 
 // ---- Center column: canvas viewport on top, filmstrip underneath ----
 // Keeps the filmstrip under the picture only, so the sidebar keeps its
@@ -100,8 +98,8 @@ inline View buildCenterColumn() {
     controller.editor.viewLocal(e.x, e.y, lx, ly);
     if (e.button == MouseButton::Right) {
       if (state.editor.compare == CompareMode::Off) {
-        objectPress(lx, ly, true);
-        polygonRightPress(lx, ly);
+        controller.mask.objectPress(lx, ly, true);
+        controller.mask.polygonRightPress(lx, ly);
       }
       return;
     }
@@ -128,7 +126,7 @@ inline View buildCenterColumn() {
       return;
     }
     controller.editor.cropPress(lx, ly);
-    maskPress(lx, ly);
+    controller.mask.maskPress(lx, ly);
   };
   canvas.onPointerMove = [pressed, viewPointer](PointerEvent &e) {
     if (*viewPointer == e.pointerId) {
@@ -147,7 +145,7 @@ inline View buildCenterColumn() {
       return;
     }
     controller.editor.cropDrag(lx, ly);
-    maskDrag(lx, ly);
+    controller.mask.maskDrag(lx, ly);
   };
   auto endCanvasDrag = [pressed](const PointerEvent &e) {
     if (*pressed != e.pointerId)
@@ -155,7 +153,7 @@ inline View buildCenterColumn() {
     pressed->reset();
     controller.editor.cropRelease();
     if (state.editor.mask.drag != MaskUi::Drag::None)
-      maskEndDrag();
+      controller.mask.maskEndDrag();
   };
   auto endViewDrag = [viewPointer](const PointerEvent &e) {
     if (*viewPointer != e.pointerId)

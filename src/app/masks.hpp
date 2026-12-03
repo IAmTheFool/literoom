@@ -8,17 +8,18 @@
 #include <optional>   // std::optional, std::nullopt
 #include <string>     // std::string
 #include <variant>    // std::get_if
+#include <vector>     // std::vector
 
 #include "liteui.hpp"            // Color, TextInputState, kScrollbarThickness
 
 #include "app/constants.hpp"     // kMasksActivity, kMaskPanelPad
 #include "app/state/state.hpp"
-#include "app/controller/controller.hpp" // controller.editor.refreshImage
 #include "core/geometry.hpp"     // GeoFrame
 #include "mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,
                                  // kMaxMaskParts, sanitizeMaskName
 #include "mask/mask_brush.hpp"   // BrushShape
 #include "mask/mask_geom.hpp"    // RadialShape, LinearShape
+#include "mask/mask_object.hpp"  // ObjectShape, ObjectPrompt
 #include "mask/mask_polygon.hpp" // PolygonShape
 #include "mask/mask_rect.hpp"    // RectShape
 
@@ -78,16 +79,6 @@ inline Color maskTintColor(uint8_t alpha) {
   const MaskTintRgb &t = maskTint();
   return Color{t.r, t.g, t.b, alpha};
 }
-// Picks the overlay color. The cached tint bitmaps carry the old color, so they
-// are dropped here; they are rebuilt on the next paint.
-inline void setMaskTintColor(int idx) {
-  state.editor.maskTintColor = std::clamp(idx, 0, kMaskTintCount - 1);
-  state.editor.mask.tint.reset();
-  state.editor.mask.lumTint.reset();
-  state.editor.mask.compTint.reset();
-  state.editor.markDirty();
-}
-
 inline bool maskToolActive() {
   return state.ui.activeActivity == kMasksActivity && state.editor.image != nullptr;
 }
@@ -109,17 +100,6 @@ inline int selMask() {
   if (state.editor.maskSel < -1)
     state.editor.maskSel = -1;
   return state.editor.maskSel;
-}
-
-// Selects mask `i` (-1 = none). The Curve tab's selected point belongs to the
-// mask it was picked on, so it is dropped when another mask is selected.
-// `force` = the list changed under the selection, so the same index can now
-// be a different mask (delete); a plain click on the mask already selected
-// keeps its point.
-inline void selectMask(int i, bool force = false) {
-  if (force || state.editor.maskSel != i)
-    state.ui.dropMaskCurveSelection();
-  state.editor.maskSel = i;
 }
 
 inline const Mask *selectedMask() {
@@ -223,37 +203,6 @@ inline void editLinearInView(Mask &m, size_t part, const GeoFrame &f,
   editShapeInView<LinearShape>(m, part, f, fn);
 }
 
-// Edits mask `idx` in a copy of the list and commits it. `control` >= 0 names
-// the control being dragged: repeated edits of the same control of the same
-// mask (and, for the selected mask, the same part) fold into one undo step
-// (see AdjustmentSet::setMasks). -1 = discrete.
-// Does NOT recompute the picture — slider / canvas drags do that through the
-// usual markAdjustDirty path; discrete actions call maskCommitDiscrete.
-inline void maskEdit(int idx, const std::function<void(Mask &)> &fn,
-                     int control) {
-  MaskSet ms = state.editor.adjust.masks();
-  if (idx < 0 || idx >= static_cast<int>(ms.size()))
-    return;
-  const int part = idx == selMask() ? selPart() : 0;
-  fn(ms[static_cast<size_t>(idx)]);
-  state.editor.adjust.setMasks(ms, control < 0
-                                ? -1
-                                : (idx * static_cast<int>(kMaxMaskParts) +
-                                   part) * kMaskCtlStride +
-                                      control);
-}
-
-// A one-off change to the selected mask (toggle, reset): its own undo step and
-// an immediate recompute.
-inline void maskEditDiscrete(const std::function<void(Mask &)> &fn) {
-  const int i = selMask();
-  if (i < 0)
-    return;
-  maskEdit(i, fn, -1);
-  controller.editor.refreshImage();
-  state.editor.markDirty();
-}
-
 // ---- Mask name field ----
 // The TextInput keeps its text in a shared state; we hold a pointer to it so
 // the field can follow the selected mask (selection change, undo / redo).
@@ -283,17 +232,24 @@ inline void syncMaskNameField() {
   t.dirty = true;
 }
 
-inline void renameSelectedMask(const std::string &typed) {
-  const std::string s = sanitizeMaskName(typed);
-  if (state.ui.names.mask &&
-      state.ui.names.mask->text !=
-          s) { // the cap (or a stripped character) changed what was typed
-    state.ui.names.mask->text = s;
-    state.ui.names.mask->cursor = std::min(state.ui.names.mask->cursor, s.size());
-    state.ui.names.mask->dirty = true;
-  }
-  // Typing folds into one undo step (until Enter / another edit).
-  maskEdit(selMask(), [&](Mask &m) { m.name = s; }, kMaskCtlName);
-  state.editor.markDirty();
+// ---- Object part ----
+inline bool selectedIsObject() {
+  return selectedPartType() == MaskType::Object;
 }
-
+// The prompts a new click builds on: the ones still being segmented for this
+// part, else the committed ones. Original-picture fractions.
+inline std::vector<ObjectPrompt> objectCurrentPrompts(int mask, int part) {
+  const MaskUi::ObjPending &p = state.editor.mask.objPending;
+  if (p.mask == mask && p.part == part)
+    return p.prompts;
+  const MaskSet &ms = state.editor.adjust.masks();
+  if (mask < 0 || mask >= static_cast<int>(ms.size()))
+    return {};
+  const Mask &m = ms[static_cast<size_t>(mask)];
+  if (part < 0 || part >= static_cast<int>(m.parts.size()))
+    return {};
+  if (const auto *o =
+          std::get_if<ObjectShape>(&m.parts[static_cast<size_t>(part)].shape))
+    return o->prompts;
+  return {};
+}
