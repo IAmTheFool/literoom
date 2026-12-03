@@ -42,17 +42,17 @@
 #include "app/masks.hpp"             // selMask, selectedMask, *InView, ...
 #include "app/state/state.hpp"       // state, setStatus, clearStatus
 #include "app/workers.hpp"           // workers().segment
-#include "color/curves.hpp"          // CurvePoint(s), curveInsert, curveMovePoint,
+#include "engine/color/curves.hpp"          // CurvePoint(s), curveInsert, curveMovePoint,
                                      // curveRemove
-#include "core/geometry.hpp"         // GeoFrame
-#include "mask/mask.hpp"             // Mask, MaskSet, MaskPart, MaskOp, MaskType, ...
-#include "mask/mask_brush.hpp"       // BrushShape, BrushPt, BrushStroke
-#include "mask/mask_geom.hpp"        // RadialShape, LinearShape
-#include "mask/mask_object.hpp"      // ObjectShape, ObjectMap, ObjectPrompt
-#include "mask/mask_polygon.hpp"     // PolygonShape, PolyPt
-#include "mask/mask_range.hpp"       // ColorRangeShape, LuminosityShape
-#include "mask/mask_rect.hpp"        // RectShape
-#include "workers/segment_job.hpp"   // SegmentWorker, SegmentRequest
+#include "engine/core/geometry.hpp"         // GeoFrame
+#include "engine/mask/mask.hpp"             // Mask, MaskSet, MaskPart, MaskOp, MaskType, ...
+#include "engine/mask/mask_brush.hpp"       // BrushShape, BrushPt, BrushStroke
+#include "engine/mask/mask_geom.hpp"        // RadialShape, LinearShape
+#include "engine/mask/mask_object.hpp"      // ObjectShape, ObjectMap, ObjectPrompt
+#include "engine/mask/mask_polygon.hpp"     // PolygonShape, PolyPt
+#include "engine/mask/mask_range.hpp"       // ColorRangeShape, LuminosityShape
+#include "engine/mask/mask_rect.hpp"        // RectShape
+#include "engine/workers/segment_job.hpp"   // SegmentWorker, SegmentRequest
 
 class MaskController {
 public:

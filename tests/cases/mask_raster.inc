@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace mask_raster_cases
 // so they cannot collide with other cases.
 
-#include "mask/mask_raster.hpp"
+#include "engine/mask/mask_raster.hpp"
 
 #include <algorithm>
 #include <cstdint>

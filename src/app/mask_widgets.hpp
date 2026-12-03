@@ -24,10 +24,10 @@
                                          // controller.look.applyPreset, applyLutRow
 #include "app/lut_pane.hpp"         // state.lut.rows, lutRowDetail
 #include "app/masks.hpp"            // selMask
-#include "color/lut3d.hpp"          // LutRef
-#include "io/file_utils.hpp"        // filmLower
-#include "mask/mask.hpp"            // Mask, MaskSet, maskNameBlank, maskTypeName
-#include "workers/thumb_worker.hpp" // kFilmThumbW, kFilmThumbH
+#include "engine/color/lut3d.hpp"          // LutRef
+#include "engine/io/file_utils.hpp"        // filmLower
+#include "engine/mask/mask.hpp"            // Mask, MaskSet, maskNameBlank, maskTypeName
+#include "engine/workers/thumb_worker.hpp" // kFilmThumbW, kFilmThumbH
 
 // ---- Masks pane widgets ----
 

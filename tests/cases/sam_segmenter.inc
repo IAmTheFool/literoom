@@ -7,7 +7,7 @@
 // LITEROOM_ONNX, and sam::preprocess (the resize / normalize / pad step that
 // Segmenter::encode feeds the encoder). The real model path is not covered.
 
-#include "mask/sam_segmenter.hpp"
+#include "engine/mask/sam_segmenter.hpp"
 
 #include <cmath>
 #include <cstdint>

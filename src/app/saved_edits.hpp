@@ -11,12 +11,12 @@
 #include <string>     // std::string, std::to_string
 
 #include "app/state/state.hpp"
-#include "io/file_utils.hpp"    // baseName
-#include "io/sidecar_file.hpp"  // sidecarFilePath
-#include "io/virtual_copy.hpp"  // vcImageOf, vcCopyOf
+#include "engine/io/file_utils.hpp"    // baseName
+#include "engine/io/sidecar_file.hpp"  // sidecarFilePath
+#include "engine/io/virtual_copy.hpp"  // vcImageOf, vcCopyOf
 
 inline std::filesystem::path sidecarPath(const std::string &imagePath) {
-  return sidecarFilePath(imagePath); // io/sidecar_file.hpp: the one definition
+  return sidecarFilePath(imagePath); // engine/io/sidecar_file.hpp: the one definition
 }
 
 // A picture's name for messages and the title bar: a virtual copy shows as

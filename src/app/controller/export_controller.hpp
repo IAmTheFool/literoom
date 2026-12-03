@@ -23,17 +23,17 @@
 #include "app/saved_edits.hpp"     // pictureLabel
 #include "app/state/state.hpp"     // state, setStatus
 #include "app/workers.hpp"         // workers() (.exporter)
-#include "core/geometry.hpp"       // Dims
-#include "core/image16.hpp"        // Image16
-#include "core/image16_convert.hpp" // toImageBuffer, exportPngOptions
-#include "core/raster_ops.hpp"     // fitLongEdge, resizeToLongEdge
-#include "io/color_tag.hpp"        // color_tag::colorTagOf, carryColorToPng,
+#include "engine/core/geometry.hpp"       // Dims
+#include "engine/core/image16.hpp"        // Image16
+#include "engine/core/image16_convert.hpp" // toImageBuffer, exportPngOptions
+#include "engine/core/raster_ops.hpp"     // fitLongEdge, resizeToLongEdge
+#include "engine/io/color_tag.hpp"        // color_tag::colorTagOf, carryColorToPng,
                                    // dropEncoderColor
-#include "io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
-#include "io/virtual_copy.hpp"     // vcImageOf
-#include "render/render_core.hpp"  // renderToImage16
+#include "engine/io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
+#include "engine/io/virtual_copy.hpp"     // vcImageOf
+#include "engine/render/render_core.hpp"  // renderToImage16
 #include "constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
-#include "workers/export_worker.hpp" // ExportSettings, ExportOutcome,
+#include "engine/workers/export_worker.hpp" // ExportSettings, ExportOutcome,
                                      // exportStemOf, saveJpegFile
 
 class ExportController {
@@ -113,7 +113,7 @@ public:
   // File > Export Selected... / Export All Shown... write every picked picture
   // to one folder with the Export pane's settings. Like Sync Settings, the
   // pictures are not open, so the work is a pure function of each picture's
-  // FILE and its sidecar (exportPicture in workers/export_worker.hpp: decode,
+  // FILE and its sidecar (exportPicture in engine/workers/export_worker.hpp: decode,
   // load the edits into a local AdjustmentSet, orient -> straighten -> crop ->
   // render, resize, encode). The open picture is exported from its sidecar
   // too, so its pending edits are flushed to disk first. Unlike Sync it can be
@@ -290,7 +290,7 @@ public:
     const bool ok = png16 ? writePng16(out, resized, err)
                           : writeEightBit(out, jpeg, resized, err);
 
-    // A PNG export carries its source's color tags (io/color_tag.hpp). A PNG
+    // A PNG export carries its source's color tags (engine/io/color_tag.hpp). A PNG
     // source's profile can't go into a JPEG (it is deflate-compressed), which
     // the status says.
     const std::string source = vcImageOf(state.editor.imagePath);

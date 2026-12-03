@@ -11,7 +11,7 @@
 
 #include "constants/constants.hpp"      // kCurveSizePx/PadPx/HitPx
 #include "app/state/state.hpp"
-#include "color/curves.hpp"       // CurvePoint(s)
+#include "engine/color/curves.hpp"       // CurvePoint(s)
 
 // Mapping between canvas-local screen px and curve units (0..255, y up).
 inline float curvePlotPx() { return kCurveSizePx - 2.0f * kCurvePadPx; }

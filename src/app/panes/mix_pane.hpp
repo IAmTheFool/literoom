@@ -16,7 +16,7 @@
                              // kColorDividerHover, kColorTextDark
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"      // sidebarButton
-#include "color/color_mix.hpp"  // MixChan, kMixChanCount, kMixBandCount,
+#include "engine/color/color_mix.hpp"  // MixChan, kMixChanCount, kMixBandCount,
                                 // mixChanAnyNonZero
 
 // -- "Color Mix" pane: HSL mixer. Eight color bands, each with Hue,

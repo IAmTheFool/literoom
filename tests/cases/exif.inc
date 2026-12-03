@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace exif_cases
 // so they cannot collide with other cases.
 
-#include "io/exif.hpp"
+#include "engine/io/exif.hpp"
 
 #include <algorithm>
 #include <cmath>

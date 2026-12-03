@@ -13,7 +13,7 @@
 #include "app/state/state.hpp"
 #include "app/curve_geom.hpp"     // curvePlotPx, curveFromLocal, curveToLocal, curveHit,
                                   // curveActiveCurve
-#include "color/curves.hpp"       // CurvePoint(s), CurveChannel, kCurveMaxPoints, kCurveChannelCount,
+#include "engine/color/curves.hpp"       // CurvePoint(s), CurveChannel, kCurveMaxPoints, kCurveChannelCount,
                                   // curveInsert/MovePoint/Remove, identityCurve, curveToLut
 
 // ---------------- Tone curve editor (canvas side) ----------------

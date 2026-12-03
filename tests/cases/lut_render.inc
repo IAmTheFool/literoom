@@ -6,8 +6,8 @@
 // picture, and where it sits among the other stages. Unlike the golden test this
 // compares numbers (not fingerprints), so it also says WHY something is wrong.
 
-#include "io/lut_library.hpp"
-#include "render/render.hpp"
+#include "engine/io/lut_library.hpp"
+#include "engine/render/render.hpp"
 
 #include <algorithm>
 #include <cstdint>

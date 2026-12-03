@@ -14,9 +14,9 @@
                                  // maskEdit, maskEditDiscrete, editShapeInView,
                                  // polygonInView, kMaskCtlPolyVertex,
                                  // kMaskCtlPolyMove, kMaskCtlPolyLasso
-#include "core/geometry.hpp"     // GeoFrame
-#include "mask/mask.hpp"         // Mask, MaskSet
-#include "mask/mask_polygon.hpp" // PolyPt, PolygonShape, kPolyMaxPoints, polyContains,
+#include "engine/core/geometry.hpp"     // GeoFrame
+#include "engine/mask/mask.hpp"         // Mask, MaskSet
+#include "engine/mask/mask_polygon.hpp" // PolyPt, PolygonShape, kPolyMaxPoints, polyContains,
                                  // polyNearestEdge, polySimplify
 
 // ---- Polygon / lasso tool ----

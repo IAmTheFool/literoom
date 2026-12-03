@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace geometry_cases
 // so they cannot collide with other cases.
 
-#include "core/geometry.hpp"
+#include "engine/core/geometry.hpp"
 
 #include <cmath>
 #include <random>

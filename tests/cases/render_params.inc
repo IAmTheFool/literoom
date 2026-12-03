@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace render_params_cases
 // so they cannot collide with other cases.
 
-#include "edit/render_params.hpp"
+#include "engine/edit/render_params.hpp"
 
 #include <variant>
 

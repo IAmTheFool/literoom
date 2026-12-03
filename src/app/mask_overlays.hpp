@@ -22,15 +22,15 @@
                                   // maskTint, shapeInView, radialInView,
                                   // linearInView, brushInView, rectInView,
                                   // polygonInView
-#include "core/geometry.hpp"      // GeoFrame
-#include "edit/render_params.hpp" // RenderParams, buildMaskPasses
-#include "mask/mask.hpp"          // Mask, MaskSet, MaskPart, MaskPassPart,
+#include "engine/core/geometry.hpp"      // GeoFrame
+#include "engine/edit/render_params.hpp" // RenderParams, buildMaskPasses
+#include "engine/mask/mask.hpp"          // Mask, MaskSet, MaskPart, MaskPassPart,
                                   // MaskComposite, prepareComposite,
                                   // maskTypeUsesPixels, maskShapeToSource
-#include "mask/mask_brush.hpp"    // BrushShape, BrushEval, BrushPt
-#include "mask/mask_object.hpp"   // ObjectShape, ObjectPrompt
-#include "mask/mask_range.hpp"    // LuminosityShape, LuminosityEval, ColorRangeShape
-#include "render/render_core.hpp" // renderWith
+#include "engine/mask/mask_brush.hpp"    // BrushShape, BrushEval, BrushPt
+#include "engine/mask/mask_object.hpp"   // ObjectShape, ObjectPrompt
+#include "engine/mask/mask_range.hpp"    // LuminosityShape, LuminosityEval, ColorRangeShape
+#include "engine/render/render_core.hpp" // renderWith
 
 // ---- Brush overlay ----
 // The red coverage bitmap: the brush rasterized at a small size through the

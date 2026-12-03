@@ -15,8 +15,8 @@
 #include "app/lut_pane.hpp" // state.lut.rows, lutCurrentText
 #include "app/mask_widgets.hpp" // buildLutRow
 #include "app/widgets.hpp"      // SliderSpec, buildSliderRow, sidebarButton
-#include "core/adjustments.hpp" // AdjId
-#include "io/lut_library.hpp"   // lutDir
+#include "engine/core/adjustments.hpp" // AdjId
+#include "engine/io/lut_library.hpp"   // lutDir
 
 // -- "LUTs" pane: 3D color lookup tables (.cube files made for ordinary sRGB
 // / Rec.709 pictures). Click one to apply it (one undo step); LUT Amount sets

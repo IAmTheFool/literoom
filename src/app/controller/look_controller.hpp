@@ -36,16 +36,16 @@
 #include "app/saved_edits.hpp"         // pictureLabel
 #include "app/state/state.hpp"         // state (state.lut), setStatus
 #include "app/workers.hpp"             // workers().lutPreview
-#include "color/color_grade.hpp"       // ColorGrade
-#include "color/lut3d.hpp"             // LutRef
-#include "core/adjustments.hpp"        // AdjId
-#include "color/curves.hpp"            // CurvePoint(s), kCurveMaxPoints, curveInsert,
+#include "engine/color/color_grade.hpp"       // ColorGrade
+#include "engine/color/lut3d.hpp"             // LutRef
+#include "engine/core/adjustments.hpp"        // AdjId
+#include "engine/color/curves.hpp"            // CurvePoint(s), kCurveMaxPoints, curveInsert,
                                        // curveMovePoint, curveRemove, identityCurve
-#include "io/file_utils.hpp"           // baseName
-#include "io/lut_library.hpp"          // LutEntry, LutResolved, acquireLut, importLutFile,
+#include "engine/io/file_utils.hpp"           // baseName
+#include "engine/io/lut_library.hpp"          // LutEntry, LutResolved, acquireLut, importLutFile,
                                        // listLutEntries, lutDir
-#include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
-#include "io/preset.hpp"               // Preset, presetDir, listPresetFiles,
+#include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
+#include "engine/io/preset.hpp"               // Preset, presetDir, listPresetFiles,
                                        // loadPresetFile, savePresetFile,
                                        // deletePresetFile, sanitizePresetName
 
@@ -162,7 +162,7 @@ public:
 
   // ---------------- Presets ----------------
   // A preset is a saved look (sliders, curves, Color Mixer, Color Grading; see
-  // io/preset.hpp). They live as small files in presetDir(); the list
+  // engine/io/preset.hpp). They live as small files in presetDir(); the list
   // (state.ui.presets.list) is a cache of what is there, re-read when the pane
   // is opened and after every save or delete (never per frame).
 

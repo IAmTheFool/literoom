@@ -12,8 +12,8 @@
 #include "app/state/state.hpp"
 #include "app/masks.hpp"     // maskToolActive, typingInTextField
 #include "app/widgets.hpp"        // forwardKeyToTextField
-#include "core/geometry.hpp"      // GeoOp
-#include "io/photo_meta.hpp"      // PhotoFlag, kMaxRating
+#include "engine/core/geometry.hpp"      // GeoOp
+#include "engine/io/photo_meta.hpp"      // PhotoFlag, kMaxRating
 
 // ---- Keyboard shortcuts ----
 // LiteUI's addShortcut is global: it fires whatever has focus, so these work

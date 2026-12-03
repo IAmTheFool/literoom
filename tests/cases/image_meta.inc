@@ -6,7 +6,7 @@
 // synthetic JPEG files (hand-built EXIF / ICC segments, no encoder, no liteui)
 // written to a throw-away folder under the system temp directory.
 
-#include "io/image_meta.hpp"
+#include "engine/io/image_meta.hpp"
 
 #include <algorithm>
 #include <chrono>

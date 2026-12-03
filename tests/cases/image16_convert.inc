@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace image16_convert_cases
 // so they cannot collide with other cases.
 
-#include "core/image16_convert.hpp"
+#include "engine/core/image16_convert.hpp"
 
 #include <cstddef>
 #include <cstdint>

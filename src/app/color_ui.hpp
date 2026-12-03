@@ -16,8 +16,8 @@
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look (editGrade, endGradeDrag)
 #include "app/widgets.hpp"          // SliderSpec, buildSliderRow(), bindDrag()
-#include "color/color_grade.hpp"    // ColorGrade, GradeWheel, GradeRange, kGradeRangeCount, gradeHueToRgb()
-#include "color/color_mix.hpp"      // MixChan, mixBandName(), kMixMin, kMixMax
+#include "engine/color/color_grade.hpp"    // ColorGrade, GradeWheel, GradeRange, kGradeRangeCount, gradeHueToRgb()
+#include "engine/color/color_mix.hpp"      // MixChan, mixBandName(), kMixMin, kMixMax
 
 // ---------------- Color Mixer UI ----------------
 

@@ -16,7 +16,7 @@
 #include "app/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"        // bindDrag, sidebarButton
-#include "color/curves.hpp" // CurveChannel, kCurveChannelCount, identityCurve
+#include "engine/color/curves.hpp" // CurveChannel, kCurveChannelCount, identityCurve
 
 // -- "Curve" pane: tone curves — RGB (master) plus per-channel R, G, B, one
 // tab each. Click the plot to add a point, drag to move it, right-click a

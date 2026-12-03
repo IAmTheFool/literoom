@@ -15,7 +15,7 @@
 #include "app/mask_widgets.hpp" // maskLabel
 #include "app/masks.hpp"        // maskToolActive, selMask, selectedMask
 #include "app/widgets.hpp"      // bindDrag
-#include "mask/mask.hpp"        // Mask
+#include "engine/mask/mask.hpp"        // Mask
 
 // ---- Right-hand panel: the selected mask's controls ----
 // Only on the Masks pane with a mask selected, so every other pane keeps

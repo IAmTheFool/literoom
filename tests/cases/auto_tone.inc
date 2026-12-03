@@ -9,7 +9,7 @@
 // specks and the total pixel count do not change the answer, and a sweep over
 // many ranges for the invariants. Needs no UI.
 
-#include "core/auto_tone.hpp"
+#include "engine/core/auto_tone.hpp"
 
 #include <array>
 #include <cmath>

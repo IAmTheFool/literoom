@@ -12,10 +12,10 @@
 #include "app/mask_ctl.hpp"      // kMaskCtl* ids, kMaskCurveSizePx
 #include "app/masks.hpp"         // selectedMask, selMask
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
-#include "color/color_grade.hpp" // GradeWheel
-#include "color/color_mix.hpp"   // MixChan, kMix*, mixIndex, mixBandName
-#include "core/adjustments.hpp"  // AdjId (the static_assert below counts AdjId::Count)
-#include "mask/mask.hpp"         // Mask
+#include "engine/color/color_grade.hpp" // GradeWheel
+#include "engine/color/color_mix.hpp"   // MixChan, kMix*, mixIndex, mixBandName
+#include "engine/core/adjustments.hpp"  // AdjId (the static_assert below counts AdjId::Count)
+#include "engine/mask/mask.hpp"         // Mask
 
 // ---------------- Mask effects: Amount, Color Mix, Grading, Curve ----------
 // The Effect tab of the right-hand mask panel (the control ids are app/mask_ctl.hpp).

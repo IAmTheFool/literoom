@@ -2,14 +2,14 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace image_source_cases
 // so they cannot collide with other cases.
 //
-// image_source_test.cpp - how a picture file is opened (io/image_source.hpp): wide or narrow by the
+// image_source_test.cpp - how a picture file is opened (engine/io/image_source.hpp): wide or narrow by the
 // file's header, upright by the orientation it is given, one decode per open, the header-only size,
 // the same refusal of a damaged PNG on every platform, and the errors. Real files in the temp folder; links LiteUI like
 // image_codec16_test.
 
-#include "io/image_codec16.hpp"
+#include "engine/io/image_codec16.hpp"
 #include "encode_helpers.hpp"
-#include "io/image_source.hpp"
+#include "engine/io/image_source.hpp"
 
 #include <cstdint>
 #include <cstdio>

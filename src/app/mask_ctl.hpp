@@ -7,8 +7,8 @@
 #pragma once
 
 #include "app/masks.hpp"       // kMaskCtl* (canvas ids), kMaskCtlStride
-#include "color/color_mix.hpp" // kMixChanCount, kMixBandCount
-#include "core/adjustments.hpp" // AdjId (the static_assert below counts AdjId::Count)
+#include "engine/color/color_mix.hpp" // kMixChanCount, kMixBandCount
+#include "engine/core/adjustments.hpp" // AdjId (the static_assert below counts AdjId::Count)
 
 // ---------------- Mask effects: Amount, Color Mix, Grading, Curve ----------
 // The Effect tab of the right-hand mask panel. Everything here edits the

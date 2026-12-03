@@ -14,14 +14,14 @@
 
 #include "constants/constants.hpp"     // kMasksActivity, kMaskPanelPad
 #include "app/state/state.hpp"
-#include "core/geometry.hpp"     // GeoFrame
-#include "mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,
+#include "engine/core/geometry.hpp"     // GeoFrame
+#include "engine/mask/mask.hpp"         // Mask, MaskSet, MaskPart, MaskType,
                                  // kMaxMaskParts, sanitizeMaskName
-#include "mask/mask_brush.hpp"   // BrushShape
-#include "mask/mask_geom.hpp"    // RadialShape, LinearShape
-#include "mask/mask_object.hpp"  // ObjectShape, ObjectPrompt
-#include "mask/mask_polygon.hpp" // PolygonShape
-#include "mask/mask_rect.hpp"    // RectShape
+#include "engine/mask/mask_brush.hpp"   // BrushShape
+#include "engine/mask/mask_geom.hpp"    // RadialShape, LinearShape
+#include "engine/mask/mask_object.hpp"  // ObjectShape, ObjectPrompt
+#include "engine/mask/mask_polygon.hpp" // PolygonShape
+#include "engine/mask/mask_rect.hpp"    // RectShape
 
 // ---------------- Masks: selection, editing, overlay ----------------
 // The Masks pane (activity 7) edits `state.editor.adjust.masks()`. Sliders go through

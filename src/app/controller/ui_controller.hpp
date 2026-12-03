@@ -13,10 +13,10 @@
                                // kHistTriHitPx, kGradePaneW (constants/layout.hpp)
 #include "app/preview.hpp"     // showPreview
 #include "app/state/state.hpp" // state
-#include "color/color_mix.hpp" // MixChan
-#include "color/curves.hpp"    // CurveChannel
-#include "render/histogram.hpp" // histogram::compute, clipOverlay
-#include "render/scopes.hpp"    // scopes::render, nextKind, Kind
+#include "engine/color/color_mix.hpp" // MixChan
+#include "engine/color/curves.hpp"    // CurveChannel
+#include "engine/render/histogram.hpp" // histogram::compute, clipOverlay
+#include "engine/render/scopes.hpp"    // scopes::render, nextKind, Kind
 
 class UiController {
 public:

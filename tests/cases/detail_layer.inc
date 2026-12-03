@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace detail_layer_cases
 // so they cannot collide with other cases.
 
-#include "detail/detail_layer.hpp"
+#include "engine/detail/detail_layer.hpp"
 
 #include <cmath>
 #include <cstdint>

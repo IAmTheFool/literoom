@@ -12,8 +12,8 @@
 //    as the nearest byte) and by a round trip.
 // Links liteui like image_codec_test does.
 
-#include "io/color_tag.hpp"
-#include "io/image_codec16.hpp"
+#include "engine/io/color_tag.hpp"
+#include "engine/io/image_codec16.hpp"
 #include "encode_helpers.hpp"
 
 #include <chrono>
@@ -290,7 +290,7 @@ TEST_CASE("image_codec16: conversions", "[image_codec16]")
 }
 
 // The color tags of a source travel into a 16-bit export without touching a sample: the chunks go in
-// right after IHDR (io/color_tag.hpp), and both the 16-bit decoder and liteui's 8-bit one still read it.
+// right after IHDR (engine/io/color_tag.hpp), and both the 16-bit decoder and liteui's 8-bit one still read it.
 TEST_CASE("image_codec16: colorTagsSurviveTheEncoder", "[image_codec16]")
 {
   TempDir d("tags");

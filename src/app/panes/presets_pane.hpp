@@ -15,7 +15,7 @@
 #include "app/controller/controller.hpp" // controller.look
 #include "app/presets.hpp"      // filterPresetNameField
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
-#include "io/preset.hpp"        // presetDir
+#include "engine/io/preset.hpp"        // presetDir
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
 // type a name and Save to store the current look. The list is re-read from
 // disk each time the pane is opened.

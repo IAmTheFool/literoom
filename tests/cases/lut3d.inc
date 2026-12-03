@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace lut3d_cases
 // so they cannot collide with other cases.
 
-#include "color/lut3d.hpp"
+#include "engine/color/lut3d.hpp"
 
 #include <cmath>
 #include <cstdint>

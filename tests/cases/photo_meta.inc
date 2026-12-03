@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace photo_meta_cases
 // so they cannot collide with other cases.
 
-#include "io/photo_meta.hpp"
+#include "engine/io/photo_meta.hpp"
 
 #include <string>
 

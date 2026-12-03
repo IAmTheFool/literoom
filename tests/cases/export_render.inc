@@ -2,12 +2,12 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace export_render_cases
 // so they cannot collide with other cases.
 //
-// export_render_test.cpp - the pixel half of exporting a picture (workers/export_render.hpp): orient ->
+// export_render_test.cpp - the pixel half of exporting a picture (engine/workers/export_render.hpp): orient ->
 // straighten -> crop -> render, from an 8-bit or a 16-bit original, to an 8-bit or a 16-bit result.
 // Built with stand-in spatial mask shapes like render_core_test (no masks are used here).
 
-#include "core/image16_convert.hpp" // widenImage / narrowImage
-#include "workers/export_render.hpp"
+#include "engine/core/image16_convert.hpp" // widenImage / narrowImage
+#include "engine/workers/export_render.hpp"
 
 #include <algorithm>
 #include <atomic>

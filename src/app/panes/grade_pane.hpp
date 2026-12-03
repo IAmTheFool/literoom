@@ -18,7 +18,7 @@
     // kColorDividerHover, kColorTextDark, kColorTextMid
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
-#include "color/color_grade.hpp" // GradeWheel, ColorGrade
+#include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade
 
 // -- "Color Grade" pane: 3-way / single-range color wheels (Shadows,
 // Midtones, Highlights, Global) plus shared Blending and Balance sliders.

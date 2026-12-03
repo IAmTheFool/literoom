@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace mask_rect_cases
 // so they cannot collide with other cases.
 
-#include "mask/mask_rect.hpp"
+#include "engine/mask/mask_rect.hpp"
 
 #include <algorithm>
 #include <cmath>

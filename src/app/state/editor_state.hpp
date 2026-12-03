@@ -17,18 +17,18 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "core/geometry.hpp"       // Orient, CropRect
-#include "core/image16.hpp"        // Image16
-#include "edit/adjustment_set.hpp" // AdjustmentSet
-#include "io/color_tag.hpp"        // color_tag::ColorTag
-#include "io/exif.hpp"             // exif::PhotoInfo
-#include "io/photo_meta.hpp"       // PhotoMeta
-#include "io/sidecar.hpp"          // SnapshotList
-#include "mask/mask.hpp"           // MaskPart
-#include "mask/mask_brush.hpp"     // BrushShape, kBrushDefaultSize
-#include "mask/mask_object.hpp"    // ObjectPrompt
-#include "mask/mask_polygon.hpp"   // PolyPt
-#include "mask/mask_range.hpp"     // LuminosityShape
+#include "engine/core/geometry.hpp"       // Orient, CropRect
+#include "engine/core/image16.hpp"        // Image16
+#include "engine/edit/adjustment_set.hpp" // AdjustmentSet
+#include "engine/io/color_tag.hpp"        // color_tag::ColorTag
+#include "engine/io/exif.hpp"             // exif::PhotoInfo
+#include "engine/io/photo_meta.hpp"       // PhotoMeta
+#include "engine/io/sidecar.hpp"          // SnapshotList
+#include "engine/mask/mask.hpp"           // MaskPart
+#include "engine/mask/mask_brush.hpp"     // BrushShape, kBrushDefaultSize
+#include "engine/mask/mask_object.hpp"    // ObjectPrompt
+#include "engine/mask/mask_polygon.hpp"   // PolyPt
+#include "engine/mask/mask_range.hpp"     // LuminosityShape
 
 #include "constants/layout.hpp" // kPlaceholderW/H
 
@@ -190,7 +190,7 @@ struct EditorState {
   // The 16-bit twin of original / oriented / rotated / source, for a picture
   // that really has more than 8 bits (a 16-bit PNG); all null for any other
   // file. Built from `original16` by the same operations, so
-  // each stage has the size of its 8-bit namesake (core/wide_chain.hpp). The
+  // each stage has the size of its 8-bit namesake (engine/core/wide_chain.hpp). The
   // 8-bit chain above is unchanged and is still what every tool measures; the
   // full-resolution render (and 16-bit export) starts from the twin, and the
   // neighbor effects read it directly. The drag preview starts from

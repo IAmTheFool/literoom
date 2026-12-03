@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-#include "constants/limits.hpp" // kMixBandCount
+#include "engine/core/limits.hpp" // kMixBandCount
 #include "liteui.hpp"      // Color
 
 // ---------------- Palette (dark, Lightroom-like) ----------------

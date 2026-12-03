@@ -13,8 +13,8 @@
 
 #include "liteui.hpp"           // CanvasContext, CanvasImage, Color, TextAlign,
                                 // TextBaseline
-#include "render/histogram.hpp" // histogram::clipChannelColor
-#include "render/scopes.hpp"    // scopes::
+#include "engine/render/histogram.hpp" // histogram::clipChannelColor
+#include "engine/render/scopes.hpp"    // scopes::
 
 #include "constants/constants.hpp"    // kColorWhite, kHistTriPx
 #include "app/state/state.hpp"

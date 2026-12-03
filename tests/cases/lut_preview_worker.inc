@@ -6,7 +6,7 @@
 // assertions only run on the main thread; every wait has a timeout so a broken
 // worker fails instead of hanging.
 
-#include "workers/lut_preview_worker.hpp"
+#include "engine/workers/lut_preview_worker.hpp"
 
 #include <algorithm>
 #include <atomic>

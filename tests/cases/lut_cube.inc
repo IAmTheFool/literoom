@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace lut_cube_cases
 // so they cannot collide with other cases.
 
-#include "io/lut_cube.hpp"
+#include "engine/io/lut_cube.hpp"
 
 #include <algorithm>
 #include <charconv>

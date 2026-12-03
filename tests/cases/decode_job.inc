@@ -8,7 +8,7 @@
 // are not thread-safe, so they only ever run on the main thread; waiting is done
 // with waitForLatest() / latches, every wait has a timeout.
 
-#include "workers/decode_job.hpp"
+#include "engine/workers/decode_job.hpp"
 
 #include "image_fixture.hpp" // makePng, TempFile, missingPath, Latch, grace
 

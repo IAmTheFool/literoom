@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace film_fx_cases
 // so they cannot collide with other cases.
 
-#include "detail/film_fx.hpp"
+#include "engine/detail/film_fx.hpp"
 
 #include <algorithm>
 #include <cmath>

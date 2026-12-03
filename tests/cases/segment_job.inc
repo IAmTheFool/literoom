@@ -10,7 +10,7 @@
 // restored when the guard goes out of scope.
 // Catch2 assertions only run on the main thread.
 
-#include "workers/segment_job.hpp"
+#include "engine/workers/segment_job.hpp"
 
 #include "image_fixture.hpp"
 

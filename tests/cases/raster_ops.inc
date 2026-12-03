@@ -9,8 +9,8 @@
 // CanvasImage (RGBA8) in the first half, Image16 (RGBA 16-bit) after it, and golden fingerprints
 // of the exact output bytes at the end.
 
-#include "core/raster_ops.hpp"
-#include "io/exif.hpp"
+#include "engine/core/raster_ops.hpp"
+#include "engine/io/exif.hpp"
 
 #include <algorithm>
 #include <atomic>

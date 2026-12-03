@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace curves_cases
 // so they cannot collide with other cases.
 
-#include "color/curves.hpp"
+#include "engine/color/curves.hpp"
 
 #include <algorithm>
 #include <cmath>

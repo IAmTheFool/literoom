@@ -7,7 +7,7 @@
 // break by accident (sampling, block reduction, highlight priority). Links
 // liteui for CanvasImage / Color, like raster_ops_test does.
 
-#include "render/histogram.hpp"
+#include "engine/render/histogram.hpp"
 
 #include <array>
 #include <cstdint>

@@ -12,7 +12,7 @@
                                          // currentColorTag
 #include "app/state/state.hpp"
 #include "app/saved_edits.hpp" // pictureLabel
-#include "io/exif.hpp"         // exif::describeCamera, describeExposure,
+#include "engine/io/exif.hpp"         // exif::describeCamera, describeExposure,
                                // describeFocalLength
 
 // -- "Info" pane: real data about the open image.

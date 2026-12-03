@@ -11,7 +11,7 @@
 
 #include "liteui.hpp" // CanvasImage, CanvasTexture
 
-#include "io/photo_meta.hpp" // PhotoMeta, MetaFilter
+#include "engine/io/photo_meta.hpp" // PhotoMeta, MetaFilter
 
 // One picture in the open folder, as the filmstrip shows it.
 struct FilmEntry {

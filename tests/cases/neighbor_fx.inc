@@ -5,7 +5,7 @@
 //
 // Standalone test for neighbor_fx.hpp (no UI library needed).
 
-#include "detail/neighbor_fx.hpp"
+#include "engine/detail/neighbor_fx.hpp"
 
 #include <algorithm>
 #include <cmath>

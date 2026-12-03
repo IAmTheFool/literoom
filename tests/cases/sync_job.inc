@@ -11,7 +11,7 @@
 // the sidecar's file format.
 // Catch2 assertions only run on the main thread.
 
-#include "workers/sync_job.hpp"
+#include "engine/workers/sync_job.hpp"
 
 #include "image_fixture.hpp"
 

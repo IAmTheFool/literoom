@@ -2,10 +2,10 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace color_tag_cases
 // so they cannot collide with other cases.
 //
-// color_tag_test.cpp - io/color_tag.hpp: reading a picture's color tags, describing them, and writing
+// color_tag_test.cpp - engine/io/color_tag.hpp: reading a picture's color tags, describing them, and writing
 // them into an exported PNG. Synthetic PNG / JPEG / ICC bytes in a temp folder; header only, no liteui.
 
-#include "io/color_tag.hpp"
+#include "engine/io/color_tag.hpp"
 
 #include <chrono>
 #include <cstdint>

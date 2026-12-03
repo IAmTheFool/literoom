@@ -6,7 +6,7 @@
 // its own queue and its own "busy" answer. It only worked because main.cpp
 // includes everything (one TU). Now there is exactly one Workers, created by
 // workers() below, and the job types and job functions (the part that is pure
-// and testable) live in workers/*.hpp.
+// and testable) live in engine/workers/*.hpp.
 //
 // Replaces: app/render_worker.hpp, app/decode.hpp, and the worker objects in
 // app/geometry_worker.hpp, app/segmentation.hpp, app/sync.hpp, app/export.hpp,
@@ -18,15 +18,15 @@
 #include <functional>
 #include <string>
 
-#include "io/image_meta.hpp" // exifOrientationOf
-#include "workers/decode_job.hpp"
-#include "workers/export_worker.hpp"
-#include "workers/geometry_job.hpp"
-#include "workers/lut_preview_worker.hpp"
-#include "workers/render_job.hpp"
-#include "workers/segment_job.hpp"
-#include "workers/sync_job.hpp"
-#include "workers/thumb_worker.hpp"
+#include "engine/io/image_meta.hpp" // exifOrientationOf
+#include "engine/workers/decode_job.hpp"
+#include "engine/workers/export_worker.hpp"
+#include "engine/workers/geometry_job.hpp"
+#include "engine/workers/lut_preview_worker.hpp"
+#include "engine/workers/render_job.hpp"
+#include "engine/workers/segment_job.hpp"
+#include "engine/workers/sync_job.hpp"
+#include "engine/workers/thumb_worker.hpp"
 
 // Thread model: every worker is driven from the UI thread only (see each
 // worker's header); the notify callback is the one thing that crosses threads.

@@ -19,10 +19,10 @@
                                  // kColorTextDark, kColorTextMuted, kColorAccent,
                                  // kColorActivityActive
 #include "app/state/state.hpp"
-#include "io/file_utils.hpp"     // baseName, fsPath, u8ToString, listImageFiles
-#include "io/photo_meta.hpp"     // PhotoMeta, PhotoFlag, MetaFilter, kMaxRating, kLabelCount
-#include "io/virtual_copy.hpp"   // listVirtualCopies, vcPath, vcImageOf
-#include "workers/thumb_worker.hpp" // makeThumb, kFilmThumbW, kFilmThumbH
+#include "engine/io/file_utils.hpp"     // baseName, fsPath, u8ToString, listImageFiles
+#include "engine/io/photo_meta.hpp"     // PhotoMeta, PhotoFlag, MetaFilter, kMaxRating, kLabelCount
+#include "engine/io/virtual_copy.hpp"   // listVirtualCopies, vcPath, vcImageOf
+#include "engine/workers/thumb_worker.hpp" // makeThumb, kFilmThumbW, kFilmThumbH
 
 // BEGIN filmstrip
 // ---------------- Filmstrip: the folder's pictures ----------------

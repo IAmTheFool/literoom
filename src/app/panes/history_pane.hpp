@@ -11,7 +11,7 @@
 #include "constants/constants.hpp"       // kHistoryActivity, kColorTextMuted
 #include "app/state/state.hpp"
 #include "app/history_panel.hpp"   // buildHistoryRow 
-#include "edit/adjustment_set.hpp" // kMaxUndoSteps
+#include "engine/edit/adjustment_set.hpp" // kMaxUndoSteps
 
 // -- "History" pane: every undo step, newest first. Click to jump.
 inline View buildHistoryPane() {

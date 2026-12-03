@@ -22,16 +22,16 @@
                                // maskHit, linearHit, rectHit, kMaskHit*
 #include "app/masks.hpp" // brushInView, radialInView, linearInView, rectInView,
     // polygonInView, edit*InView, maskToolActive, maskTintColor
-#include "core/geometry.hpp"      // GeoFrame
-#include "edit/render_params.hpp" // RenderParams, buildMaskPasses
-#include "mask/mask.hpp"          // Mask, MaskSet, MaskPart
-#include "mask/mask_brush.hpp" // BrushShape, BrushPt, BrushStroke, kBrushMax*, kBrushPointGap
-#include "mask/mask_geom.hpp" // RadialShape, LinearShape, kMaskMinRadius, kMaskMaxRadius
-#include "mask/mask_object.hpp"   // ObjectShape
-#include "mask/mask_polygon.hpp"  // PolygonShape, PolyPt
-#include "mask/mask_range.hpp"    // ColorRangeShape
-#include "mask/mask_rect.hpp"     // RectShape
-#include "render/render_core.hpp" // renderWith
+#include "engine/core/geometry.hpp"      // GeoFrame
+#include "engine/edit/render_params.hpp" // RenderParams, buildMaskPasses
+#include "engine/mask/mask.hpp"          // Mask, MaskSet, MaskPart
+#include "engine/mask/mask_brush.hpp" // BrushShape, BrushPt, BrushStroke, kBrushMax*, kBrushPointGap
+#include "engine/mask/mask_geom.hpp" // RadialShape, LinearShape, kMaskMinRadius, kMaskMaxRadius
+#include "engine/mask/mask_object.hpp"   // ObjectShape
+#include "engine/mask/mask_polygon.hpp"  // PolygonShape, PolyPt
+#include "engine/mask/mask_range.hpp"    // ColorRangeShape
+#include "engine/mask/mask_rect.hpp"     // RectShape
+#include "engine/render/render_core.hpp" // renderWith
 
 // ---- Brush painting ----
 // With a brush part selected, every press on the image starts a stroke and the

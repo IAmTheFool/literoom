@@ -7,7 +7,7 @@
 // pictures (position, brightness, colors), the sample grid and the view cycle.
 // Links liteui for CanvasImage / Color, like histogram_test does.
 
-#include "render/scopes.hpp"
+#include "engine/render/scopes.hpp"
 
 #include <cstdint>
 #include <memory>

@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace color_grade_cases
 // so they cannot collide with other cases.
 
-#include "color/color_grade.hpp"
+#include "engine/color/color_grade.hpp"
 
 #include <algorithm>
 #include <cmath>

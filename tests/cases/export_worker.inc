@@ -7,7 +7,7 @@
 // on the main thread; every wait has a timeout so a broken worker fails
 // instead of hanging.
 
-#include "workers/export_worker.hpp"
+#include "engine/workers/export_worker.hpp"
 
 #include "encode_helpers.hpp" // encode_helpers::writePng8
 

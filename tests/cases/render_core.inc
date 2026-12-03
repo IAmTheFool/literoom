@@ -14,8 +14,8 @@
 // Built with stand-in spatial mask shapes (stub/mask/*): the real mask.hpp, mask_range.hpp (Luminosity,
 // Color Range), render_params.hpp and the whole pipeline are real.
 
-#include "render/render_bytes.hpp"
-#include "render/render_core.hpp"
+#include "engine/render/render_bytes.hpp"
+#include "engine/render/render_core.hpp"
 
 #include <algorithm>
 #include <cmath>

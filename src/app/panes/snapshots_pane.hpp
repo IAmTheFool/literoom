@@ -15,7 +15,7 @@
 #include "app/state/state.hpp"
 #include "app/mask_widgets.hpp" // buildSnapshotRow
 #include "app/widgets.hpp"      // sidebarButton, registerTextField
-#include "io/sidecar.hpp"       // kMaxSnapshots, kSnapshotNameMax
+#include "engine/io/sidecar.hpp"       // kMaxSnapshots, kSnapshotNameMax
 
 // -- "Snapshots" pane: named copies of every edit on this picture. Click one
 // to restore it (one undo step); type a name and Save to keep the current

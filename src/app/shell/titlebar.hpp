@@ -15,8 +15,8 @@
 #include "app/state/state.hpp"
 #include "app/filmstrip.hpp" // starsText, kLabelDisplay
 #include "app/widgets.hpp"   // MenuItem, menuButton, winButton, titlebarIconBtn
-#include "core/geometry.hpp" // GeoOp
-#include "io/photo_meta.hpp" // PhotoFlag, kMaxRating, kLabelCount
+#include "engine/core/geometry.hpp" // GeoOp
+#include "engine/io/photo_meta.hpp" // PhotoFlag, kMaxRating, kLabelCount
 // Titlebar: title, File/View menus, window controls.
 inline View buildTitlebar(LiteUI &ui) {
   View titlebar;

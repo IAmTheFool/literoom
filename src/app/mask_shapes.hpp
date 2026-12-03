@@ -6,8 +6,8 @@
 
 #include "constants/constants.hpp"    // kMaskHitPx
 #include "app/state/state.hpp"
-#include "mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius
-#include "mask/mask_rect.hpp"   // RectShape
+#include "engine/mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius
+#include "engine/mask/mask_rect.hpp"   // RectShape
 
 // ---- Radial mask geometry on the canvas (document pixels) ----
 struct MaskGeom {

@@ -13,7 +13,7 @@
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
-#include "core/geometry.hpp" // GeoOp, kAngleMax
+#include "engine/core/geometry.hpp" // GeoOp, kAngleMax
 
 // -- "Rotate" pane: 90-degree turns, mirrors, and a reset. Lossless (pure
 // pixel moves) and each button press is one undo step.

@@ -7,13 +7,13 @@
 // instead of hanging; Catch2 assertions are not thread-safe, so assertions only
 // run on the main thread.
 
-#include "io/exif.hpp"
-#include "io/image_meta.hpp" // exifOrientationOf (the reader the app hands to ThumbWorker)
-#include "io/photo_meta.hpp"   // PhotoMeta, PhotoFlag
-#include "io/sidecar.hpp"      // sidecarFileOf, sidecarFileText, SidecarEdits
-#include "io/virtual_copy.hpp" // vcPath
+#include "engine/io/exif.hpp"
+#include "engine/io/image_meta.hpp" // exifOrientationOf (the reader the app hands to ThumbWorker)
+#include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag
+#include "engine/io/sidecar.hpp"      // sidecarFileOf, sidecarFileText, SidecarEdits
+#include "engine/io/virtual_copy.hpp" // vcPath
 #include "encode_helpers.hpp"
-#include "workers/thumb_worker.hpp"
+#include "engine/workers/thumb_worker.hpp"
 
 #include <algorithm>
 #include <atomic>

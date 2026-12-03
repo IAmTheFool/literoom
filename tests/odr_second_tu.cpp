@@ -4,11 +4,11 @@
 // with no include list to keep in sync, but it must not compile the liteui
 // implementation a second time: it never defines LITEUI_IMPLEMENTATION.
 #include "liteui.hpp"
-#include "mask/sam_segmenter.hpp"
-#include "io/exif.hpp"
-#include "io/minijson.hpp"
-#include "detail/detail_layer.hpp"
-#include "detail/neighbor_fx.hpp"
+#include "engine/mask/sam_segmenter.hpp"
+#include "engine/io/exif.hpp"
+#include "engine/io/minijson.hpp"
+#include "engine/detail/detail_layer.hpp"
+#include "engine/detail/neighbor_fx.hpp"
 // Standard headers the app headers use (kept for the probes below).
 #include <algorithm>
 #include <array>

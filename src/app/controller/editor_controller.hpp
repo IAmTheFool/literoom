@@ -30,37 +30,37 @@
 #include "app/state/state.hpp"      // state, setStatus, clearStatus, applyZoomDev
 #include "app/sync_busy.hpp"        // syncBusy
 #include "app/workers.hpp"          // workers()
-#include "color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
-#include "core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
-#include "core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,
+#include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
+#include "engine/core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
+#include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,
                                     // rotatedDims, snapAngle
-#include "core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
+#include "engine/core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
                                     // cropImage, makePreviewBase
-#include "core/wide_chain.hpp"      // wide_chain::oriented / rotated / cropped
-#include "io/color_tag.hpp"         // color_tag::ColorTag, colorTagOf
-#include "io/exif.hpp"              // exif::PhotoInfo
-#include "io/image_meta.hpp"        // photoInfoOf
-#include "io/minijson.hpp"          // mj::Json
-#include "io/photo_meta.hpp"        // PhotoMeta, PhotoFlag, MetaPatch,
+#include "engine/core/wide_chain.hpp"      // wide_chain::oriented / rotated / cropped
+#include "engine/io/color_tag.hpp"         // color_tag::ColorTag, colorTagOf
+#include "engine/io/exif.hpp"              // exif::PhotoInfo
+#include "engine/io/image_meta.hpp"        // photoInfoOf
+#include "engine/io/minijson.hpp"          // mj::Json
+#include "engine/io/photo_meta.hpp"        // PhotoMeta, PhotoFlag, MetaPatch,
                                     // kMaxRating, kLabelCount,
                                     // photoMetaSanitized
-#include "io/sidecar.hpp"           // sidecarFileText, sidecarCheckText,
+#include "engine/io/sidecar.hpp"           // sidecarFileText, sidecarCheckText,
                                     // sidecarMetaFromRoot,
                                     // sidecarSnapshotsFromJson,
                                     // sidecarNeutralEditsDump, NamedSnapshot,
                                     // kMaxSnapshots, kSnapshotsMaxBytes,
                                     // sanitizeSnapshotName,
                                     // sidecarSnapshotsToJson
-#include "io/sidecar_file.hpp"      // SidecarRead, readSidecarFile
-#include "io/virtual_copy.hpp"      // vcImageOf, vcCopyOf
-#include "render/histogram.hpp"     // histogram::compute
-#include "render/render.hpp"        // renderAdjusted
-#include "render/render_core.hpp"   // renderToDisplay
-#include "workers/decode_job.hpp"   // DecodeWorker
-#include "workers/geometry_job.hpp" // GeometryJob, GeometryBundle,
+#include "engine/io/sidecar_file.hpp"      // SidecarRead, readSidecarFile
+#include "engine/io/virtual_copy.hpp"      // vcImageOf, vcCopyOf
+#include "engine/render/histogram.hpp"     // histogram::compute
+#include "engine/render/render.hpp"        // renderAdjusted
+#include "engine/render/render_core.hpp"   // renderToDisplay
+#include "engine/workers/decode_job.hpp"   // DecodeWorker
+#include "engine/workers/geometry_job.hpp" // GeometryJob, GeometryBundle,
                                     // GeometryWorker
-#include "workers/render_job.hpp"   // RenderJob, RenderWorker
-#include "workers/sync_job.hpp"     // SyncJob, SyncOutcome
+#include "engine/workers/render_job.hpp"   // RenderJob, RenderWorker
+#include "engine/workers/sync_job.hpp"     // SyncJob, SyncOutcome
 
 class EditorController {
 public:
@@ -890,7 +890,7 @@ public:
 
   // ---------------- Auto Tone ----------------
   // The Adjust pane's Auto Tone button, the A key and Image > Auto Tone. The
-  // math is solveAutoTone (core/auto_tone.hpp); the edit is
+  // math is solveAutoTone (engine/core/auto_tone.hpp); the edit is
   // AdjustmentSet::setAutoTone (Exposure, Contrast, Whites and Blacks in one
   // undo step). Measured on `source`, the picture the adjustments run on, NOT on
   // the shown picture: the shown one already has the tone sliders applied, so
@@ -1075,7 +1075,7 @@ public:
   // ---------------- Snapshots ----------------
   // A snapshot is a named, complete copy of the picture's edits (sliders,
   // curves, Color Mix, Color Grading, crop, rotation, straighten AND masks; see
-  // NamedSnapshot in io/sidecar.hpp). They live in `snapshots`, are saved in the
+  // NamedSnapshot in engine/io/sidecar.hpp). They live in `snapshots`, are saved in the
   // picture's sidecar (snapshotsDirty makes autosave write when only the list
   // changed), and are not edits themselves: adding or deleting one is not an
   // undo step. Restoring one IS: one step, "Snapshot: <n>".

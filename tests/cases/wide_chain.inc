@@ -2,11 +2,11 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace wide_chain_cases
 // so they cannot collide with other cases.
 //
-// wide_chain_test.cpp - the 16-bit twin of the editor's picture chain (core/wide_chain.hpp): every stage has
+// wide_chain_test.cpp - the 16-bit twin of the editor's picture chain (engine/core/wide_chain.hpp): every stage has
 // the size of its 8-bit namesake, equals it (widened) wherever the operation only moves pixels, and is
 // within one 8-bit rounding of it where it resamples. Links liteui like raster_ops_generic_test.
 
-#include "core/wide_chain.hpp"
+#include "engine/core/wide_chain.hpp"
 
 #include <algorithm>
 #include <atomic>

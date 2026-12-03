@@ -2,14 +2,14 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace tone_table_cases
 // so they cannot collide with other cases.
 //
-// tone_table_test.cpp - everything core/tone_table.hpp does. Header only, no UI.
+// tone_table_test.cpp - everything engine/color/tone_table.hpp does. Header only, no UI.
 //  * the float tone table against the byte table it replaces (toneLutFromValues): same sliders,
 //    same curves, same order; the only intended difference is that the sliders are no longer
 //    rounded to a byte one after the other;
 //  * the HEAD of a table: the curve sampled at every 16-bit sample over the first kToneHeadLevels
 //    levels, so a steep start (Gamma +100) is not interpolated across a 1/16-level cell.
 
-#include "core/tone_table.hpp"
+#include "engine/color/tone_table.hpp"
 
 #include <algorithm>
 #include <cmath>

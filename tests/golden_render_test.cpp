@@ -33,11 +33,11 @@
 #else
 #define LITEUI_IMPLEMENTATION
 #include "liteui.hpp"
-#include "mask/sam_segmenter.hpp"
-#include "io/exif.hpp"
-#include "io/minijson.hpp"
-#include "detail/detail_layer.hpp"
-#include "detail/neighbor_fx.hpp"
+#include "engine/mask/sam_segmenter.hpp"
+#include "engine/io/exif.hpp"
+#include "engine/io/minijson.hpp"
+#include "engine/detail/detail_layer.hpp"
+#include "engine/detail/neighbor_fx.hpp"
 // Standard headers this file uses itself (they used to arrive through main.cpp's
 // include list).
 #include <cstdint>

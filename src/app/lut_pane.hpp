@@ -18,11 +18,11 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "color/lut3d.hpp"      // LutRef
-#include "core/adjustments.hpp" // AdjId
-#include "io/lut_library.hpp" // LutEntry, LutStatus, LutResolved, clearLutCache,
+#include "engine/color/lut3d.hpp"      // LutRef
+#include "engine/core/adjustments.hpp" // AdjId
+#include "engine/io/lut_library.hpp" // LutEntry, LutStatus, LutResolved, clearLutCache,
 // lutDir, listLutEntries, acquireLut, importLutFile
-#include "workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
+#include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
 #include "constants/constants.hpp"    // kLutRows, kLutsActivity
 #include "app/state/state.hpp"
@@ -33,7 +33,7 @@
 // with a preview of the open picture under that LUT. The picture's own LUT is
 // part of its edits (AdjustmentSet::lut(), with LUT Amount as its strength);
 // everything here is the UI around it. The library and its cache are
-// io/lut_library.hpp, the previews are workers/lut_preview_worker.hpp.
+// engine/io/lut_library.hpp, the previews are engine/workers/lut_preview_worker.hpp.
 // (The rows and the preview bookkeeping are state.lut: app/state/lut_state.hpp.)
 
 // Empties the library's cache: a LUT file may have changed (an import, another

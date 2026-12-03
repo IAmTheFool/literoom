@@ -24,15 +24,15 @@
 #include "app/state/state.hpp" // state, setStatus
 #include "app/sync_busy.hpp"   // syncBusy
 #include "app/workers.hpp"     // workers() (.thumb, .decode)
-#include "io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
+#include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
                                // fileExtLower, naturalLess
-#include "io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
-#include "io/sidecar.hpp"      // sidecarFileText, sidecarScan
-#include "io/virtual_copy.hpp" // vcImageOf, vcPath, vcFreeId, vcCopyOf,
+#include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
+#include "engine/io/sidecar.hpp"      // sidecarFileText, sidecarScan
+#include "engine/io/virtual_copy.hpp" // vcImageOf, vcPath, vcFreeId, vcCopyOf,
                                // kMaxVirtualCopies, listVirtualCopies
-#include "workers/decode_job.hpp" // DecodeWorker
-#include "workers/sync_job.hpp"   // writeTextAtomic
-#include "workers/thumb_worker.hpp" // makeThumb
+#include "engine/workers/decode_job.hpp" // DecodeWorker
+#include "engine/workers/sync_job.hpp"   // writeTextAtomic
+#include "engine/workers/thumb_worker.hpp" // makeThumb
 
 class LibraryController {
 public:

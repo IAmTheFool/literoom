@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace minijson_cases
 // so they cannot collide with other cases.
 
-#include "io/minijson.hpp"
+#include "engine/io/minijson.hpp"
 
 #include <cstdint>
 #include <cstdio>

@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace color_mix_cases
 // so they cannot collide with other cases.
 
-#include "color/color_mix.hpp"
+#include "engine/color/color_mix.hpp"
 
 #include <cmath>
 #include <cstddef>

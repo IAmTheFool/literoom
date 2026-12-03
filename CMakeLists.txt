@@ -40,13 +40,13 @@ endif()
 # Dependencies
 # ------------------------------------------------------------------------
 add_subdirectory(third_party/liteui)     # provides liteui::liteui
-find_package(Threads REQUIRED)           # workers/*.hpp use std::jthread
+find_package(Threads REQUIRED)           # engine/workers/*.hpp use std::jthread
 
 # ------------------------------------------------------------------------
 # Application
 # ------------------------------------------------------------------------
 # All sources live under src/. That folder is the include root, so any file can
-# write  #include "mask/mask.hpp"  no matter which folder it sits in.
+# write  #include "engine/mask/mask.hpp"  no matter which folder it sits in.
 set(LITEROOM_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 # Headers are listed only so they show up in the IDE; the compiler finds them
@@ -322,7 +322,7 @@ if(LITEROOM_TESTS)
     endforeach()
 
     add_executable(literoom_test tests/literoom_test.cpp ${LITEROOM_CASES})
-    # Cases include headers by src-relative path ("core/pixel_math.hpp") and each
+    # Cases include headers by src-relative path ("engine/core/pixel_math.hpp") and each
     # other's files from tests/ ("cases/pixel_math.inc").
     target_include_directories(literoom_test PRIVATE ${LITEROOM_SRC}
                                                      ${CMAKE_CURRENT_SOURCE_DIR}/tests)

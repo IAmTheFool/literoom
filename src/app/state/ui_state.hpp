@@ -11,12 +11,12 @@
 
 #include "liteui.hpp" // TextInputState
 
-#include "color/color_grade.hpp" // ColorGrade
-#include "color/color_mix.hpp"   // MixChan, MixValues
-#include "color/curves.hpp"      // CurveChannel, CurveSet, identityCurves
-#include "core/adjustments.hpp"  // AdjValues
-#include "io/preset.hpp"         // Preset
-#include "render/scopes.hpp"      // scopes::Kind
+#include "engine/color/color_grade.hpp" // ColorGrade
+#include "engine/color/color_mix.hpp"   // MixChan, MixValues
+#include "engine/color/curves.hpp"      // CurveChannel, CurveSet, identityCurves
+#include "engine/core/adjustments.hpp"  // AdjValues
+#include "engine/io/preset.hpp"         // Preset
+#include "engine/render/scopes.hpp"      // scopes::Kind
 #include "constants/activity.hpp"        // kInfoActivity
 
 // ---------------- UI-only state ----------------

@@ -12,8 +12,8 @@
 #include "app/mask_ctl.hpp"    // kMaskCurveSizePx
 #include "app/masks.hpp"       // selectedMask
 #include "app/state/state.hpp"
-#include "color/curves.hpp"    // CurvePoint, CurvePoints
-#include "mask/mask.hpp"       // Mask
+#include "engine/color/curves.hpp"    // CurvePoint, CurvePoints
+#include "engine/mask/mask.hpp"       // Mask
 
 // ---- Mask tone curve editor (canvas side) ----
 // Same behavior as the Curve pane (click = add point, drag = move,

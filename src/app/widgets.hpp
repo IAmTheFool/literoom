@@ -26,7 +26,7 @@
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.editor (beginDrag / endDrag),
                                          // controller.ui (menus)
-#include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
+#include "engine/core/adjustments.hpp"  // AdjustmentSpec, AdjId
 
 // ---------------- Small reusable pieces ----------------
 

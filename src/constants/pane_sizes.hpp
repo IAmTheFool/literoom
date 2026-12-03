@@ -1,12 +1,12 @@
 // constants/pane_sizes.hpp: sizes of the list panes
 //
-// Plain numbers only: it includes constants/limits.hpp (itself just <cstddef>),
+// Plain numbers only: it includes engine/core/limits.hpp (itself just <cstddef>),
 // not the library or the workers, so nothing here depends on the engine.
 #pragma once
 
 #include <cstddef>
 
-#include "constants/limits.hpp" // kLutMaxFiles, kFilmThumbH
+#include "engine/core/limits.hpp" // kLutMaxFiles, kFilmThumbH
 
 inline constexpr size_t kLutRows = kLutMaxFiles;
 inline constexpr float kLutRowH =

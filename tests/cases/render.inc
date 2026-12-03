@@ -9,7 +9,7 @@
 // against the float tables; stacked stages are compared with what the byte tables say to within the rounding
 // that is no longer done (render_core_test.cpp measures that against the old pipeline over random edits).
 
-#include "render/render.hpp"
+#include "engine/render/render.hpp"
 
 #include <algorithm>
 #include <cmath>

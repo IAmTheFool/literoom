@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace lut_library_cases
 // so they cannot collide with other cases.
 
-#include "io/lut_library.hpp"
+#include "engine/io/lut_library.hpp"
 
 #include <charconv>
 #include <chrono>

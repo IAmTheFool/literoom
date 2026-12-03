@@ -4,7 +4,7 @@
 //
 // seg_basic.hpp takes liteui's CanvasImage, so in CMake this test links liteui.
 
-#include "mask/seg_basic.hpp"
+#include "engine/mask/seg_basic.hpp"
 
 #include <atomic>
 #include <cstdint>

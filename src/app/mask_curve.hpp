@@ -17,10 +17,10 @@
 #include "app/masks.hpp"          // selMask, selectedMask
 #include "app/controller/controller.hpp" // controller.mask (curve press / drag)
 #include "app/widgets.hpp"        // bindDrag
-#include "color/curves.hpp"       // CurvePoint, CurvePoints, CurveChannel, kCurveChannelCount,
+#include "engine/color/curves.hpp"       // CurvePoint, CurvePoints, CurveChannel, kCurveChannelCount,
                                   // kCurveMaxPoints, curveInsert, curveMovePoint,
                                   // curveRemove, curveToLut, identityCurve
-#include "mask/mask.hpp"          // Mask (.curves)
+#include "engine/mask/mask.hpp"          // Mask (.curves)
 
 inline void paintMaskCurve(CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();

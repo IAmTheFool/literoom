@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace adjustment_set_cases
 // so they cannot collide with other cases.
 
-#include "edit/adjustment_set.hpp"
+#include "engine/edit/adjustment_set.hpp"
 
 #include <algorithm>
 #include <cmath>

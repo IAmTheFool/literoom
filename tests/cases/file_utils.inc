@@ -6,7 +6,7 @@
 // writes and folder listing. No UI, no liteui; the folder tests use a
 // throw-away directory under the system temp folder.
 
-#include "io/file_utils.hpp"
+#include "engine/io/file_utils.hpp"
 
 #include <algorithm>
 #include <chrono>

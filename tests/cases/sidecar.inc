@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace sidecar_cases
 // so they cannot collide with other cases.
 
-#include "io/sidecar.hpp"
+#include "engine/io/sidecar.hpp"
 
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>

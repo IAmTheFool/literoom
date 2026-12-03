@@ -16,7 +16,7 @@
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
-#include "core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
+#include "engine/core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
 
 // Tabs of the Adjust pane.
 enum class AdjustTab : int { Tone, Color, Filters, Detail, Effects, Count };

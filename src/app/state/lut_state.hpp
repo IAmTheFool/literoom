@@ -13,7 +13,7 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "io/lut_library.hpp" // LutEntry
+#include "engine/io/lut_library.hpp" // LutEntry
 
 struct LutRow {
   LutEntry entry; // name + path (hash and size arrive with the preview)

@@ -1,5 +1,5 @@
-// core/pixel_math.hpp
-#include "core/pixel_math.hpp"
+// engine/core/pixel_math.hpp
+#include "engine/core/pixel_math.hpp"
 
 #include <cstdint>
 #include <limits>

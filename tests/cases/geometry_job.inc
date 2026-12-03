@@ -8,7 +8,7 @@
 // straightening is driven through `angle` / `expand`.
 // Catch2 assertions only run on the main thread.
 
-#include "workers/geometry_job.hpp"
+#include "engine/workers/geometry_job.hpp"
 
 #include "image_fixture.hpp"
 

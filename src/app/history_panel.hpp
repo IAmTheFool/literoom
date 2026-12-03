@@ -19,10 +19,10 @@
                          // shapeInView, editShapeInView, kMaskCtlAdj
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow
-#include "core/adjustments.hpp"  // AdjustmentSpec, AdjId
-#include "core/geometry.hpp"     // GeoFrame
-#include "mask/mask.hpp"         // Mask, MaskPart, maskOpName, maskTypeName
-#include "mask/mask_geom.hpp"    // RadialShape, LinearShape
+#include "engine/core/adjustments.hpp"  // AdjustmentSpec, AdjId
+#include "engine/core/geometry.hpp"     // GeoFrame
+#include "engine/mask/mask.hpp"         // Mask, MaskPart, maskOpName, maskTypeName
+#include "engine/mask/mask_geom.hpp"    // RadialShape, LinearShape
 // ---------------- History panel ----------------
 // Row r shows step (n - 1 - r): newest at the top, the untouched picture at
 // the bottom. There are kMaxUndoSteps + 1 rows, shown only for steps that

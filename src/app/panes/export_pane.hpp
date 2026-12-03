@@ -13,8 +13,8 @@
 #include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"
 #include "app/widgets.hpp"       // SliderSpec, buildSliderRow, sidebarButton
-#include "core/geometry.hpp"     // Dims
-#include "core/raster_ops.hpp"   // fitLongEdge
+#include "engine/core/geometry.hpp"     // Dims
+#include "engine/core/raster_ops.hpp"   // fitLongEdge
 
 // -- "Export" pane: format, JPEG quality, metadata, and the Export button.
 // (The File menu's Export... and Ctrl+E use these same settings.)

@@ -1,7 +1,7 @@
 // tests/encode_helpers.hpp - test-only: writes a picture the way an export does, through liteui's encoders.
 // Used by the cases that need a real PNG / JPEG file or stream to read back (image_codec, image_codec16,
 // image_source, thumb_worker, export_worker). It is not part of the app: the app calls toImageBuffer and
-// liteui_image::encodePng / encodeJpegMemory itself (main.cpp's exportImage, workers/export_worker.hpp).
+// liteui_image::encodePng / encodeJpegMemory itself (main.cpp's exportImage, engine/workers/export_worker.hpp).
 //
 // The arguments and results keep the order the old Literoom encoders had, so a case reads the same:
 //   writePng8    CanvasImage -> 8-bit RGBA PNG file     (exportPngOptions(): level 3, always RGBA)
@@ -15,9 +15,9 @@
 #include <string>
 #include <vector>
 
-#include "core/image16.hpp"
-#include "core/image16_convert.hpp"
-#include "io/color_tag.hpp"
+#include "engine/core/image16.hpp"
+#include "engine/core/image16_convert.hpp"
+#include "engine/io/color_tag.hpp"
 #include "liteui.hpp"
 
 namespace encode_helpers

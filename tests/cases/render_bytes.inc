@@ -10,7 +10,7 @@
 // Masks here have no shapes: an INVERTED mask with no parts weighs 1 - 0 = 1 on every pixel, which
 // tests the blend without needing a shape. Real shapes are covered by the mask_* cases.
 
-#include "render/render_bytes.hpp"
+#include "engine/render/render_bytes.hpp"
 
 #include <array>
 #include <atomic>
@@ -19,10 +19,10 @@
 #include <memory>
 #include <vector>
 
-#include "color/color_pass.hpp"
-#include "detail/film_fx.hpp"
-#include "edit/render_params.hpp"
-#include "mask/mask.hpp"
+#include "engine/color/color_pass.hpp"
+#include "engine/detail/film_fx.hpp"
+#include "engine/edit/render_params.hpp"
+#include "engine/mask/mask.hpp"
 
 namespace render_bytes_cases
 {

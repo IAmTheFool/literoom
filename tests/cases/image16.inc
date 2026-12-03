@@ -5,7 +5,7 @@
 // image16_test.cpp - the 16-bit storage and its conversions: every value round-trips, an 8-bit
 // picture widened and brought back is untouched, and 8-bit data is EXACT float levels.
 
-#include "core/image16.hpp"
+#include "engine/core/image16.hpp"
 
 #include <cmath>
 #include <cstdint>

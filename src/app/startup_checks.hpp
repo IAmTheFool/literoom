@@ -6,7 +6,7 @@
 #include <cstdlib> // std::abort
 #include <string>  // std::string
 
-#include "core/adjustments.hpp" // AdjustmentSpec, AdjId, kAdjustmentSpecs
+#include "engine/core/adjustments.hpp" // AdjustmentSpec, AdjId, kAdjustmentSpecs
 
 // The pipeline indexes kAdjustmentSpecs by AdjId (the tone tables, the
 // sidebar loop, the color pass), so entry i must describe AdjId i. This can't

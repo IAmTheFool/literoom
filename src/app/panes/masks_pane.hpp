@@ -32,22 +32,22 @@
 #include "app/widgets.hpp"        // SliderSpec, buildSliderRow, sidebarButton,
                                   // registerTextField
 #include "app/workers.hpp"        // getSegInfo
-#include "color/color_grade.hpp" // GradeWheel, ColorGrade, kGradeRangeCount
-#include "color/color_mix.hpp"   // MixChan, kMixChanCount, kMixBandCount,
+#include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade, kGradeRangeCount
+#include "engine/color/color_mix.hpp"   // MixChan, kMixChanCount, kMixBandCount,
                                  // mixAnyNonZero, mixChanAnyNonZero
-#include "color/curves.hpp" // CurvePoints, CurveChannel, kCurveChannelCount,
+#include "engine/color/curves.hpp" // CurvePoints, CurveChannel, kCurveChannelCount,
                             // identityCurve, identityCurves
-#include "core/adjustments.hpp" // AdjustmentSpec, kAdjustmentSpecs, AdjId
-#include "core/geometry.hpp"    // GeoFrame
-#include "mask/mask.hpp"        // Mask, MaskPart, MaskType, MaskOp, maskOpName,
+#include "engine/core/adjustments.hpp" // AdjustmentSpec, kAdjustmentSpecs, AdjId
+#include "engine/core/geometry.hpp"    // GeoFrame
+#include "engine/mask/mask.hpp"        // Mask, MaskPart, MaskType, MaskOp, maskOpName,
                                 // kMaxMasks, kMaxMaskParts
-#include "mask/mask_brush.hpp"  // BrushShape, kBrushMinSize, kBrushMaxSize
-#include "mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius,
+#include "engine/mask/mask_brush.hpp"  // BrushShape, kBrushMinSize, kBrushMaxSize
+#include "engine/mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius,
                                 // kMaskMaxRadius
-#include "mask/mask_object.hpp" // ObjectShape
-#include "mask/mask_polygon.hpp" // PolygonShape
-#include "mask/mask_range.hpp"   // LuminosityShape, ColorRangeShape
-#include "mask/mask_rect.hpp"    // RectShape
+#include "engine/mask/mask_object.hpp" // ObjectShape
+#include "engine/mask/mask_polygon.hpp" // PolygonShape
+#include "engine/mask/mask_range.hpp"   // LuminosityShape, ColorRangeShape
+#include "engine/mask/mask_rect.hpp"    // RectShape
 
 // The Masks pane (goes in the sidebar) and the editor for the selected mask
 // (goes in the right-hand panel, built later: see addMaskPanel).

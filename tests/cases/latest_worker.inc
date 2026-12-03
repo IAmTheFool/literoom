@@ -7,7 +7,7 @@
 // thread-safe, so they only ever run on the main thread; the worker
 // thread only records into atomics / mutex-guarded state.
 
-#include "workers/latest_worker.hpp"
+#include "engine/workers/latest_worker.hpp"
 
 #include <atomic>
 #include <chrono>

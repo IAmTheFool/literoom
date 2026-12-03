@@ -2,7 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace mask_polygon_cases
 // so they cannot collide with other cases.
 
-#include "mask/mask_polygon.hpp"
+#include "engine/mask/mask_polygon.hpp"
 
 #include <algorithm>
 #include <cmath>

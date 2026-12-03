@@ -2,11 +2,11 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace mask_range_cases
 // so they cannot collide with other cases.
 //
-// mask_range_test.cpp - Luminosity range and Color Range masks (mask/mask_range.hpp), header only.
+// mask_range_test.cpp - Luminosity range and Color Range masks (engine/mask/mask_range.hpp), header only.
 // Covers both the byte path (rowWeights) and the float-level path (rowWeightsF) that the 16-bit
 // pipeline uses.
 
-#include "mask/mask_range.hpp"
+#include "engine/mask/mask_range.hpp"
 
 #include <algorithm>
 #include <cmath>

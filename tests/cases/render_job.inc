@@ -6,7 +6,7 @@
 // tests/image_fixture.hpp (tiny generated PNGs, decoded by the real decode job).
 // Catch2 assertions only run on the main thread.
 
-#include "workers/render_job.hpp"
+#include "engine/workers/render_job.hpp"
 
 #include "image_fixture.hpp"
 

@@ -29,9 +29,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "core/image16.hpp"
+#include "engine/core/image16.hpp"
 #include "liteui.hpp"
-#include "workers/decode_job.hpp"
+#include "engine/workers/decode_job.hpp"
 
 namespace fixture
 {
