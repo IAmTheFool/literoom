@@ -14,6 +14,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "render_fixture.hpp" // renderWith / renderAdjusted / renderToImage16 for an 8-bit CanvasImage (test-only)
+
 // |x - v| <= tol (absolute). Use: CHECK(x == within(v, tol));
 inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).margin(tol).epsilon(0.0); }
 
@@ -67,7 +69,6 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/thumb_worker.inc"
 #include "cases/tone_table.inc"
 #include "cases/virtual_copy.inc"
-#include "cases/wide_chain.inc"
 #include "cases/image16_convert.inc"
 #include "cases/render_bytes.inc"
 #include "cases/decode_job.inc"    // after curves

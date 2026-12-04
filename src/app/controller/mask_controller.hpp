@@ -570,7 +570,7 @@ public:
   std::shared_ptr<const ObjectMap> makeTestObjectMap() {
     if (!state.editor.original)
       return nullptr;
-    const CanvasImage &im = *state.editor.original;
+    const Image16 &im = *state.editor.original;
     const int k = std::max(
         1, (std::max(im.width, im.height) + kObjectMapEdge - 1) / kObjectMapEdge);
     const int w = std::max(1, im.width / k), h = std::max(1, im.height / k);
@@ -578,9 +578,11 @@ public:
     double sum = 0;
     for (int y = 0; y < h; ++y)
       for (int x = 0; x < w; ++x) {
-        const uint8_t *p =
+        const uint16_t *p =
             &im.pixels[(static_cast<size_t>(y * k) * im.width + x * k) * 4];
-        const int l = (54 * p[0] + 183 * p[1] + 19 * p[2] + 128) >> 8;
+        const int l = (54 * narrow16(p[0]) + 183 * narrow16(p[1]) +
+                       19 * narrow16(p[2]) + 128) >>
+                      8;
         luma[static_cast<size_t>(y) * w + x] = l;
         sum += l;
       }

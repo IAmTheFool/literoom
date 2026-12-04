@@ -12,6 +12,7 @@
 #include <vector>  // std::vector
 
 #include "liteui.hpp" // CanvasImage
+#include "engine/core/image16.hpp" // Image16
 
 #include "engine/io/lut_library.hpp" // LutEntry
 
@@ -30,7 +31,7 @@ struct LutRow {
 // WITHOUT the one it has now (see lutPreviewsFollow).
 struct LutBuilt {
   bool valid = false;
-  const CanvasImage *source = nullptr;
+  const Image16 *source = nullptr;
   uint64_t version = 0;
 };
 

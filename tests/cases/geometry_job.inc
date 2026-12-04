@@ -24,7 +24,6 @@ static GeometryJob makeJob(const Opened &o, float angle = 0.0f, bool expand = fa
 {
   GeometryJob j;
   j.original = o.image;
-  j.original16 = o.wide; // null for an 8-bit file
   j.angle = angle;
   j.expand = expand;
   return j;
@@ -64,18 +63,26 @@ TEST_CASE("geometry_job: identityKeepsTheSamePicture", "[geometry_job]")
   CHECK(b.image->height == o.image->height);
 }
 
-TEST_CASE("geometry_job: noWideTwinsForAn8BitFile", "[geometry_job]")
-{
-  const Opened o = openPng(16, 12, 8);
-  REQUIRE(o.wide == nullptr);
+TEST_CASE("geometry_job: oneChainWhateverTheFileWas", "[geometry_job]")
+{ // an 8-bit and a 16-bit file go through the same chain: every stage is an Image16, and the shown picture is the
+  // render of `source` (nothing is built twice)
   Live live;
-  auto r = runGeometryJob(makeJob(o, 3.0f, true), live.cancel());
-  REQUIRE(r.has_value());
-  CHECK(r->bundle.oriented16 == nullptr);
-  CHECK(r->bundle.rotated16 == nullptr);
-  CHECK(r->bundle.source16 == nullptr);
-  CHECK(r->bundle.previewBase16 == nullptr);
-  CHECK(r->bundle.image != nullptr);
+  for (const int depth : {8, 16})
+  {
+    const Opened o = openPng(64, 48, depth);
+    for (const float angle : {0.0f, 3.0f})
+    {
+      auto r = runGeometryJob(makeJob(o, angle, true), live.cancel());
+      REQUIRE(r.has_value());
+      const GeometryBundle &b = r->bundle;
+      CHECK(b.oriented != nullptr);
+      CHECK(b.rotated != nullptr);
+      CHECK(b.source != nullptr);
+      REQUIRE(b.image != nullptr);
+      const auto again = renderToDisplay(*b.source, RenderParams{});
+      CHECK((b.image->width == again->width && b.image->pixels == again->pixels));
+    }
+  }
 }
 
 TEST_CASE("geometry_job: straightenWithExpandGrowsTheCanvas", "[geometry_job]")
@@ -109,28 +116,6 @@ TEST_CASE("geometry_job: straightenWithoutExpandRecordsItsSettings", "[geometry_
   CHECK(b.rotatedAngle == -4.0f);
   CHECK(!b.rotatedExpand);
   CHECK(b.image != nullptr);
-}
-
-TEST_CASE("geometry_job: wideTwinsFollowTheChain", "[geometry_job]")
-{ // a 16-bit file: the 16-bit twin of every stage is built alongside the
-  // 8-bit one, and the render starts from it
-  const Opened o = openPng(64, 48, 16);
-  REQUIRE(o.wide != nullptr);
-  Live live;
-
-  auto id = runGeometryJob(makeJob(o), live.cancel());
-  REQUIRE(id.has_value());
-  CHECK(id->bundle.oriented16 != nullptr);
-  CHECK(id->bundle.rotated16 != nullptr);
-  CHECK(id->bundle.source16 != nullptr);
-  CHECK(id->bundle.image != nullptr);
-
-  auto rot = runGeometryJob(makeJob(o, 6.0f, true), live.cancel());
-  REQUIRE(rot.has_value());
-  CHECK(rot->bundle.rotated16 != nullptr);
-  CHECK(rot->bundle.source16 != nullptr);
-  CHECK(rot->bundle.rotated != nullptr);
-  CHECK(rot->bundle.image != nullptr);
 }
 
 TEST_CASE("geometry_job: supersededMidRunIsAbandoned", "[geometry_job]")

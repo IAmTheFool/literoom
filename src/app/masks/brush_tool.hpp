@@ -32,7 +32,7 @@
 #include "engine/mask/mask_polygon.hpp"  // PolygonShape, PolyPt
 #include "engine/mask/mask_range.hpp"    // ColorRangeShape
 #include "engine/mask/mask_rect.hpp"     // RectShape
-#include "engine/render/render_core.hpp" // renderWith
+#include "engine/render/render_core.hpp" // renderToDisplay
 
 // ---- Brush painting ----
 // With a brush part selected, every press on the image starts a stroke and the
@@ -53,7 +53,7 @@ inline bool brushPinHit(const BrushShape &b, float px, float py) {
 
 // Defined in app/masks/mask_overlays.hpp. That header includes this one, so the
 // function is declared here instead of including it (which would be a cycle).
-inline std::shared_ptr<CanvasImage> lumTintBase();
+inline std::shared_ptr<Image16> lumTintBase();
 
 // Color of the picture at (fx, fy) (fractions of the picture on screen) as
 // it stands just BEFORE mask `sel`: the same pixels ColorRangeEval sees.
@@ -68,7 +68,7 @@ inline std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx,
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
                              state.editor.adjust.geoFrame());
-  const auto pre = renderWith(*base, rp);
+  const auto pre = renderToDisplay(*base, rp);
   const int x =
       std::clamp(static_cast<int>(fx * pre->width), 0, pre->width - 1);
   const int y =

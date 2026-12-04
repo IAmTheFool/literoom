@@ -129,8 +129,8 @@ struct MaskUi {
   int lumSel = -1;
   std::weak_ptr<CanvasImage> lumKeyImage, lumKeyPreview;
   // Small stand-in for state.source the tint is computed on.
-  std::shared_ptr<CanvasImage> lumBase;
-  std::weak_ptr<CanvasImage> lumBaseSrc;
+  std::shared_ptr<Image16> lumBase;
+  std::weak_ptr<Image16> lumBaseSrc;
 
   // Which part of the selected mask the canvas and the shape sliders edit.
   // Read it through selPart(), which keeps it in range.
@@ -169,33 +169,36 @@ struct View2D {
 enum class CompareMode { Off, Before, Split };
 
 struct EditorState {
-  std::shared_ptr<CanvasImage> original; // untouched decoded pixels; null
-                                         // until something is opened
-  std::shared_ptr<CanvasImage> oriented; // original rotated/flipped per
-                                         // adjust.orient() (== original if
-                                         // none); crops are measured on this
-  Orient orientedFor;                    // the orientation `oriented` has
-  std::shared_ptr<CanvasImage>
-      orientedPreview;                  // `oriented` downsampled for
-                                        // live angle drags (null if small)
-  std::shared_ptr<CanvasImage> rotated; // oriented, straightened by the
-                                        // angle (== oriented at 0 degrees);
-                                        // crops are measured on this
-  float rotatedAngle = 0.0f;            // the angle `rotated` was built with
-  bool rotatedExpand = false;           // ...and its corner mode
-  std::shared_ptr<CanvasImage> source;  // rotated with the committed crop
-                                        // applied (== rotated if none) —
-                                        // what adjustments are run on
-  CropRect sourceCrop;                  // the crop `source` was built with
-  // The 16-bit twin of original / oriented / rotated / source, for a picture
-  // that really has more than 8 bits (a 16-bit PNG); all null for any other
-  // file. Built from `original16` by the same operations, so
-  // each stage has the size of its 8-bit namesake (engine/core/wide_chain.hpp). The
-  // 8-bit chain above is unchanged and is still what every tool measures; the
-  // full-resolution render (and 16-bit export) starts from the twin, and the
-  // neighbor effects read it directly. The drag preview starts from
-  // previewBase16 when there is one.
-  std::shared_ptr<Image16> original16, oriented16, rotated16, source16;
+  // ONE picture chain, all Image16 (16 bits per channel, RGBA, straight alpha).
+  // A 16-bit PNG keeps its full precision; any other file is widened exactly
+  // when it is opened (v * 257), so an 8-bit file loses nothing and costs twice
+  // the memory of its bytes. Every stage is built once, by the same functions,
+  // and every tool measures the same pictures the render starts from. Only
+  // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
+  std::shared_ptr<Image16> original; // untouched decoded pixels; null
+                                     // until something is opened
+  std::shared_ptr<Image16> oriented; // original rotated/flipped per
+                                     // adjust.orient() (== original if
+                                     // none); crops are measured on this
+  Orient orientedFor;                // the orientation `oriented` has
+  std::shared_ptr<Image16>
+      orientedPreview;                // `oriented` downsampled for
+                                      // live angle drags (null if small)
+  std::shared_ptr<Image16> rotated;   // oriented, straightened by the
+                                      // angle (== oriented at 0 degrees);
+                                      // crops are measured on this
+  float rotatedAngle = 0.0f;          // the angle `rotated` was built with
+  bool rotatedExpand = false;         // ...and its corner mode
+  std::shared_ptr<Image16> source;    // rotated with the committed crop
+                                      // applied (== rotated if none) -
+                                      // what adjustments are run on
+  CropRect sourceCrop;                // the crop `source` was built with
+  // The "Before" picture: `source` as the 8-bit picture the canvas can draw
+  // (the nearest byte of every sample), made on first use and dropped when
+  // `source` changes. Only the Before / Split views and the pixel readout
+  // under them need it; see EditorController::beforeImage().
+  std::shared_ptr<CanvasImage> beforeView;
+  std::weak_ptr<Image16> beforeViewOf; // the `source` beforeView was made from
   std::shared_ptr<CanvasImage> image; // source + adjustments applied —
                                       // this is what's drawn and exported
   std::string imagePath;              // full path of the opened file
@@ -256,13 +259,7 @@ struct EditorState {
   // recompute runs when the drag ends (pointer up / cancel). `previewBase` is
   // null for images already small enough that a preview wouldn't be
   // cheaper, in which case dragging just uses the full-resolution path.
-  std::shared_ptr<CanvasImage> previewBase;
-  // The 16-bit twin of `previewBase` (box-downsampled from `source16` by the
-  // same factor, so the same size), for a picture that has a 16-bit twin; null
-  // otherwise. A drag renders it, so the preview
-  // starts from the same precision as the full-resolution render that follows
-  // it. `previewBase` is then only its 8-bit view.
-  std::shared_ptr<Image16> previewBase16;
+  std::shared_ptr<Image16> previewBase;
   std::shared_ptr<CanvasImage> previewImage;
   bool dragging = false;
 

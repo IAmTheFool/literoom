@@ -4,7 +4,7 @@
 // without a window (tests/cases/film_fx.inc).
 //
 // Both are the LAST step of the pixel pipeline, after the masks (see
-// renderWith), and global only: masks do not get them.
+// renderToDisplay), and global only: masks do not get them.
 //
 // Vignette. The picture's own frame is the reference, i.e. the vignette is
 //   "post-crop": it is centered on the picture as it is shown / exported and

@@ -122,8 +122,8 @@ static std::string sameCube(int n = 3)
                 { o[0] = r; o[1] = g; o[2] = b; });
 }
 
-static std::shared_ptr<CanvasImage> makePicture(int w, int h)
-{
+static std::shared_ptr<Image16> makePicture(int w, int h)
+{ // the editor's picture type: an 8-bit test picture, widened exactly
   auto img = std::make_shared<CanvasImage>(w, h);
   img->pixels.resize(static_cast<size_t>(w) * h * 4);
   for (int y = 0; y < h; ++y)
@@ -135,7 +135,7 @@ static std::shared_ptr<CanvasImage> makePicture(int w, int h)
       p[2] = static_cast<uint8_t>((x * 5 + y * 2) % 256);
       p[3] = 255;
     }
-  return img;
+  return std::make_shared<Image16>(widenImage(*img));
 }
 
 // Calls the per-frame poll until `done()` holds (the worker needs a moment); false on timeout.

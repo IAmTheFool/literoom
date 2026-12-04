@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "engine/core/image16.hpp"
 #include "liteui.hpp"
 
 // Histogram: at most ~kHistMaxSamples pixels are visited per recompute
@@ -64,6 +65,40 @@ inline Counts compute(const CanvasImage *img) {
     }
   }
   // Channels with any clipped pixel, from the end bins of the histograms.
+  c.clipLo = static_cast<uint8_t>(
+      (c.r[0] ? kChanR : 0) | (c.g[0] ? kChanG : 0) | (c.b[0] ? kChanB : 0));
+  c.clipHi =
+      static_cast<uint8_t>((c.r[255] ? kChanR : 0) | (c.g[255] ? kChanG : 0) |
+                           (c.b[255] ? kChanB : 0));
+  return c;
+}
+
+// The same count for a 16-bit picture (the editor's `source`): each sample is
+// taken at the nearest byte (narrow16), so a picture that started as 8-bit
+// (widened by 257) gives exactly the histogram of its bytes, and Auto Tone
+// answers what it always did.
+inline Counts compute(const Image16 *img) {
+  Counts c;
+  if (img && img->width > 0 && img->height > 0) {
+    const double total = static_cast<double>(img->width) * img->height;
+    const int step =
+        std::max(1, static_cast<int>(std::sqrt(total / kHistMaxSamples)));
+    const uint16_t *p = img->pixels.data();
+    for (int y = 0; y < img->height; y += step) {
+      const uint16_t *row = p + static_cast<size_t>(y) * img->width * 4;
+      for (int x = 0; x < img->width; x += step) {
+        const uint16_t *px = row + static_cast<size_t>(x) * 4;
+        if (px[3] == 0)
+          continue;
+        const uint8_t r = narrow16(px[0]), g = narrow16(px[1]),
+                      b = narrow16(px[2]);
+        ++c.r[r];
+        ++c.g[g];
+        ++c.b[b];
+        ++c.l[(r * 77 + g * 150 + b * 29) >> 8];
+      }
+    }
+  }
   c.clipLo = static_cast<uint8_t>(
       (c.r[0] ? kChanR : 0) | (c.g[0] ? kChanG : 0) | (c.b[0] ? kChanB : 0));
   c.clipHi =

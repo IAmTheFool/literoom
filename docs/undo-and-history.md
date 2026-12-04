@@ -22,7 +22,7 @@ What the file says about its **color space** (`state.colorTag`, read from the pi
 
 A **preset** is not another kind of edit. It is a way of setting the look (sliders, curves, Color Mixer, Color Grading and the LUT) in one go; see [Presets](#presets) below.
 
-The history stores the edit state, never `RenderParams` or any pixels. The frozen render form (the byte tables, the float tone set, the color pass, the masks) is rebuilt from the current state by `buildRenderParams()` whenever pixels are needed, so undo has nothing pixel-related to restore. Which picture the edits are applied to (8-bit, or a 16-bit twin) makes no difference to the edit state or the history; see [architecture.md](architecture.md#16-bit-pictures).
+The history stores the edit state, never `RenderParams` or any pixels. The frozen render form (the byte tables, the float tone set, the color pass, the masks) is rebuilt from the current state by `buildRenderParams()` whenever pixels are needed, so undo has nothing pixel-related to restore. Which file the picture came from (8-bit or 16-bit) makes no difference to the edit state or the history; see [architecture.md](architecture.md#16-bit-pictures).
 
 ## Snapshots
 

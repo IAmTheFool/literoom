@@ -357,10 +357,7 @@ private:
   // (render_core.hpp), and scaled the same way.
   bool writePng16(const std::string &out, bool resized, std::string &err) const {
     std::shared_ptr<Image16> big =
-        state.editor.source16
-            ? renderToImage16(*state.editor.source16, state.editor.source.get(),
-                              state.editor.adjust.buildRenderParams())
-        : state.editor.source
+        state.editor.source
             ? renderToImage16(*state.editor.source,
                               state.editor.adjust.buildRenderParams())
             : nullptr;

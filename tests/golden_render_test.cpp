@@ -67,6 +67,7 @@
 #include <variant>
 #include <vector>
 #include "app/app_all.hpp"
+#include "render_fixture.hpp" // renderWith / renderAdjusted for the 8-bit test pictures (test-only)
 #endif
 
 namespace golden

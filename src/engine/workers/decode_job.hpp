@@ -38,11 +38,9 @@ struct DecodeJob {
 };
 struct DecodeResult {
   std::string path;
-  std::optional<CanvasImage>
-      image;         // empty on failure (for a 16-bit file: its 8-bit form)
-  std::string error; // library message when image is empty
-  std::shared_ptr<Image16> wide; // a 16-bit PNG at full precision (upright);
-                                 // null for every other file
+  std::shared_ptr<Image16> image; // upright, 16 bits per channel; null on
+                                  // failure (an 8-bit file is widened exactly)
+  std::string error;              // library message when image is null
 };
 
 // Worker thread only. Always returns a value (a failure is an empty `image`
@@ -53,30 +51,27 @@ inline std::optional<DecodeResult> runDecodeJob(DecodeJob &&job, WorkerCancel) {
   try {
     const std::string real = vcImageOf(job.path); // a copy decodes its picture
     // A camera's rotation (EXIF) is applied here, once: from now on the
-    // picture is upright everywhere (editor, masks, saved edits, export). A
-    // 16-bit file is read at full precision into `wide`, and its 8-bit form
-    // (what the tools measure) is made from it. See engine/io/image_source.hpp.
+    // picture is upright everywhere (editor, masks, saved edits, export). Every
+    // file comes back as an Image16 (a 16-bit PNG at full precision, anything
+    // else widened exactly): the editor has ONE picture chain. See
+    // engine/io/image_source.hpp.
     if (auto opened = image_source::openUpright(real, exifOrientationOf(real),
-                                                /*want8=*/true, &r.error)) {
-      if (opened->image) {
-        r.image.emplace(std::move(*opened->image));
-        r.wide = std::move(opened->wide);
-      } else if (r.error.empty())
+                                                &r.error)) {
+      if (opened->image)
+        r.image = std::move(opened->image);
+      else if (r.error.empty())
         r.error = "couldn't open it"; // opened, but with no picture in it
     }
   } catch (const std::bad_alloc &) {
     r.image.reset();
-    r.wide.reset();
     r.error = "not enough memory to open this picture";
   } catch (const std::exception &e) {
     r.image.reset();
-    r.wide.reset();
     r.error = e.what();
     if (r.error.empty())
       r.error = "unexpected error";
   } catch (...) {
     r.image.reset();
-    r.wide.reset();
     r.error = "unexpected error";
   }
   return r;

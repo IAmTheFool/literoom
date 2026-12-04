@@ -36,7 +36,6 @@
                                     // rotatedDims, snapAngle
 #include "engine/core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
                                     // cropImage, makePreviewBase
-#include "engine/core/wide_chain.hpp"      // wide_chain::oriented / rotated / cropped
 #include "engine/io/color_tag.hpp"         // color_tag::ColorTag, colorTagOf
 #include "engine/io/exif.hpp"              // exif::PhotoInfo
 #include "engine/io/image_meta.hpp"        // photoInfoOf
@@ -134,9 +133,7 @@ public:
     e.mask.objPending = {};
     ++e.imageSerial;
 
-    e.original = std::make_shared<CanvasImage>(std::move(*r.image));
-    e.original16 = std::move(r.wide); // null for an 8-bit file; syncSource(true)
-                                      // below rebuilds the twin chain
+    e.original = std::move(r.image); // Image16, whatever the file was
     e.imagePath = std::move(r.path);
     applyZoomDev(1.0f); // every newly opened image starts at 100%
     e.view.scrollX = e.view.scrollY = 0.0f; // centered
@@ -215,6 +212,30 @@ public:
     state.editor.markAdjustDirty();
   }
 
+  // ---------------- The "Before" picture ----------------
+
+  // `source` as the 8-bit picture the canvas can draw: the nearest byte of
+  // every sample, made on first use and kept until `source` is replaced or
+  // dropBeforeView() runs. Only the Before / Split views need it, so a picture
+  // that is never compared never pays for the copy.
+  std::shared_ptr<CanvasImage> beforeImage() {
+    EditorState &e = state.editor;
+    if (!e.source)
+      return nullptr;
+    const bool same = !e.beforeViewOf.owner_before(e.source) &&
+                      !e.source.owner_before(e.beforeViewOf);
+    if (!e.beforeView || !same) {
+      e.beforeView = std::make_shared<CanvasImage>(narrowImage(*e.source));
+      e.beforeViewOf = e.source;
+    }
+    return e.beforeView;
+  }
+
+  void dropBeforeView() {
+    state.editor.beforeView.reset();
+    state.editor.beforeViewOf.reset();
+  }
+
   // ---------------- Pipeline: the shown picture ----------------
 
   // Rebuilds `image` (what is drawn and exported) from the untouched `source`
@@ -246,7 +267,7 @@ public:
       return; // keep showing the current picture until the bundle lands
     }
 
-    const std::shared_ptr<CanvasImage> sourceBefore = e.source;
+    const std::shared_ptr<Image16> sourceBefore = e.source;
     syncSource(false); // picks up a crop change from apply / undo / redo
     const bool sourceChanged = e.source != sourceBefore;
     const bool canDefer = e.previewBase && !sourceChanged && e.image &&
@@ -255,12 +276,10 @@ public:
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
       workers().render.submit(
-          RenderJob{e.source, e.adjust.buildRenderParams(), e.source16});
+          RenderJob{e.source, e.adjust.buildRenderParams()});
       return;
     }
-    e.image = e.source16 ? renderToDisplay(*e.source16, e.source.get(),
-                                           e.adjust.buildRenderParams())
-                         : renderAdjusted(e.adjust, *e.source);
+    e.image = renderAdjusted(e.adjust, *e.source);
     e.previewImage.reset(); // superseded by the full-resolution result
     e.previewDocW = e.previewDocH = 0.0f;
     markHistogramStale();
@@ -274,10 +293,7 @@ public:
     EditorState &e = state.editor;
     if (!e.previewBase)
       return;
-    e.previewImage = e.previewBase16
-                         ? renderToDisplay(*e.previewBase16, e.previewBase.get(),
-                                           e.adjust.buildRenderParams())
-                         : renderAdjusted(e.adjust, *e.previewBase);
+    e.previewImage = renderAdjusted(e.adjust, *e.previewBase);
     markHistogramStale();
     e.markDirty();
   }
@@ -346,7 +362,7 @@ public:
     const EditorState &e = state.editor;
     workers().geometry.submit(GeometryJob{
         e.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams(), e.original16});
+        e.adjust.crop(), e.adjust.buildRenderParams()});
     setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -416,23 +432,18 @@ public:
 
     if (orientChanged) {
       e.oriented = orientImage(e.original, orient);
-      e.oriented16 = wide_chain::oriented(e.original16, orient);
       e.orientedFor = orient;
       e.orientedPreview = makePreviewBase(*e.oriented);
     }
     if (rotateChanged) {
       e.rotated = angle == 0.0f ? e.oriented
                                 : rotateArbitrary(*e.oriented, angle, expand);
-      e.rotated16 = wide_chain::rotated(e.oriented16, angle, expand);
       e.rotatedAngle = angle;
       e.rotatedExpand = expand;
     }
     e.sourceCrop = crop;
     e.source = crop.empty() ? e.rotated : cropImage(*e.rotated, crop);
-    e.source16 = wide_chain::cropped(e.rotated16, crop);
     e.previewBase = makePreviewBase(*e.source);
-    e.previewBase16 =
-        e.source16 ? makePreviewBase(*e.source16) : nullptr;
     e.previewImage.reset();
     resetCropSelection();
   }
@@ -996,7 +1007,7 @@ public:
   bool wbSampleSpot(float lx, float ly, float out[3]) const {
     const EditorState &e = state.editor;
     const float docW = e.docWidth(), docH = e.docHeight();
-    const CanvasImage *src = e.source.get();
+    const Image16 *src = e.source.get();
     if (!src || src->width <= 0 || src->height <= 0 || docW <= 0.0f ||
         docH <= 0.0f || e.zoom <= 0.0f)
       return false;
@@ -1014,13 +1025,14 @@ public:
          y <= std::min(src->height - 1, cy + kWbPatchRadius); ++y)
       for (int x = std::max(0, cx - kWbPatchRadius);
            x <= std::min(src->width - 1, cx + kWbPatchRadius); ++x) {
-        const uint8_t *p =
+        const uint16_t *p =
             src->pixels.data() + (static_cast<size_t>(y) * src->width + x) * 4;
         if (p[3] == 0)
           continue;
-        sum[0] += luts[0][p[0]];
-        sum[1] += luts[1][p[1]];
-        sum[2] += luts[2][p[2]];
+        // the byte tables are indexed by the nearest byte of each sample
+        sum[0] += luts[0][narrow16(p[0])];
+        sum[1] += luts[1][narrow16(p[1])];
+        sum[2] += luts[2][narrow16(p[2])];
         ++count;
       }
     if (count == 0)
@@ -1546,10 +1558,6 @@ private:
     e.source = std::move(b.source);
     e.sourceCrop = b.sourceCrop;
     e.previewBase = std::move(b.previewBase);
-    e.previewBase16 = std::move(b.previewBase16);
-    e.oriented16 = std::move(b.oriented16);
-    e.rotated16 = std::move(b.rotated16);
-    e.source16 = std::move(b.source16);
     e.image = std::move(b.image);
     e.previewImage.reset(); // the real thing replaces any stand-in
     e.previewDocW = e.previewDocH = 0.0f;

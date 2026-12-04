@@ -19,7 +19,7 @@
 //
 // Protocol (a FIFO like ThumbWorker, with generations like LatestWorker):
 //   * submit() replaces whatever is still waiting and abandons the picture in
-//     flight (renderWith polls the generation, so a thumbnail stops within a few
+//     flight (renderToDisplay polls the generation, so a thumbnail stops within a few
 //     rows); results of the replaced job are never delivered;
 //   * results arrive one per LUT, in the order given, and accumulate until
 //     collect() drains them; each carries the job's serial so the UI can also
@@ -45,6 +45,8 @@
 // own copy of the callback under the lock and calls that copy outside it.
 #pragma once
 #include "liteui.hpp"
+#include "engine/core/image16.hpp"
+#include "engine/core/image16_convert.hpp" // narrowImage
 #include "engine/color/color_pass.hpp"
 #include "engine/color/lut3d.hpp"
 #include "engine/edit/render_params.hpp"
@@ -72,7 +74,7 @@
 struct LutPreviewJob
 {
   uint64_t serial = 0;                       // echoed in every result
-  std::shared_ptr<const CanvasImage> base;   // the picture to preview on; null = no thumbnails
+  std::shared_ptr<const Image16> base;       // the picture to preview on; null = no thumbnails
   RenderParams params;                       // its current look (its LUT, if any, is replaced)
   std::vector<LutEntry> items;               // the LUTs to preview (name + path; at most kLutMaxFiles)
 };
@@ -238,12 +240,15 @@ private:
   {
     // Once, for every LUT. If it can't be made, the rows have no thumbnails
     // (their hash, size and warning still arrive).
-    std::shared_ptr<const CanvasImage> reduced;
+    std::shared_ptr<const Image16> reduced; // the editor's picture type, so the preview goes through the one pipeline
     if (job.base)
     {
       try
       {
-        reduced = makeThumb(*job.base);
+        // The thumbnail is made at 8 bits (what the filmstrip makes too), then widened exactly (v * 257), so the
+        // render below starts from the same levels as before.
+        if (const auto thumb = makeThumb(narrowImage(*job.base)))
+          reduced = std::make_shared<const Image16>(widenImage(*thumb));
       }
       catch (...)
       {
@@ -308,9 +313,9 @@ private:
         {
           const auto table = std::make_shared<const Lut3D>(std::move(lut));
           const RenderParams p = lutPreviewParams(job.params, makeLutPass(table, 100.0f));
-          std::shared_ptr<CanvasImage> img = renderWith(*reduced, p, &epoch_, gen);
+          std::shared_ptr<CanvasImage> img = renderToDisplay(*reduced, p, &epoch_, gen);
           if (epoch_.load() != gen)
-            return; // superseded while rendering (renderWith then returns null)
+            return; // superseded while rendering (renderToDisplay then returns null)
           r.thumb = std::move(img); // null if it produced nothing: a row without a thumbnail
         }
         catch (...)

@@ -83,62 +83,57 @@ TEST_CASE("image_source: wideFileKeepsItsPrecision", "[image_source]")
   const Image16 src = widePicture(7, 5);
   std::string err;
   CHECK(encode_helpers::writePng16(f.path, src, &err));
-  const auto o = image_source::openUpright(f.path, Orient{}, /*want8=*/true, &err);
-  CHECK(o.has_value());
-  if (!o)
+  const auto o = image_source::openUpright(f.path, Orient{}, &err);
+  CHECK((o.has_value() && o->image));
+  if (!o || !o->image)
     return;
-  CHECK((o->wide && o->image));
-  if (!(o->wide && o->image))
-    return;
-  CHECK((o->wide->width == 7 && o->wide->height == 5));
-  CHECK((o->wide->pixels == src.pixels)); // the file's 16-bit samples, untouched
-  // The 8-bit form is the nearest byte of the 16-bit samples.
-  const CanvasImage expect = narrowImage(*o->wide);
-  CHECK((o->image->width == 7 && o->image->height == 5 && o->image->pixels == expect.pixels));
-  // Without want8 no 8-bit copy is made.
-  const auto o2 = image_source::openUpright(f.path, Orient{}, /*want8=*/false, &err);
-  CHECK((o2 && o2->wide && !o2->image));
+  CHECK((o->image->width == 7 && o->image->height == 5));
+  CHECK((o->image->pixels == src.pixels)); // the file's 16-bit samples, untouched
 }
 
-TEST_CASE("image_source: narrowFileHasNoTwin", "[image_source]")
+TEST_CASE("image_source: narrowFileIsWidenedExactly", "[image_source]")
 {
+  // One picture type: an 8-bit file comes back as an Image16 of v * 257, which narrows back to the file's bytes.
   TempFile f("narrow.png");
   const CanvasImage src = narrowPicture(7, 5);
   std::string err;
   CHECK(encode_helpers::writePng8(f.path, src, &err));
-  for (const bool want8 : {true, false})
-  {
-    const auto o = image_source::openUpright(f.path, Orient{}, want8, &err);
-    CHECK((o && !o->wide && o->image));
-    if (o && o->image)
-      CHECK((o->image->width == 7 && o->image->height == 5 && o->image->pixels == src.pixels));
-  }
+  const auto o = image_source::openUpright(f.path, Orient{}, &err);
+  CHECK((o && o->image));
+  if (!o || !o->image)
+    return;
+  CHECK((o->image->width == 7 && o->image->height == 5));
+  CHECK((o->image->pixels == widenImage(src).pixels));
+  CHECK((narrowImage(*o->image).pixels == src.pixels));
 }
 
 TEST_CASE("image_source: orientationIsApplied", "[image_source]")
 {
   TempFile w("orient16.png"), n("orient8.png");
   std::string err;
-  CHECK(encode_helpers::writePng16(w.path, widePicture(7, 5), &err));
-  CHECK(encode_helpers::writePng8(n.path, narrowPicture(7, 5), &err));
+  const Image16 wideSrc = widePicture(7, 5);
+  const CanvasImage narrowSrc = narrowPicture(7, 5);
+  CHECK(encode_helpers::writePng16(w.path, wideSrc, &err));
+  CHECK(encode_helpers::writePng8(n.path, narrowSrc, &err));
   const Orient turn{1, false}; // a quarter turn: 7 x 5 becomes 5 x 7
-  const auto ow = image_source::openUpright(w.path, turn, true, &err);
-  CHECK((ow && ow->wide && ow->image));
-  if (ow && ow->wide && ow->image)
+  const auto ow = image_source::openUpright(w.path, turn, &err);
+  CHECK((ow && ow->image));
+  if (ow && ow->image)
   {
-    CHECK((ow->wide->width == 5 && ow->wide->height == 7));
     CHECK((ow->image->width == 5 && ow->image->height == 7));
-    CHECK((ow->image->pixels == narrowImage(*ow->wide).pixels)); // the 8-bit form is of the turned picture
+    CHECK((ow->image->pixels == orientImage(std::make_shared<Image16>(wideSrc), turn)->pixels));
   }
-  const auto on = image_source::openUpright(n.path, turn, true, &err);
+  const auto on = image_source::openUpright(n.path, turn, &err);
   CHECK((on && on->image && on->image->width == 5 && on->image->height == 7));
+  if (on && on->image) // turned while 8-bit, then widened: the same as widening the turned picture
+    CHECK((on->image->pixels == widenImage(*orientImage(std::make_shared<CanvasImage>(narrowSrc), turn)).pixels));
 }
 
 TEST_CASE("image_source: failures", "[image_source]")
 {
   // Missing file, and a file that is no picture: nullopt with a message.
   std::string err;
-  CHECK(!image_source::openUpright(tmp("does_not_exist.png"), Orient{}, true, &err));
+  CHECK(!image_source::openUpright(tmp("does_not_exist.png"), Orient{}, &err));
   CHECK(!err.empty());
   TempFile junk("junk.png");
   {
@@ -146,7 +141,7 @@ TEST_CASE("image_source: failures", "[image_source]")
     f << "not a picture at all";
   }
   err.clear();
-  CHECK(!image_source::openUpright(junk.path, Orient{}, true, &err));
+  CHECK(!image_source::openUpright(junk.path, Orient{}, &err));
   CHECK(!err.empty());
   // A 16-bit PNG cut off after its header: refused, no crash, a message (and a null error pointer is
   // allowed).
@@ -161,9 +156,9 @@ TEST_CASE("image_source: failures", "[image_source]")
   }
   CHECK(image_source::depthOf(cut.path) == image_source::Depth::Wide); // the header still says 16-bit
   err.clear();
-  CHECK(!image_source::openUpright(cut.path, Orient{}, true, &err));
+  CHECK(!image_source::openUpright(cut.path, Orient{}, &err));
   CHECK(!err.empty());
-  CHECK(!image_source::openUpright(cut.path, Orient{}, true, nullptr));
+  CHECK(!image_source::openUpright(cut.path, Orient{}, nullptr));
 }
 
 static std::vector<char> slurp(const std::string &path)
@@ -187,14 +182,14 @@ TEST_CASE("image_source: truncatedPngIsRefusedOnEveryPlatform", "[image_source]"
   const std::vector<char> bytes = slurp(whole.path);
   CHECK(bytes.size() > 100);
   CHECK(!image_source::pngIsTruncated(whole.path));
-  CHECK(image_source::openUpright(whole.path, Orient{}, true, &err).has_value());
+  CHECK(image_source::openUpright(whole.path, Orient{}, &err).has_value());
   // Cut at several places: right after the signature, mid-header, mid-data, inside IEND, one byte short.
   for (const size_t n : {size_t{8}, size_t{9}, size_t{33}, bytes.size() / 2, bytes.size() - 13, bytes.size() - 12, bytes.size() - 1})
   {
     spit(cut.path, bytes, n);
     CHECK(image_source::pngIsTruncated(cut.path));
     err.clear();
-    CHECK(!image_source::openUpright(cut.path, Orient{}, true, &err));
+    CHECK(!image_source::openUpright(cut.path, Orient{}, &err));
     CHECK(err == image_source::kTruncatedMessage);
     int w = 0, h = 0;
     err.clear();
@@ -208,7 +203,7 @@ TEST_CASE("image_source: truncatedPngIsRefusedOnEveryPlatform", "[image_source]"
     plus.push_back(static_cast<char>(i));
   spit(cut.path, plus, plus.size());
   CHECK(!image_source::pngIsTruncated(cut.path));
-  CHECK(image_source::openUpright(cut.path, Orient{}, true, &err).has_value());
+  CHECK(image_source::openUpright(cut.path, Orient{}, &err).has_value());
   // Not a PNG (or unreadable or empty): not this check's business, the decoder reports it.
   const std::vector<char> text = {'h', 'e', 'l', 'l', 'o'};
   spit(cut.path, text, text.size());
@@ -257,7 +252,7 @@ TEST_CASE("image_source: damagedPngIsRefusedButItsSizeIsStillReadFromTheHeader",
   spit(bad.path, bytes, bytes.size());
   CHECK(!image_source::pngIsTruncated(bad.path));
   err.clear();
-  CHECK(!image_source::openUpright(bad.path, Orient{}, true, &err));
+  CHECK(!image_source::openUpright(bad.path, Orient{}, &err));
   CHECK(!err.empty());
   CHECK(err != image_source::kTruncatedMessage);
   err.clear();
@@ -274,10 +269,13 @@ TEST_CASE("image_source: thumbOfAWideFileIsTheNarrowedWideRead", "[image_source]
   std::string err;
   CHECK(encode_helpers::writePng16(f.path, widePicture(23, 11), &err));
   const auto t = image_source::decodeForThumb(f.path, &err);
-  const auto o = image_source::openUpright(f.path, Orient{}, true, &err);
+  const auto o = image_source::openUpright(f.path, Orient{}, &err);
   CHECK((t && o && o->image));
   if (t && o && o->image)
-    CHECK((t->width == o->image->width && t->height == o->image->height && t->pixels == o->image->pixels));
+  {
+    const CanvasImage seen = narrowImage(*o->image);
+    CHECK((t->width == seen.width && t->height == seen.height && t->pixels == seen.pixels));
+  }
 }
 
 TEST_CASE("image_source: theFormatComesFromTheContentNotTheName", "[image_source]")
@@ -292,10 +290,10 @@ TEST_CASE("image_source: theFormatComesFromTheContentNotTheName", "[image_source
     std::ofstream f(asPng.path, std::ios::binary);
     f.write(reinterpret_cast<const char *>(jpeg.data()), static_cast<std::streamsize>(jpeg.size()));
   }
-  const auto a = image_source::openUpright(asJpg.path, Orient{}, true, &err);
-  const auto b = image_source::openUpright(asPng.path, Orient{}, true, &err);
+  const auto a = image_source::openUpright(asJpg.path, Orient{}, &err);
+  const auto b = image_source::openUpright(asPng.path, Orient{}, &err);
   CHECK((a && a->image && a->image->width == 9 && a->image->height == 4));
-  CHECK((b && b->image && b->image->width == 9 && b->image->height == 4 && !b->wide));
+  CHECK((b && b->image && b->image->width == 9 && b->image->height == 4));
   CHECK(image_source::depthOf(asJpg.path) == image_source::Depth::Narrow);
 }
 
@@ -313,7 +311,7 @@ TEST_CASE("image_source: uprightSizeOfAJpegIsItsHeader", "[image_source]")
   CHECK((image_source::uprightSize(f.path, Orient{}, &w, &h, &err) && w == 13 && h == 6));
   CHECK((image_source::uprightSize(f.path, Orient{1, false}, &w, &h, &err) && w == 6 && h == 13));
   // Same answer as an actual open.
-  const auto o = image_source::openUpright(f.path, Orient{1, false}, true, &err);
+  const auto o = image_source::openUpright(f.path, Orient{1, false}, &err);
   CHECK((o && o->image && o->image->width == 6 && o->image->height == 13));
 }
 
@@ -336,6 +334,6 @@ TEST_CASE("image_source: aPngCutInsideItsHeaderIsTruncatedToo", "[image_source]"
   spit(cut.path, junk, junk.size());
   CHECK(!image_source::pngIsTruncated(cut.path));
   err.clear();
-  CHECK((!image_source::openUpright(cut.path, Orient{}, true, &err) && !err.empty() && err != image_source::kTruncatedMessage));
+  CHECK((!image_source::openUpright(cut.path, Orient{}, &err) && !err.empty() && err != image_source::kTruncatedMessage));
 }
 } // namespace image_source_cases

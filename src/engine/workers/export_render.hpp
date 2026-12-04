@@ -4,10 +4,10 @@
 // file work around it.
 //
 // The chain is the geometry worker's: orient -> straighten -> crop, from the untouched original, then the
-// render. The original is either 8-bit (a JPEG, an 8-bit PNG: CanvasImage) or 16-bit (a 16-bit PNG:
-// Image16) and the picture stays in that type until it is rendered; the result is 8-bit (JPEG / 8-bit PNG)
-// or, when `want16` is set, 16-bit (16-bit PNG). An 8-bit original can be exported as 16-bit as well: the
-// float pipeline then keeps its extra precision, so a heavy edit does not show steps in smooth gradients.
+// render. The original is an Image16 whatever the file was (an 8-bit file is widened exactly when it is
+// opened, see image_source.hpp), so there is one chain; the result is 8-bit (JPEG / 8-bit PNG) or, when
+// `want16` is set, 16-bit (16-bit PNG). An 8-bit original can be exported as 16-bit as well: the float
+// pipeline then keeps its extra precision, so a heavy edit does not show steps in smooth gradients.
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -50,13 +50,12 @@ struct ExportGeometry
 namespace export_render_detail
 {
   // orient -> straighten -> crop. Null = superseded (rotateArbitrary saw `latest` != `gen`).
-  template <class Img>
-  inline std::shared_ptr<Img> buildSource(std::shared_ptr<Img> original, const ExportGeometry &g,
-                                          const std::atomic<uint64_t> *latest, uint64_t gen)
+  inline std::shared_ptr<Image16> buildSource(std::shared_ptr<Image16> original, const ExportGeometry &g,
+                                              const std::atomic<uint64_t> *latest, uint64_t gen)
   {
-    std::shared_ptr<Img> oriented = orientImage(original, g.orient);
+    std::shared_ptr<Image16> oriented = orientImage(original, g.orient);
     original.reset(); // keep the peak low: only what the next step needs stays
-    std::shared_ptr<Img> rotated = oriented;
+    std::shared_ptr<Image16> rotated = oriented;
     if (g.angle != 0.0f)
     {
       rotated = rotateArbitrary(*oriented, g.angle, g.expand, latest, gen);
@@ -68,24 +67,7 @@ namespace export_render_detail
   }
 } // namespace export_render_detail
 
-// Renders an 8-bit original. False = superseded (nothing in `out`).
-inline bool renderForExport(std::shared_ptr<CanvasImage> original, const ExportGeometry &g,
-                            const RenderParams &rp, bool want16,
-                            const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)
-{
-  std::shared_ptr<CanvasImage> source =
-      export_render_detail::buildSource(std::move(original), g, latest, gen);
-  if (!source)
-    return false;
-  *out = ExportPixels{};
-  if (want16)
-    out->img16 = renderToImage16(*source, rp, latest, gen);
-  else
-    out->img8 = renderWith(*source, rp, latest, gen);
-  return out->img16 || out->img8;
-}
-
-// Renders a 16-bit original. False = superseded.
+// Renders an original (orient -> straighten -> crop -> render). False = superseded (nothing in `out`).
 inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeometry &g,
                             const RenderParams &rp, bool want16,
                             const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)
@@ -96,8 +78,8 @@ inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeome
     return false;
   *out = ExportPixels{};
   if (want16)
-    out->img16 = renderToImage16(*source, nullptr, rp, latest, gen);
+    out->img16 = renderToImage16(*source, rp, latest, gen);
   else
-    out->img8 = renderToDisplay(*source, nullptr, rp, latest, gen);
+    out->img8 = renderToDisplay(*source, rp, latest, gen);
   return out->img16 || out->img8;
 }

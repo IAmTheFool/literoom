@@ -136,11 +136,12 @@ inline void paintCanvas(CanvasContext &ctx) {
   };
   // The same picture with every edit off (crop and rotation kept).
   const auto drawBefore = [&]() {
-    if (state.editor.source) {
-      if (const auto &t = pictureTexture(gSourceTex, state.editor.source))
+    if (const std::shared_ptr<CanvasImage> before =
+            controller.editor.beforeImage()) {
+      if (const auto &t = pictureTexture(gSourceTex, before))
         ctx.drawTexture(t, 0, 0, docW, docH);
       else
-        ctx.drawImage(*state.editor.source, 0, 0, docW, docH);
+        ctx.drawImage(*before, 0, 0, docW, docH);
     } else {
       drawAfter();
     }
@@ -162,6 +163,8 @@ inline void paintCanvas(CanvasContext &ctx) {
     drawAfter();
     ctx.restore();
   } else {
+    if (state.editor.beforeView)
+      controller.editor.dropBeforeView(); // not comparing: give the copy back
     drawAfter();
     paintClipOverlay(ctx, docW, docH);
     if (controller.editor.cropToolActive())

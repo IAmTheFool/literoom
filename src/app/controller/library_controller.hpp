@@ -278,7 +278,7 @@ public:
         return;
       DecodeWorker::Result r;
       r.path = path; // (copied before the adopt handler can replace the strip)
-      r.image.emplace(*state.editor.original);
+      r.image = state.editor.original; // pictures are replaced, never edited in place: shared, not copied
       adopt_(std::move(r)); // flushes the old copy's edits, loads this one's
       return;
     }

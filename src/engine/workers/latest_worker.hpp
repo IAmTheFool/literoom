@@ -34,7 +34,7 @@
 #include <utility>
 
 // What a running job gets to see of the generation protocol. `latest` is the
-// raw atomic so existing cancellable routines (renderWith, rotateArbitrary,
+// raw atomic so existing cancellable routines (renderToDisplay, rotateArbitrary,
 // segmentObjectWand) keep their (const std::atomic<uint64_t>* latest, uint64_t
 // gen) parameters unchanged: pass c.latest, c.gen.
 struct WorkerCancel {

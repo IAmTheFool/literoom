@@ -10,7 +10,7 @@
 // collectFullRender, ...) stays in app/render_update.hpp.
 //
 // Stale work is handled by LatestWorker's generation number: the running render
-// polls it (see renderWith) and abandons itself within a few milliseconds of
+// polls it (see renderToDisplay) and abandons itself within a few milliseconds of
 // being superseded, so jobs are never queued up.
 #pragma once
 #include <memory>
@@ -23,12 +23,8 @@
 #include "engine/workers/latest_worker.hpp"
 
 struct RenderJob {
-  std::shared_ptr<const CanvasImage> src;
+  std::shared_ptr<const Image16> src; // EditorState::source (never modified)
   RenderParams params;
-  // The 16-bit twin of `src` (EditorState::source16), if the picture has one:
-  // the render starts from it and reads it for the neighbor effects too; `src`
-  // is then only its 8-bit view (what the tools measure).
-  std::shared_ptr<const Image16> src16;
 };
 struct RenderResult {
   std::shared_ptr<CanvasImage> image;
@@ -38,9 +34,9 @@ struct RenderResult {
 // rethrown from collect(); collectFullRender catches it there.
 inline std::optional<RenderResult> runRenderJob(RenderJob &&job,
                                                 WorkerCancel c) {
-  auto img = job.src16 ? renderToDisplay(*job.src16, job.src.get(), job.params,
-                                         c.latest, c.gen)
-                       : renderWith(*job.src, job.params, c.latest, c.gen);
+  if (!job.src)
+    return std::nullopt; // nothing to render (never superseded: no result)
+  auto img = renderToDisplay(*job.src, job.params, c.latest, c.gen);
   if (!img)
     return std::nullopt; // abandoned part-way: superseded
   return RenderResult{std::move(img)};

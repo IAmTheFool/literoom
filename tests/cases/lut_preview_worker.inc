@@ -124,6 +124,12 @@ static std::shared_ptr<const CanvasImage> makePicture(int w, int h)
   return img;
 }
 
+// The preview job takes the editor's picture type: the 8-bit test picture, widened exactly.
+static std::shared_ptr<const Image16> wideOf(const std::shared_ptr<const CanvasImage> &im)
+{
+  return std::make_shared<const Image16>(widenImage(*im));
+}
+
 static AdjustmentSet fresh(int w, int h)
 {
   AdjustmentSet s;
@@ -259,7 +265,7 @@ TEST_CASE("lut_preview_worker: previewsAreTheRealRender", "[lut_preview_worker][
   CHECK(!w.busy());
   LutPreviewJob job;
   job.serial = 5;
-  job.base = base;
+  job.base = wideOf(base);
   job.params = look.buildRenderParams();
   job.items = items;
   w.submit(job);
@@ -306,7 +312,7 @@ TEST_CASE("lut_preview_worker: looksWithNoColorPassAndWithItsOwnLut", "[lut_prev
     LutPreviewWorker w;
     LutPreviewJob job;
     job.serial = 1;
-    job.base = base;
+    job.base = wideOf(base);
     job.params = look.buildRenderParams();
     job.items = lib.entries();
     w.submit(job);
@@ -327,7 +333,7 @@ TEST_CASE("lut_preview_worker: looksWithNoColorPassAndWithItsOwnLut", "[lut_prev
     LutPreviewWorker w;
     LutPreviewJob job;
     job.serial = 2;
-    job.base = base;
+    job.base = wideOf(base);
     job.params = look.buildRenderParams();
     CHECK(job.params.color.lut.any());
     job.items = lib.entries();
@@ -354,7 +360,7 @@ TEST_CASE("lut_preview_worker: unusableFilesAndNoPicture", "[lut_preview_worker]
   LutPreviewWorker w;
   LutPreviewJob job;
   job.serial = 3;
-  job.base = base;
+  job.base = wideOf(base);
   job.params = look.buildRenderParams();
   job.items = lib.entries();
   CHECK(job.items.size() == 6);
@@ -420,7 +426,7 @@ TEST_CASE("lut_preview_worker: newJobReplacesTheOld", "[lut_preview_worker][thre
   LutPreviewWorker w;
   LutPreviewJob first;
   first.serial = 1;
-  first.base = base;
+  first.base = wideOf(base);
   first.params = look.buildRenderParams();
   first.items = lib.entries();
   CHECK(first.items.size() == 34);
@@ -451,7 +457,7 @@ TEST_CASE("lut_preview_worker: cancelAndShutdown", "[lut_preview_worker][threade
   AdjustmentSet look = fresh(400, 300);
   LutPreviewJob job;
   job.serial = 1;
-  job.base = base;
+  job.base = wideOf(base);
   job.params = look.buildRenderParams();
   job.items = lib.entries();
   {
@@ -498,7 +504,7 @@ TEST_CASE("lut_preview_worker: previewsLeaveTheCacheAlone", "[lut_preview_worker
   LutPreviewWorker w;
   LutPreviewJob job;
   job.serial = 1;
-  job.base = base;
+  job.base = wideOf(base);
   job.params = look.buildRenderParams();
   job.items = lib.entries();
   w.submit(job);
@@ -541,7 +547,7 @@ TEST_CASE("lut_preview_worker: replaceWhileRunning", "[lut_preview_worker][threa
                 } });
   LutPreviewJob first;
   first.serial = 1;
-  first.base = base;
+  first.base = wideOf(base);
   first.params = look.buildRenderParams();
   first.items = lib.entries();
   CHECK(first.items.size() == 4);

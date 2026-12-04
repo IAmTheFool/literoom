@@ -139,7 +139,7 @@ constexpr size_t adjIndex(AdjId id) { return static_cast<size_t>(id); }
 //   Stage::Effects — depends on the pixel's POSITION in the picture, not on
 //                   its neighbors or its color alone (Vignette, Grain).
 //                   `apply` is unused (null) here too: these are consumed by
-//                   film_fx.hpp, the very last step of renderWith (after the
+//                   film_fx.hpp, the very last step of renderToDisplay (after the
 //                   masks). Global only: the mask sliders skip this stage.
 // The slider UI, undo/coalescing, and preview path treat all stages alike.
 //

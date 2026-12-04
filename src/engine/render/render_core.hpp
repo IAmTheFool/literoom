@@ -14,11 +14,14 @@
 // so highlights are not allowed to run past white between stages: that decision
 // can be revisited stage by stage later.
 //
-// For a picture that started as 8-bit the result is the old result, up to the
-// rounding that is no longer done between stages: exactly equal when only one
-// stage did anything (a single tone slider, the color pass alone, one neighbor
-// effect, the film effects), and within a few levels when stages are stacked. A
-// 16-bit picture keeps its extra precision through every stage.
+// For a picture that started as 8-bit (widened exactly by 257 when it is
+// opened) the result is the old result, up to the rounding that is no longer
+// done between stages: exactly equal when only one stage did anything (a single
+// tone slider, the color pass alone, the film effects), within ONE level for a
+// neighbor effect (its planes are measured from the 16-bit samples, not from
+// bytes, so a value on a rounding boundary can land one level away), and within
+// a few levels when stages are stacked. A 16-bit picture keeps its extra
+// precision through every stage.
 //
 // Nothing the picture is measured with is rounded to 8 bits any more:
 //   * the neighbor effects' planes and the source pixels they compare against
@@ -165,15 +168,13 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
   }
 }
 
-// The whole pipeline. `SrcImg` is CanvasImage (RGBA8) or Image16; `OutImg` is
-// what is produced (CanvasImage for the screen, Image16 for a 16-bit export).
-// `src` is never modified.
-//
-// `view8`: no longer used. The neighbor effects used to measure an 8-bit view
-// of a 16-bit source; they now read the source itself (their planes are cached
-// per buffer address, so a source that lives as long as the slider drag keeps
-// them cached). The parameter stays so the callers that pass a view keep
-// compiling.
+// The whole pipeline. `SrcImg` is Image16 (the editor's one picture type; the
+// template stays generic over the sample type, the entry points below are
+// Image16 only); `OutImg` is what is produced
+// (CanvasImage for the screen, Image16 for a 16-bit export). `src` is never
+// modified. The neighbor effects read the source itself (their planes are
+// cached per buffer address, so a source that lives as long as the slider drag
+// keeps them cached).
 //
 // `latest` / `gen`: when `latest` is given it is re-read before every block,
 // and if it no longer equals `gen` (a newer request superseded this one) the
@@ -181,9 +182,8 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
 // completion.
 template <class SrcImg, class OutImg>
 inline std::shared_ptr<OutImg>
-renderPipeline(const SrcImg &src, const CanvasImage *view8,
-               const RenderParams &rp, const std::atomic<uint64_t> *latest,
-               uint64_t gen) {
+renderPipeline(const SrcImg &src, const RenderParams &rp,
+               const std::atomic<uint64_t> *latest, uint64_t gen) {
   const int W = src.width, H = src.height;
   auto out = std::make_shared<OutImg>(W, H);
   if (W <= 0 || H <= 0 ||
@@ -217,7 +217,6 @@ renderPipeline(const SrcImg &src, const CanvasImage *view8,
     fxNeed |= m.fx.need(); // masks use the same planes
     anyFx = anyFx || m.fx.any();
   }
-  (void)view8;
   // The source's own samples (uint8_t for RGBA8, uint16_t for 16-bit) are what
   // the effects measure.
   using Sample = typename std::decay_t<decltype(src.pixels)>::value_type;
@@ -278,42 +277,19 @@ renderPipeline(const SrcImg &src, const CanvasImage *view8,
 
 // ---------------- Entry points ----------------
 
-// Renders a picture to RGBA8 (what the screen shows). The signature the app,
-// the workers and the golden test have always called: an 8-bit picture in, an
-// 8-bit picture out, never modified.
-inline std::shared_ptr<CanvasImage>
-renderWith(const CanvasImage &src, const RenderParams &rp,
-           const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
-  return render_core::renderPipeline<CanvasImage, CanvasImage>(src, &src, rp,
-                                                               latest, gen);
-}
-
-// A 16-bit picture to RGBA8 for the screen. `view8` is not used any more (the
-// neighbor effects read the 16-bit source itself; see renderPipeline) and may
-// be null.
+// A picture to RGBA8 for the screen: what every render of the editor goes
+// through (the preview, the full-resolution render, the geometry job).
 inline std::shared_ptr<CanvasImage> renderToDisplay(
-    const Image16 &src, const CanvasImage *view8, const RenderParams &rp,
+    const Image16 &src, const RenderParams &rp,
     const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
-  return render_core::renderPipeline<Image16, CanvasImage>(src, view8, rp,
-                                                           latest, gen);
+  return render_core::renderPipeline<Image16, CanvasImage>(src, rp, latest,
+                                                           gen);
 }
 
-// A 16-bit picture to 16 bits (for a 16-bit export): the same pipeline, rounded
-// to 16 bits once.
+// A picture to 16 bits (for a 16-bit export): the same pipeline, rounded to 16
+// bits once.
 inline std::shared_ptr<Image16> renderToImage16(
-    const Image16 &src, const CanvasImage *view8, const RenderParams &rp,
+    const Image16 &src, const RenderParams &rp,
     const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
-  return render_core::renderPipeline<Image16, Image16>(src, view8, rp, latest,
-                                                       gen);
-}
-
-// An RGBA8 picture to 16 bits: the same pipeline with the result rounded to 16
-// bits instead of 8, so a heavy edit of an 8-bit photo comes out as smooth
-// gradients instead of re-quantized steps (a 16-bit PNG export).
-inline std::shared_ptr<Image16>
-renderToImage16(const CanvasImage &src, const RenderParams &rp,
-                const std::atomic<uint64_t> *latest = nullptr,
-                uint64_t gen = 0) {
-  return render_core::renderPipeline<CanvasImage, Image16>(src, &src, rp,
-                                                           latest, gen);
+  return render_core::renderPipeline<Image16, Image16>(src, rp, latest, gen);
 }

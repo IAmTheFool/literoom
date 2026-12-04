@@ -9,7 +9,7 @@
 //                    "stored" deflate blocks, so no compressor is needed);
 //   * TempFile     - writes bytes to a unique temp file, deletes it afterwards;
 //   * openPng()    - runs the real decode job on such a PNG and hands back a
-//                    CanvasImage (+ the 16-bit twin for a 16-bit file);
+//                    Image16 (an 8-bit file widened exactly);
 //   * Latch, grace - the same tiny sync helpers latest_worker.inc uses.
 #pragma once
 #include <algorithm>
@@ -163,8 +163,7 @@ inline std::string missingPath() { return uniquePath(".png").string(); }
 // ------------------------------------------------------------ real pictures
 struct Opened
 {
-  std::shared_ptr<CanvasImage> image;
-  std::shared_ptr<Image16> wide; // non-null only for depth == 16
+  std::shared_ptr<Image16> image; // upright, 16 bits per channel (an 8-bit file is widened exactly)
 };
 
 // Decodes a generated PNG with the real decode job.
@@ -173,10 +172,9 @@ inline Opened openPng(uint32_t w, uint32_t h, int depth = 8, bool flat = false)
   TempFile f(makePng(w, h, depth, flat), ".png");
   auto r = runDecodeJob(DecodeJob{f.str()}, WorkerCancel{});
   REQUIRE(r.has_value());
-  REQUIRE(r->image.has_value());
+  REQUIRE(r->image != nullptr);
   Opened o;
-  o.image = std::make_shared<CanvasImage>(std::move(*r->image));
-  o.wide = std::move(r->wide);
+  o.image = std::move(r->image);
   return o;
 }
 

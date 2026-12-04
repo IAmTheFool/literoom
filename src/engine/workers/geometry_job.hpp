@@ -27,7 +27,6 @@
 #include "engine/core/geometry.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/raster_ops.hpp"
-#include "engine/core/wide_chain.hpp"
 #include "engine/edit/render_params.hpp"
 #include "liteui.hpp"
 #include "engine/render/render.hpp"
@@ -37,43 +36,36 @@
 // on the UI thread (see adoptGeometryBundle) so the picture, its document
 // size, and the crop selection always change together.
 struct GeometryBundle {
-  std::shared_ptr<CanvasImage> oriented;
+  std::shared_ptr<Image16> oriented;
   Orient orientedFor;
-  std::shared_ptr<CanvasImage> orientedPreview;
-  std::shared_ptr<CanvasImage> rotated;
+  std::shared_ptr<Image16> orientedPreview;
+  std::shared_ptr<Image16> rotated;
   float rotatedAngle = 0.0f;
   bool rotatedExpand = false;
-  std::shared_ptr<CanvasImage> source;
+  std::shared_ptr<Image16> source;
   CropRect sourceCrop;
-  std::shared_ptr<CanvasImage> previewBase;
-  std::shared_ptr<Image16>
-      previewBase16; // the 16-bit twin of previewBase (null for an 8-bit file
-                     // or a small picture)
+  std::shared_ptr<Image16> previewBase;
   std::shared_ptr<CanvasImage> image;
-  std::shared_ptr<Image16> oriented16, rotated16,
-      source16; // the 16-bit twin (null for an 8-bit file)
 };
 struct GeometryResult {
   GeometryBundle bundle;
 };
 struct GeometryJob {
   // Non-const, unlike RenderJob::src: orientImage (identity case) and the rest
-  // of this pipeline are written in terms of the same shared_ptr<CanvasImage>
+  // of this pipeline are written in terms of the same shared_ptr<Image16>
   // type `state.original` already is, so this just carries that type through -
   // never a license to mutate it.
-  std::shared_ptr<CanvasImage> original;
+  std::shared_ptr<Image16> original;
   Orient orient;
   float angle = 0.0f;
   bool expand = false;
   CropRect crop;
   RenderParams renderParams;
-  std::shared_ptr<Image16>
-      original16; // the 16-bit twin of `original`, if the picture has one
 };
 
 // The pipeline itself (worker thread only). Checked for cancellation between
 // every stage, and by row/block inside the two per-pixel passes
-// (rotateArbitrary, renderWith) - so a job superseded mid-straighten or
+// (rotateArbitrary, renderToDisplay) - so a job superseded mid-straighten or
 // mid-render abandons within a few milliseconds rather than finishing
 // unwanted work.
 //
@@ -107,25 +99,8 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   b.source = job.crop.empty() ? b.rotated : cropImage(*b.rotated, job.crop);
   if (c.cancelled())
     return std::nullopt;
-  if (job.original16) { // the 16-bit twin of the same chain; the render below
-                        // starts from it
-    b.oriented16 = wide_chain::oriented(job.original16, job.orient);
-    if (c.cancelled())
-      return std::nullopt;
-    b.rotated16 = wide_chain::rotated(b.oriented16, job.angle, job.expand,
-                                      c.latest, c.gen);
-    if (!b.rotated16)
-      return std::nullopt; // abandoned mid-straighten
-    b.source16 = wide_chain::cropped(b.rotated16, job.crop);
-    if (c.cancelled())
-      return std::nullopt;
-  }
   b.previewBase = makePreviewBase(*b.source);
-  b.previewBase16 = b.source16 ? makePreviewBase(*b.source16) : nullptr;
-  b.image = b.source16
-                ? renderToDisplay(*b.source16, b.source.get(), job.renderParams,
-                                  c.latest, c.gen)
-                : renderWith(*b.source, job.renderParams, c.latest, c.gen);
+  b.image = renderToDisplay(*b.source, job.renderParams, c.latest, c.gen);
   if (!b.image)
     return std::nullopt; // abandoned mid-render
   return GeometryResult{std::move(b)};

@@ -231,19 +231,35 @@ public:
         state.editor.compare == CompareMode::Before ||
         (state.editor.compare == CompareMode::Split &&
          dx < docW * state.editor.splitPos);
-    const CanvasImage *img =
-        (before && state.editor.source)
-            ? state.editor.source.get()
-            : (showPreview() ? state.editor.previewImage.get()
-                             : state.editor.image.get());
-    if (!img || img->width <= 0 || img->height <= 0)
-      return hoverClear();
-    const int ix = std::clamp(static_cast<int>(dx / docW * img->width), 0,
-                              img->width - 1);
-    const int iy = std::clamp(static_cast<int>(dy / docH * img->height), 0,
-                              img->height - 1);
-    const uint8_t *px =
-        img->pixels.data() + (static_cast<size_t>(iy) * img->width + ix) * 4;
+    // The pixel under the pointer as bytes: the shown picture is 8-bit; the
+    // "Before" side is `source` (16-bit), read at the nearest byte.
+    uint8_t px[4];
+    if (before && state.editor.source) {
+      const Image16 &src = *state.editor.source;
+      if (src.width <= 0 || src.height <= 0)
+        return hoverClear();
+      const int ix = std::clamp(static_cast<int>(dx / docW * src.width), 0,
+                                src.width - 1);
+      const int iy = std::clamp(static_cast<int>(dy / docH * src.height), 0,
+                                src.height - 1);
+      const uint16_t *q =
+          src.pixels.data() + (static_cast<size_t>(iy) * src.width + ix) * 4;
+      for (int c = 0; c < 4; ++c)
+        px[c] = narrow16(q[c]);
+    } else {
+      const CanvasImage *img = showPreview() ? state.editor.previewImage.get()
+                                             : state.editor.image.get();
+      if (!img || img->width <= 0 || img->height <= 0)
+        return hoverClear();
+      const int ix = std::clamp(static_cast<int>(dx / docW * img->width), 0,
+                                img->width - 1);
+      const int iy = std::clamp(static_cast<int>(dy / docH * img->height), 0,
+                                img->height - 1);
+      const uint8_t *q =
+          img->pixels.data() + (static_cast<size_t>(iy) * img->width + ix) * 4;
+      for (int c = 0; c < 4; ++c)
+        px[c] = q[c];
+    }
     if (px[3] == 0)
       return hoverClear(); // straighten's empty corner
     UiState::Analysis &a = state.ui.analysis;

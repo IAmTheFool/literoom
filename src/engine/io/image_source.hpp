@@ -6,9 +6,10 @@
 //
 //   pngIsTruncated   a PNG that ends before its IEND chunk (a failed copy or download)
 //   depthOf          Narrow (8 bits per channel: JPEG, 8-bit PNG, ...) or Wide (more than 8 bits). Decided
-//                    from the file's header, not its extension. Today only a 16-bit PNG is Wide.
-//   openUpright      the picture turned upright: `wide` (Image16) for a Wide file, and `image` (its 8-bit
-//                    form, which is also what an 8-bit file is) when asked for
+//                    from the file's header, not its extension. Today only a 16-bit PNG is Wide. Informational:
+//                    the editor and the export no longer branch on it (there is ONE picture type, Image16).
+//   openUpright      the picture turned upright, always as an Image16: a Wide file at its full precision, a
+//                    Narrow file widened exactly (v * 257, so narrowing it again gives the file's bytes back)
 //   uprightSize      the upright size, for a caller that needs only that (the sidecar sync): a header read
 //   decodeForThumb   a picture to make a thumbnail from: 8-bit and NOT turned (the caller turns it)
 //
@@ -43,8 +44,8 @@ namespace image_source
 {
   enum class Depth
   {
-    Narrow, // 8 bits per channel: the 8-bit chain is the whole picture
-    Wide    // more than 8 bits: an Image16 twin carries the precision
+    Narrow, // 8 bits per channel (JPEG, 8-bit PNG): widened to Image16 when opened
+    Wide    // more than 8 bits (a 16-bit PNG): read into Image16 at full precision
   };
 
   inline constexpr const char *kTruncatedMessage = "the PNG file is incomplete (it ends before its last chunk)";
@@ -125,18 +126,18 @@ namespace image_source
 
   struct Opened
   {
-    std::shared_ptr<CanvasImage> image; // 8-bit, upright. Null only for a Wide file opened with want8 = false
-    std::shared_ptr<Image16> wide;      // upright; set for a Wide file, null for a Narrow one
+    std::shared_ptr<Image16> image; // upright, 16 bits per channel; never null in a returned Opened
   };
 
   // Opens `realPath` (a virtual copy's picture file, not the copy's own path) and turns it upright by
-  // `orient`. A Wide file is read at full precision into `wide`; with `want8` its 8-bit form (what the
-  // tools measure, the nearest byte of every sample) is made as well. A Narrow file gives `image` only.
+  // `orient`. EVERY picture comes back as an Image16, so the editor and the export hold one kind of
+  // picture and run one chain: a Wide file is read at full precision; a Narrow file is turned while it
+  // is still 8-bit (half the memory) and then widened (v * 257: exact, see widen8).
   // The file is decoded once.
   //
   // nullopt with `*errorOut` set when nothing could be read.
   inline std::optional<Opened> openUpright(const std::string &realPath, const Orient &orient,
-                                           bool want8, std::string *errorOut = nullptr)
+                                           std::string *errorOut = nullptr)
   {
     const detail::Probe p = detail::probe(realPath);
     if (!p.info || p.truncated)
@@ -157,9 +158,7 @@ namespace image_source
           *errorOut = error;
         return std::nullopt;
       }
-      o.wide = orientImage(std::make_shared<Image16>(std::move(*w)), orient);
-      if (want8)
-        o.image = std::make_shared<CanvasImage>(narrowImage(*o.wide));
+      o.image = orientImage(std::make_shared<Image16>(std::move(*w)), orient);
       return o;
     }
     std::optional<CanvasImage> raw = liteui_image::decodeFile(realPath, &error);
@@ -169,7 +168,8 @@ namespace image_source
         *errorOut = error;
       return std::nullopt;
     }
-    o.image = orientImage(std::make_shared<CanvasImage>(std::move(*raw)), orient);
+    const std::shared_ptr<CanvasImage> turned = orientImage(std::make_shared<CanvasImage>(std::move(*raw)), orient);
+    o.image = std::make_shared<Image16>(widenImage(*turned));
     return o;
   }
 

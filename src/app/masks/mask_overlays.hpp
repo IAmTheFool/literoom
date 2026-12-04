@@ -30,7 +30,7 @@
 #include "engine/mask/mask_brush.hpp"    // BrushShape, BrushEval, BrushPt
 #include "engine/mask/mask_object.hpp"   // ObjectShape, ObjectPrompt
 #include "engine/mask/mask_range.hpp"    // LuminosityShape, LuminosityEval, ColorRangeShape
-#include "engine/render/render_core.hpp" // renderWith
+#include "engine/render/render_core.hpp" // renderToDisplay
 
 // ---- Brush overlay ----
 // The red coverage bitmap: the brush rasterized at a small size through the
@@ -128,15 +128,16 @@ inline void paintBrushCursor(CanvasContext &ctx) {
 }
 
 // ---- Luminosity overlay ----
-inline bool sameOwner(const std::weak_ptr<CanvasImage> &a,
-                      const std::shared_ptr<CanvasImage> &b) {
+template <class Img>
+inline bool sameOwner(const std::weak_ptr<Img> &a,
+                      const std::shared_ptr<Img> &b) {
   return !a.owner_before(b) && !b.owner_before(a);
 }
 
 // state.editor.source box-downsampled by an integer factor to at most
 // kLumTintEdge on its long side (the source itself when already that small).
-inline std::shared_ptr<CanvasImage> lumTintBase() {
-  const std::shared_ptr<CanvasImage> src = state.editor.source;
+inline std::shared_ptr<Image16> lumTintBase() {
+  const std::shared_ptr<Image16> src = state.editor.source;
   if (!src || src->width <= 0 || src->height <= 0)
     return nullptr;
   MaskUi &u = state.editor.mask;
@@ -144,18 +145,18 @@ inline std::shared_ptr<CanvasImage> lumTintBase() {
     return u.lumBase;
   const int longEdge = std::max(src->width, src->height);
   const int k = std::max(1, (longEdge + kLumTintEdge - 1) / kLumTintEdge);
-  std::shared_ptr<CanvasImage> base = src;
+  std::shared_ptr<Image16> base = src;
   if (k > 1) {
     const int w = src->width / k, h = src->height / k;
     if (w <= 0 || h <= 0)
       return nullptr;
-    auto out = std::make_shared<CanvasImage>(w, h);
-    const int area = k * k;
+    auto out = std::make_shared<Image16>(w, h);
+    const uint64_t area = static_cast<uint64_t>(k) * k;
     for (int y = 0; y < h; ++y)
       for (int x = 0; x < w; ++x) {
-        int sum[4] = {0, 0, 0, 0};
+        uint64_t sum[4] = {0, 0, 0, 0};
         for (int dy = 0; dy < k; ++dy) {
-          const uint8_t *row =
+          const uint16_t *row =
               &src->pixels[(static_cast<size_t>(y * k + dy) * src->width +
                             static_cast<size_t>(x * k)) *
                            4];
@@ -163,9 +164,9 @@ inline std::shared_ptr<CanvasImage> lumTintBase() {
             for (int c = 0; c < 4; ++c)
               sum[c] += row[dx * 4 + c];
         }
-        uint8_t *o = &out->pixels[(static_cast<size_t>(y) * w + x) * 4];
+        uint16_t *o = &out->pixels[(static_cast<size_t>(y) * w + x) * 4];
         for (int c = 0; c < 4; ++c)
-          o[c] = static_cast<uint8_t>((sum[c] + area / 2) / area);
+          o[c] = static_cast<uint16_t>((sum[c] + area / 2) / area);
       }
     base = std::move(out);
   }
@@ -196,7 +197,7 @@ luminosityTintImage(const LuminosityShape &s, bool invert, int sel) {
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
                              state.editor.adjust.geoFrame());
-  const auto pre = renderWith(*base, rp);
+  const auto pre = renderToDisplay(*base, rp);
   const int tw = pre->width, th = pre->height;
   const LuminosityEval ev = s.prepare(tw, th);
   auto img = std::make_shared<CanvasImage>(tw, th);
@@ -274,7 +275,7 @@ inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
     rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                   // after the masks)
     rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel), frame);
-    pre = renderWith(*base, rp);
+    pre = renderToDisplay(*base, rp);
     tw = pre->width;
     th = pre->height;
   }

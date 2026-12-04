@@ -32,11 +32,20 @@ static DecodeResult decodeNow(const std::string &path, WorkerCancel c = {})
   return std::move(*r);
 }
 
+// True when some sample is not a widened byte (high byte != low byte): the picture came from a file with
+// more than 8 bits (makePng's 16-bit pictures put the column in the low byte).
+static bool hasSubByteDetail(const Image16 &im)
+{
+  for (const uint16_t v : im.pixels)
+    if ((v >> 8) != (v & 0xFF))
+      return true;
+  return false;
+}
+
 // The failure shape every caller relies on.
 static void checkFailed(const DecodeResult &r)
 {
-  CHECK(!r.image.has_value());
-  CHECK(r.wide.get() == nullptr);
+  CHECK(r.image == nullptr);
   CHECK(!r.error.empty());
 }
 
@@ -85,10 +94,9 @@ TEST_CASE("decode_job: truncatedPngNeverThrows", "[decode_job]")
   DecodeResult r;
   REQUIRE_NOTHROW(r = decodeNow(f.str()));
   CHECK(r.path == f.str());
-  if (!r.image.has_value())
+  if (r.image == nullptr)
   {
     CHECK(!r.error.empty());
-    CHECK(r.wide.get() == nullptr);
   }
 }
 
@@ -97,19 +105,22 @@ TEST_CASE("decode_job: opens8BitPng", "[decode_job]")
   TempFile f(makePng(8, 6, 8), ".png");
   DecodeResult r = decodeNow(f.str());
   CHECK(r.path == f.str());
-  CHECK(r.image.has_value());
+  CHECK(r.image != nullptr);
   CHECK(r.error.empty());
-  CHECK(r.wide.get() == nullptr); // only a 16-bit file has a `wide` form
+  REQUIRE(r.image != nullptr);
+  CHECK((r.image->width == 8 && r.image->height == 6));
+  CHECK(!hasSubByteDetail(*r.image)); // an 8-bit file is widened exactly (v * 257)
 }
 
-TEST_CASE("decode_job: opens16BitPngWithWideForm", "[decode_job]")
+TEST_CASE("decode_job: opens16BitPngAtFullPrecision", "[decode_job]")
 {
   TempFile f(makePng(8, 6, 16), ".png");
   DecodeResult r = decodeNow(f.str());
   CHECK(r.path == f.str());
-  CHECK(r.image.has_value()); // the 8-bit form the tools measure
   CHECK(r.error.empty());
-  CHECK(r.wide.get() != nullptr); // full precision, kept beside it
+  REQUIRE(r.image != nullptr);
+  CHECK((r.image->width == 8 && r.image->height == 6));
+  CHECK(hasSubByteDetail(*r.image)); // the file's 16-bit samples, not narrowed
 }
 
 TEST_CASE("decode_job: cancelIsIgnored", "[decode_job]")
@@ -120,7 +131,7 @@ TEST_CASE("decode_job: cancelIsIgnored", "[decode_job]")
   WorkerCancel c{&latest, 1};
   REQUIRE(c.cancelled());
   DecodeResult r = decodeNow(f.str(), c);
-  CHECK(r.image.has_value());
+  CHECK(r.image != nullptr);
   CHECK(r.error.empty());
 }
 
@@ -128,7 +139,7 @@ TEST_CASE("decode_job: defaultCancelIsNeverPolled", "[decode_job]")
 { // a default WorkerCancel has latest == nullptr: polling it would crash
   TempFile f(makePng(8, 6, 8), ".png");
   DecodeResult r = decodeNow(f.str(), WorkerCancel{});
-  CHECK(r.image.has_value());
+  CHECK(r.image != nullptr);
 }
 
 // ------------------------------------------------------------ DecodeWorker
@@ -145,7 +156,7 @@ TEST_CASE("decode_worker: opensAFile", "[decode_job][threaded]")
   auto r = w.collect();
   REQUIRE(r.has_value());
   CHECK(r->path == f.str());
-  CHECK(r->image.has_value());
+  CHECK(r->image != nullptr);
   CHECK(r->error.empty());
   CHECK(!w.outstanding());
   CHECK(!w.collect().has_value()); // delivered once
@@ -208,7 +219,7 @@ TEST_CASE("decode_worker: newestFileWins", "[decode_job][threaded]")
     }
     if (wr.value->path != b.str())
       ++wrongPath;
-    if (wr.value->wide.get() == nullptr) // b is 16-bit, a is not: tells them apart
+    if (!wr.value->image || !hasSubByteDetail(*wr.value->image)) // b is 16-bit, a is not: tells them apart
       ++notWide;
     CHECK(!w.collect().has_value()); // already taken by waitForLatest()
     w.shutdown();
@@ -238,13 +249,13 @@ TEST_CASE("decode_worker: failedOpenKeepsWorkerUsable", "[decode_job][threaded]"
   w.submit(missingPath());
   auto bad = w.waitForLatest();
   REQUIRE(bad.value.has_value());
-  CHECK(!bad.value->image.has_value());
+  CHECK(bad.value->image == nullptr);
 
   w.submit(f.str());
   auto good = w.waitForLatest();
   REQUIRE(good.value.has_value());
   CHECK(good.value->path == f.str());
-  CHECK(good.value->image.has_value());
+  CHECK(good.value->image != nullptr);
   w.shutdown();
 }
 

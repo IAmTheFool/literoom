@@ -287,7 +287,7 @@ inline bool vbox(const uint16_t *in, uint16_t *out, size_t W, size_t H, int r,
 
 // Blurs the luma of an RGBA8 or 16-bit RGBA picture (3 box passes each way). Returns false
 // if `latest` stopped matching `gen` part-way (the same cancellation contract
-// as renderWith), or if the size or radius is invalid; `out` is then garbage
+// as renderToDisplay), or if the size or radius is invalid; `out` is then garbage
 // and must not be used.
 template <class S>
 inline bool blurLumaT(const S *rgba, int w, int h, int r, Plane &out,

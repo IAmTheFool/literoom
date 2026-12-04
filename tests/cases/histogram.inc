@@ -58,13 +58,33 @@ constexpr Color kClear{0, 0, 0, 0}; // an overlay pixel nothing was drawn on
 // ----------------------------------------------------------------- counts
 TEST_CASE("histogram: emptyInput", "[histogram]")
 {
-  const histogram::Counts a = histogram::compute(nullptr);
+  const histogram::Counts a = histogram::compute(static_cast<const CanvasImage *>(nullptr));
   CHECK((sum(a.r) == 0 && sum(a.g) == 0 && sum(a.b) == 0 && sum(a.l) == 0));
   CHECK((a.clipLo == 0 && a.clipHi == 0));
 
   const CanvasImage none;
   const histogram::Counts b = histogram::compute(&none);
   CHECK((sum(b.l) == 0 && b.clipLo == 0 && b.clipHi == 0));
+}
+
+TEST_CASE("histogram: a 16-bit picture counts like its bytes", "[histogram]")
+{
+  // The editor measures `source` (Image16): a picture that started as bytes (widened by 257) must give exactly the
+  // histogram of those bytes, so Auto Tone answers what it always did.
+  CanvasImage im(37, 29);
+  for (size_t i = 0; i < im.pixels.size(); ++i)
+    im.pixels[i] = static_cast<uint8_t>((i * 37 + (i >> 3)) & 255);
+  for (size_t i = 3; i < im.pixels.size(); i += 4)
+    im.pixels[i] = 255;
+  const Image16 wide = widenImage(im);
+  const histogram::Counts a = histogram::compute(&im), b = histogram::compute(&wide);
+  CHECK(a.r == b.r);
+  CHECK(a.g == b.g);
+  CHECK(a.b == b.b);
+  CHECK(a.l == b.l);
+  CHECK((a.clipLo == b.clipLo && a.clipHi == b.clipHi));
+  const histogram::Counts none = histogram::compute(static_cast<const Image16 *>(nullptr));
+  CHECK((sum(none.l) == 0 && none.clipLo == 0 && none.clipHi == 0));
 }
 
 TEST_CASE("histogram: counts", "[histogram]")

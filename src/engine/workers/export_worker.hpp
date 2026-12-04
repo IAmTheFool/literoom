@@ -13,7 +13,7 @@
 //
 // ExportWorker is a FIFO queue like ThumbWorker (no generations: you want ALL
 // of them), plus cancel(): it drops what is still queued and abandons the
-// picture in flight (renderWith / rotateArbitrary poll an epoch counter, so a
+// picture in flight (renderToDisplay / rotateArbitrary poll an epoch counter, so a
 // 24 MP picture stops within a few rows). Every dropped picture still gets an
 // outcome (cancelled = true) so the UI can say how many were not exported.
 //
@@ -244,27 +244,22 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return cancel();
 
   const std::string real = vcImageOf(path);
-  // A 16-bit PNG is read at full precision and stays 16-bit through the whole
-  // chain; every other picture
-  // (JPEG, 8-bit PNG) is 8-bit. Either can be written as 8-bit or, for PNG,
-  // 16-bit.
+  // Every picture is an Image16 from here on (a 16-bit PNG at full precision,
+  // a JPEG or 8-bit PNG widened exactly), so there is one chain; the result is
+  // written as 8-bit or, for PNG, 16-bit.
   const bool want16 = !s.jpeg && s.png16;
   std::string derr;
   // The "original" the saved edits are stored against: upright (EXIF applied).
-  // A wide file gives only `original16` (no 8-bit copy is needed here). The
-  // editor opens files the same way (image_source.hpp), so a file the editor
-  // reads through its 8-bit fallback is exported the same way.
-  auto opened = image_source::openUpright(real, exifOrientationOf(real),
-                                          /*want8=*/false, &derr);
+  // The editor opens files the same way (image_source.hpp), so what is
+  // exported is what the editor shows.
+  auto opened = image_source::openUpright(real, exifOrientationOf(real), &derr);
   if (!opened)
     return fail("couldn't open it: " + derr);
-  std::shared_ptr<CanvasImage> original8 = std::move(opened->image);
-  std::shared_ptr<Image16> original16 = std::move(opened->wide);
-  opened.reset(); // the originals below are handed over to the render, so
-                  // nothing else may keep them alive
-  const bool wideSource = original16 != nullptr;
-  const int ow = wideSource ? original16->width : original8->width;
-  const int oh = wideSource ? original16->height : original8->height;
+  std::shared_ptr<Image16> original = std::move(opened->image);
+  opened.reset(); // the original below is handed over to the render, so
+                  // nothing else may keep it alive
+  const int ow = original->width;
+  const int oh = original->height;
   if (gone())
     return cancel();
 
@@ -280,11 +275,8 @@ exportPicture(const std::string &path, const ExportSettings &s,
   const ExportGeometry geo{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
   const RenderParams rp = adj.buildRenderParams();
   ExportPixels px;
-  const bool rendered = wideSource
-                            ? renderForExport(std::move(original16), geo, rp,
-                                              want16, latest, gen, &px)
-                            : renderForExport(std::move(original8), geo, rp,
-                                              want16, latest, gen, &px);
+  const bool rendered =
+      renderForExport(std::move(original), geo, rp, want16, latest, gen, &px);
   if (!rendered)
     return cancel();
 

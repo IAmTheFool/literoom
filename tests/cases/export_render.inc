@@ -3,7 +3,8 @@
 // so they cannot collide with other cases.
 //
 // export_render_test.cpp - the pixel half of exporting a picture (engine/workers/export_render.hpp): orient ->
-// straighten -> crop -> render, from an 8-bit or a 16-bit original, to an 8-bit or a 16-bit result.
+// straighten -> crop -> render, from an Image16 original (an 8-bit file is widened exactly when opened) to an
+// 8-bit or a 16-bit result.
 // Built with stand-in spatial mask shapes like render_core_test (no masks are used here).
 
 #include "engine/core/image16_convert.hpp" // widenImage / narrowImage
@@ -62,9 +63,9 @@ TEST_CASE("export_render: identityKeepsEverySample", "[export_render]")
   const Img o8 = scene(37, 23, 1);
   const RenderParams id = paramsFor(AdjValues{});
   ExportPixels px;
-  CHECK(renderForExport(std::make_shared<Img>(o8), ExportGeometry{}, id, false, nullptr, 0, &px));
-  CHECK((px.img8 && !px.img16 && !px.is16() && px.img8->pixels == o8.pixels && px.width() == 37 && px.height() == 23));
-  CHECK(renderForExport(std::make_shared<Img>(o8), ExportGeometry{}, id, true, nullptr, 0, &px));
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(o8)), ExportGeometry{}, id, false, nullptr, 0, &px));
+  CHECK((px.img8 && !px.img16 && !px.is16() && px.img8->pixels == o8.pixels && px.width() == 37 && px.height() == 23)); // widened, rendered, narrowed: the file's bytes
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(o8)), ExportGeometry{}, id, true, nullptr, 0, &px));
   CHECK((px.img16 && !px.img8 && px.is16() && px.img16->pixels == widenImage(o8).pixels)); // 8-bit original, 16-bit result
   const Image16 o16 = scene16(31, 29, 2);
   CHECK(renderForExport(std::make_shared<Image16>(o16), ExportGeometry{}, id, true, nullptr, 0, &px));
@@ -84,24 +85,19 @@ TEST_CASE("export_render: geometryChain", "[export_render]")
   g.crop = CropRect{3, 2, 20, 15};
   const RenderParams id = paramsFor(AdjValues{});
   // What the chain must equal: the same steps done by hand with the raster operations.
-  auto want8 = [&]
+  const auto want = [&]
   {
-    auto a = orientImage(std::make_shared<Img>(o8), g.orient);
+    auto a = orientImage(std::make_shared<Image16>(o16), g.orient);
     auto b = rotateArbitrary(*a, g.angle, g.expand);
     return cropImage(*b, g.crop);
   }();
   ExportPixels px;
-  CHECK(renderForExport(std::make_shared<Img>(o8), g, id, false, nullptr, 0, &px));
-  CHECK((px.img8 && px.img8->width == want8->width && px.img8->height == want8->height && px.img8->pixels == want8->pixels));
+  CHECK(renderForExport(std::make_shared<Image16>(o16), g, id, false, nullptr, 0, &px));
+  CHECK((px.img8 && px.img8->width == want->width && px.img8->height == want->height && px.img8->pixels == narrowImage(*want).pixels));
   CHECK((px.width() == 20 && px.height() == 15));
   CHECK(renderForExport(std::make_shared<Image16>(o16), g, id, true, nullptr, 0, &px));
   CHECK((px.img16 && px.width() == 20 && px.height() == 15));
-  // The 16-bit chain of a widened 8-bit picture is the widened 8-bit chain, to within the rounding of the resample.
-  const Image16 w = widenImage(*want8);
-  int worst = 0;
-  for (size_t i = 0; px.img16 && i < w.pixels.size(); ++i)
-    worst = std::max(worst, std::abs(static_cast<int>(px.img16->pixels[i]) - static_cast<int>(w.pixels[i])));
-  CHECK(worst <= 131);
+  CHECK((px.img16 && px.img16->pixels == want->pixels)); // identity render: every sample of the chain
   // Quarter turns and a crop only: exact moves.
   ExportGeometry m;
   m.orient = Orient{3, false};
@@ -123,8 +119,8 @@ TEST_CASE("export_render: editsAndPrecision", "[export_render]")
   }
   const RenderParams rp = paramsFor(only(AdjId::Vignette, -90.0f));
   ExportPixels e8, e16;
-  CHECK(renderForExport(std::make_shared<Img>(flat), ExportGeometry{}, rp, false, nullptr, 0, &e8));
-  CHECK(renderForExport(std::make_shared<Img>(flat), ExportGeometry{}, rp, true, nullptr, 0, &e16));
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(flat)), ExportGeometry{}, rp, false, nullptr, 0, &e8));
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(flat)), ExportGeometry{}, rp, true, nullptr, 0, &e16));
   std::set<uint8_t> d8;
   std::set<uint16_t> d16;
   int worst = 0;
@@ -158,14 +154,14 @@ TEST_CASE("export_render: superseded", "[export_render]")
     g.angle = angle ? 4.0f : 0.0f;
     for (bool want16 : {false, true})
     {
-      CHECK(renderForExport(std::make_shared<Img>(o8), g, rp, want16, &latest, 5, &px));       // current: runs
-      CHECK(!renderForExport(std::make_shared<Img>(o8), g, rp, want16, &latest, 4, &px));      // older: gives up
+      CHECK(renderForExport(std::make_shared<Image16>(widenImage(o8)), g, rp, want16, &latest, 5, &px));       // current: runs
+      CHECK(!renderForExport(std::make_shared<Image16>(widenImage(o8)), g, rp, want16, &latest, 4, &px));      // older: gives up
       CHECK(renderForExport(std::make_shared<Image16>(o16), g, rp, want16, &latest, 5, &px));
       CHECK(!renderForExport(std::make_shared<Image16>(o16), g, rp, want16, &latest, 4, &px));
     }
   }
   latest.store(6);
-  CHECK(!renderForExport(std::make_shared<Img>(o8), ExportGeometry{}, rp, false, &latest, 5, &px));
+  CHECK(!renderForExport(std::make_shared<Image16>(widenImage(o8)), ExportGeometry{}, rp, false, &latest, 5, &px));
 }
 
 TEST_CASE("export_render: resize", "[export_render]")
@@ -173,8 +169,8 @@ TEST_CASE("export_render: resize", "[export_render]")
   const Img o8 = scene(100, 60, 5);
   const RenderParams id = paramsFor(AdjValues{});
   ExportPixels a, b;
-  CHECK(renderForExport(std::make_shared<Img>(o8), ExportGeometry{}, id, false, nullptr, 0, &a));
-  CHECK(renderForExport(std::make_shared<Img>(o8), ExportGeometry{}, id, true, nullptr, 0, &b));
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(o8)), ExportGeometry{}, id, false, nullptr, 0, &a));
+  CHECK(renderForExport(std::make_shared<Image16>(widenImage(o8)), ExportGeometry{}, id, true, nullptr, 0, &b));
   a.resizeToLongEdge(50);
   b.resizeToLongEdge(50);
   CHECK((a.width() == 50 && a.height() == 30 && b.width() == 50 && b.height() == 30 && a.img8 && b.img16));

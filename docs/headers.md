@@ -9,7 +9,7 @@ One entry for every engine header. Each says what the file is for, the ideas wor
 **Tests.** Every header's unit tests are in `tests/cases/<header>.inc`; the `**Test:**` line of an entry names the file. All of those files are `#include`d into one translation unit, `tests/literoom_test.cpp`, built as the single Catch2 executable `literoom_test` (C++23, linked with LiteUI, Catch2 and the thread library). It defines `LITEUI_IMPLEMENTATION` once for all cases, so the tests that need `CanvasImage` or the decoders live in the same executable as the pure ones; adding a test is a new `.inc` plus one `#include` there, with nothing to change in `CMakeLists.txt`. CTest runs each Catch2 case on its own as `literoom_<case name>` (case names look like `pixel_math: toU8Clamped`, so `ctest -R pixel_math` selects one file's cases). Catch2 tags become CTest labels: the timing-sensitive worker cases are tagged `[threaded]` (`ctest -L threaded --repeat until-fail:50`). Every case also carries a Catch2 tag with its file's name (for example `[color_pass]`), so `ctest -L color_pass` selects one file's cases as well. Three programs stand apart, because each compiles `src/main.cpp` (which includes everything under `src/app/`) into its own translation unit (with `main()` renamed) and has its own `main()`; none is Catch2. `tests/golden_render_test.cpp` ("the golden test") renders fixed scenarios and compares their fingerprints with `tests/golden/render_<compiler>_<config>.txt`; it is skipped (exit code 77) until a file for that compiler and configuration exists, `--record` (or the `literoom_golden_record` target) writes one, its CTest label is `golden` (`ctest -LE golden` leaves it out), and it is never built with sanitizers because the fingerprints are float-exact. `tests/lut_pane_test.cpp` drives the LUTs pane's logic (`app/lut_pane.hpp`, which `main.cpp` includes) against a real temp library, the real preview worker and the real renderer, on the small `check.hpp` harness (the golden test keeps its own tally of mismatches and invariant failures); its CTest label is `threaded`. `tests/odr_first_tu.cpp` and `tests/odr_second_tu.cpp` (the ODR check, `literoom_odr_test`, label `odr`) compile `src/main.cpp` into two translation units of one program and fail if any shared app object (the editor `state`, `workers()`, `gLuts`, ...) exists twice, which is a `static` that came back into an `app/` header; it is never built with sanitizers. See [testing.md](testing.md).
 
 **Conventions used throughout.**
-- A picture is RGBA8 (4 bytes per pixel, row-major, alpha last), or, for the 16-bit twin of the pipeline, `Image16`: the same layout with `uint16_t` samples (8 bytes per pixel, straight alpha). Functions that take a count `n` mean samples/bytes, not pixels, unless stated. The float passes work in "levels" (0..255 as floats); a 16-bit sample is 257 times a level's byte value, so 8-bit data widened with `widen8` is exact in levels.
+- A picture is RGBA8 (4 bytes per pixel, row-major, alpha last), or `Image16`, the editor's picture type: the same layout with `uint16_t` samples (8 bytes per pixel, straight alpha). Functions that take a count `n` mean samples/bytes, not pixels, unless stated. The float passes work in "levels" (0..255 as floats); a 16-bit sample is 257 times a level's byte value, so 8-bit data widened with `widen8` is exact in levels.
 - **Cancellation contract:** long routines take `const std::atomic<uint64_t> *latest, uint64_t gen` and stop early (returning false or `nullopt`) when `latest->load() != gen`. A null `latest` means "never cancel". See `latest_worker.hpp`.
 - **Rounding rule:** every float-to-byte conversion goes through `toU8Clamped` (`pixel_math.hpp`) so results stay bit-identical; the 16-bit counterpart is `toU16Clamped` (same file, used by `levelsToSamples` in `image16.hpp`). In the float pipeline a value is rounded **once**, by whoever consumes it (see `tone_table.hpp`).
 - **Sanitizing rule:** slider values are clamped to their range and NaN/infinity become 0 (the neutral value) before they reach any table index or cast.
@@ -36,7 +36,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 
 | Folder | Headers |
 |---|---|
-| `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table`, `wide_chain` |
+| `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table` |
 | `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d` |
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
@@ -115,7 +115,7 @@ Why 16 bits and not float for storage: a 24 MP picture is 192 MB at 16 bits and 
 ### `image16_convert.hpp`
 `CanvasImage` (RGBA8, LiteUI) <-> `Image16`. Kept apart from `image16.hpp` so that one stays UI-free. It needs `liteui.hpp` only for the `CanvasImage` struct (declarations, no `LITEUI_IMPLEMENTATION`), so any translation unit may include it. `image_codec16.hpp` (reading a file as `Image16`) is the part that needs LiteUI's implementation.
 
-**Depends on:** `image16.hpp`, `liteui.hpp`. **Test:** `cases/image16_convert.inc`. `cases/wide_chain.inc` does not use this header; it widens with `widenSamples` from `image16.hpp`.
+**Depends on:** `image16.hpp`, `liteui.hpp`. **Test:** `cases/image16_convert.inc`.
 
 **`inline Image16 widenImage(const CanvasImage &src)`**: every sample `v` becomes `v * 257`. A new `Image16` of the same size.
 
@@ -136,7 +136,7 @@ The Adjust sliders. `AdjId` names every slider, `kAdjustmentSpecs` is the table 
 - **Tone**: pointwise per channel (0..255 in, float out). Composed into one lookup table by `toneLutFromValues`. Runs first.
 - **Color**: needs cross-channel math. `apply` is `nullptr`; read by `makeColorPass` / `applyColorPass` (`color_pass.hpp`). This stage also holds the **Filters** (Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, Bleach Bypass, Threshold, Cross Process): 0..100 strengths that run as the last block of the color pass. **LUT Amount** follows them: the strength of the picture's 3D LUT (0 = off; the LUT itself is the edit's `LutRef`, see `lut3d.hpp`), the very last step of the color pass. It is global only: the Adjust pane and the mask lists skip it by id, and `buildMaskPasses` never reads it.
 - **Detail**: needs neighbor pixels. `apply` is `nullptr`; read by `detail_layer.hpp` and `neighbor_fx.hpp`.
-- **Effects**: needs the pixel's *position* (Vignette, Grain). `apply` is `nullptr`; read by `film_fx.hpp`, the very last step of `renderWith` (after the masks). Global only: the mask slider lists skip this stage. Last in the table.
+- **Effects**: needs the pixel's *position* (Vignette, Grain). `apply` is `nullptr`; read by `film_fx.hpp`, the very last step of the render (`renderPipeline`, after the masks). Global only: the mask slider lists skip this stage. Last in the table.
 
 **Constants**
 
@@ -459,7 +459,7 @@ Auto Tone: turns a luma histogram into values for Exposure, Contrast, Whites and
 **`ColorPass buildColorPass() const`**: `makeColorPass` from Temperature, Tint, Vibrance, Saturation, Hue, Colorize Hue and Amount, the Mixer, the grade, the ten Filters (via `filterValuesFromAdj(values_)`) and the 3D LUT: `makeLutPass(acquireLut(lut_).lut, LUT Amount)`, so the pass holds a shared pointer to the cached table and an unavailable LUT is simply inactive.
 
 **`RenderParams buildRenderParams() const`**
-- Freezes the whole state into a self-contained value: `luts` from `buildChannelLuts()`, `toneF` from `makeToneSet(values_, curves_)` (the float tone tables `renderWith` uses; always set, even when nothing is on, in which case `toneF->identity` is true and the stage is skipped), `color` from `buildColorPass()`, `fx` from `neighbor_fx::gainsFromValues` (Texture, Clarity, Sharpness, Dehaze, Noise Reduction, Color Noise, Blur), `masks` from `buildMaskPasses(masks_, geoFrame())` (only if there are masks), and `film` from `filmFromAdj(values_)` (Vignette and Grain: global, applied after the masks).
+- Freezes the whole state into a self-contained value: `luts` from `buildChannelLuts()`, `toneF` from `makeToneSet(values_, curves_)` (the float tone tables the render uses; always set, even when nothing is on, in which case `toneF->identity` is true and the stage is skipped), `color` from `buildColorPass()`, `fx` from `neighbor_fx::gainsFromValues` (Texture, Clarity, Sharpness, Dehaze, Noise Reduction, Color Noise, Blur), `masks` from `buildMaskPasses(masks_, geoFrame())` (only if there are masks), and `film` from `filmFromAdj(values_)` (Vignette and Grain: global, applied after the masks).
 
 ### `render_params.hpp`
 `RenderParams` and `MaskPass`: everything the per-pixel pipeline needs, frozen into one small copyable value. Built from the edit state in O(256), so the UI thread builds one and hands a copy to a worker; the worker never touches the `AdjustmentSet`, which the UI thread keeps mutating. No pixels, no UI.
@@ -1170,25 +1170,6 @@ Pixel-buffer operations on a `CanvasImage` (RGBA8): crop, rotate by quarter turn
 
 ---
 
-### `wide_chain.hpp`
-The 16-bit twin of the editor's picture chain. The editor holds original -> oriented -> rotated (straightened) -> source (cropped), built by `orientImage` / `rotateArbitrary` / `cropImage`, all RGBA8. A picture that really has more than 8 bits (a 16-bit PNG) also gets a twin of every stage as `Image16`, built from the 16-bit original by the **same operations with the same arguments**, so each twin stage has exactly the size of its 8-bit namesake. The 8-bit chain stays what every tool measures against (the histogram, scopes, white-balance picker, Auto Tone, the mask tools). The twin only feeds the render: the full-resolution render and the drag preview (`previewBase16`) start from it, and the neighbor effects read it directly (see `render_core.hpp`). A twin stage is **null when the file is 8-bit**.
-
-These functions mirror, line for line, what `EditorState::syncSource` and `runGeometryJob` do for the 8-bit chain, so the two cannot drift apart.
-
-**Depends on:** `geometry.hpp`, `image16.hpp`, `raster_ops.hpp` (its `Image16` forms of `orientImage`, `rotateArbitrary` and `cropImage`). Needs LiteUI only through `raster_ops.hpp`. **Test:** `cases/wide_chain.inc` (checks sizes and content against the 8-bit chain).
-
-**`namespace wide_chain`**, with `using Wide = std::shared_ptr<Image16>`:
-
-**`inline Wide oriented(const Wide &original, const Orient &o)`**: `orientImage(original, o)`. The identity orientation returns `original` **itself** (no copy). Null in, null out.
-
-**`inline Wide rotated(const Wide &oriented, float angle, bool expand, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**
-- An angle of exactly 0 returns `oriented` itself (no copy); otherwise `rotateArbitrary`. Null in, null out.
-- Gotcha: with `latest` / `gen` it can be superseded, which gives **null from a non-null input**. A caller that needs to tell "no twin" from "cancelled" checks its input first (`runGeometryJob` does).
-
-**`inline Wide cropped(const Wide &rotated, const CropRect &crop)`**: an empty crop returns `rotated` itself; otherwise `cropImage`. Null in, null out.
-
----
-
 ## Masks
 
 ### `mask.hpp`
@@ -1627,17 +1608,17 @@ Segment-Anything-style segmentation through ONNX Runtime (MobileSAM). Everything
 ## Rendering
 
 ### `render.hpp`
-The synchronous convenience entry for rendering an `AdjustmentSet`. The pixel pass itself lives in [`render_core.hpp`](#render_corehpp) (the float pipeline the app uses) and [`render_bytes.hpp`](#render_byteshpp) (the old byte pipeline, kept as a test reference); `renderWith` and `applyMaskToBlock` are documented there. (Needs LiteUI for `CanvasImage`.)
+The synchronous convenience entry for rendering an `AdjustmentSet`. The pixel pass itself lives in [`render_core.hpp`](#render_corehpp) (the float pipeline the app uses) and [`render_bytes.hpp`](#render_byteshpp) (the old byte pipeline, kept as a test reference); `renderToDisplay`, `renderToImage16` and `applyMaskToBlock` are documented there. (Needs LiteUI for `CanvasImage`.)
 
-**Depends on:** `adjustment_set.hpp`, `render_core.hpp`. **Tests:** `cases/render.inc`; `cases/lut_render.inc` renders everything through `renderAdjusted`.
+**Depends on:** `adjustment_set.hpp`, `render_core.hpp`. **Tests:** `cases/render.inc`; `cases/lut_render.inc` renders everything through the test-only `renderAdjusted(set, CanvasImage)` of `tests/render_fixture.hpp`, which widens and calls the real entry points.
 
 **Functions**
 
-**`inline std::shared_ptr<CanvasImage> renderAdjusted(const AdjustmentSet &set, const CanvasImage &original)`**
-- The simple synchronous entry point: `renderWith(original, set.buildRenderParams())`. Non-destructive; always starts from `original`'s untouched pixels. Big images go through the render worker instead.
+**`inline std::shared_ptr<CanvasImage> renderAdjusted(const AdjustmentSet &set, const Image16 &original)`**
+- The simple synchronous entry point: `renderToDisplay(original, set.buildRenderParams())`. Non-destructive; always starts from `original`'s untouched pixels. Big images go through the render worker instead.
 
 ### `render_core.hpp`
-The pixel pass **in float**: tone tables → color pass → neighbor effects → masks → Vignette and Grain, in blocks of rows that a background render can abandon. This is the pipeline the app, the workers and the golden test call (through `renderWith`). (Needs LiteUI for `CanvasImage`.)
+The pixel pass **in float**: tone tables → color pass → neighbor effects → masks → Vignette and Grain, in blocks of rows that a background render can abandon. This is the pipeline the app and the workers call (through `renderToDisplay` and `renderToImage16`); the golden test reaches it through the test helper in `tests/render_fixture.hpp`. (Needs LiteUI for `CanvasImage`.)
 
 A block of rows is loaded from the source (RGBA8 or RGBA 16-bit) into float **levels** (0..255, the unit every constant of the passes is written in), goes through every stage as floats, and is **rounded once**, when it is stored into the result. The byte pipeline (`render_bytes.hpp`) rounded after the tone sliders, the color pass, every neighbor pass, every mask and the film effects. Where that code clamped to 0..255 so does this (after the color pass, inside every neighbor pass, after each mask's color pass), so highlights cannot run past white between stages.
 
@@ -1672,10 +1653,10 @@ For a picture that started as 8-bit the result is the old result up to the round
   4. Blend back **in float**: `w = (invert ? 1 − w : w) × amount`; each channel becomes `a + (b − a)·w`. Pixels with `w <= 0` are skipped. No rounding or clamp here.
 - Replaces the byte version `applyMaskToBlockBytes`.
 
-**`template <class SrcImg, class OutImg> inline std::shared_ptr<OutImg> renderPipeline(const SrcImg &src, const CanvasImage *view8, const RenderParams &rp, const std::atomic<uint64_t> *latest, uint64_t gen)`**
+**`template <class SrcImg, class OutImg> inline std::shared_ptr<OutImg> renderPipeline(const SrcImg &src, const RenderParams &rp, const std::atomic<uint64_t> *latest, uint64_t gen)`**
 - Inputs: `SrcImg` is `CanvasImage` or `Image16`; `OutImg` is what is produced (`CanvasImage` for the screen, `Image16` for a 16-bit export). `src` is **never modified**. `latest` / `gen`: the usual cancellation pair (`latest` may be null).
 - Returns: a new `W × H` picture, or **null if cancelled** (between blocks, or while building the neighbor planes). An empty source, or one whose `pixels` is shorter than `W * H * 4`, returns an empty / zero-filled picture of the same size, not null.
-- **`view8`:** **not used any more.** The neighbor effects used to measure an 8-bit view of a 16-bit source; they now read the source itself, at its own precision (RGBA8 or 16-bit, `SrcTraits`). Their planes are cached per buffer address, so a source that lives as long as a slider drag keeps them cached (a null `view8` is no longer slower). The parameter stays so callers that pass a view keep compiling.
+- The neighbor effects read the source itself, at its own precision (RGBA8 or 16-bit, `SrcTraits`). Their planes are cached per buffer address, so a source that lives as long as a slider drag keeps them cached.
 - Order per block of 128 rows: load samples to levels (`samplesToLevels`) → tone (float tables `rp.toneF`, else `rp.luts` through `applyByteLuts`; skipped when `rp.toneF->identity`; with no float tables the byte tables are **always** applied, even if they are the identity) → color pass (`applyColorPassF` then `clampRgb`, only if `rp.color.active`) → neighbor effects (`neighbor_fx::apply`, if `rp.fx.any()`) → each mask (`applyMaskToBlock`) → Vignette and Grain (`film_fx::applyF`, if any; global only, on the finished pixel) → round once into the output (`levelsToSamples`).
 - How it works:
   - Masks are resolved against **this** image's size (`prepareComposite`), so preview and full-size renders agree. Vignette and Grain likewise (`film_fx::prepare`), and are handed the index of a block's first pixel (`off / 4`), so a block gives the same pixels as the whole picture in one go.
@@ -1684,13 +1665,9 @@ For a picture that started as 8-bit the result is the old result up to the round
 
 **Entry points** (global, not in `render_core`)
 
-**`inline std::shared_ptr<CanvasImage> renderWith(const CanvasImage &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: an 8-bit picture in, an 8-bit picture out. The signature the app, the workers and the golden test have always called. Null if cancelled.
+**`inline std::shared_ptr<CanvasImage> renderToDisplay(const Image16 &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a picture to RGBA8 for the screen: what every render of the editor goes through (the full-resolution render, the drag preview, the geometry job).
 
-**`inline std::shared_ptr<CanvasImage> renderToDisplay(const Image16 &src, const CanvasImage *view8, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a 16-bit picture to RGBA8 for the screen. `view8` is not used (may be null).
-
-**`inline std::shared_ptr<Image16> renderToImage16(const Image16 &src, const CanvasImage *view8, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a 16-bit picture to 16 bits (a 16-bit export): the same pipeline, rounded to 16 bits once.
-
-**`inline std::shared_ptr<Image16> renderToImage16(const CanvasImage &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: an RGBA8 picture to 16 bits. A heavy edit of an 8-bit photo then comes out as smooth gradients instead of re-quantized steps (a 16-bit PNG export).
+**`inline std::shared_ptr<Image16> renderToImage16(const Image16 &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a picture to 16 bits (a 16-bit export): the same pipeline, rounded to 16 bits once.
 
 ### `render_bytes.hpp`
 The **original byte pipeline** (RGBA8 in, a byte table per slider stage, every pass rounding to a byte), kept verbatim as `renderWithBytes`. **The app does not use it any more**: `renderWith` in `render_core.hpp` is the float pipeline. It stays as the reference the tests compare the float pipeline against, and can be deleted once the new golden file has been recorded. (Needs LiteUI for `CanvasImage`.)
@@ -2308,18 +2285,18 @@ The one place that knows how a picture file is opened. The editor's decode job, 
 **Depends on:** `liteui.hpp` (`probeFile`, `decodeFile`), `file_utils.hpp` (`fsPath`), `geometry.hpp` (`Orient`), `image16.hpp`, `image16_convert.hpp` (`narrowImage`), `raster_ops.hpp` (`orientImage`), `image_codec16.hpp`. **Test:** `cases/image_source.inc` (real files).
 
 **Types**
-- `enum class Depth { Narrow, Wide }`: 8 bits per channel (the 8-bit chain is the whole picture) or more (an `Image16` twin carries the precision).
-- `struct Opened { std::shared_ptr<CanvasImage> image; std::shared_ptr<Image16> wide; }`: `image` is the 8-bit form, upright (null only for a Wide file opened with `want8 = false`); `wide` is set for a Wide file only.
+- `enum class Depth { Narrow, Wide }`: 8 bits per channel or more. Informational: the editor and the export do not branch on it, because every file is opened as an `Image16`.
+- `struct Opened { std::shared_ptr<Image16> image; }`: the upright picture, 16 bits per channel, never null in a returned `Opened`.
 
 **Functions**
 - `bool pngIsTruncated(const std::string &path)`: true for a file that starts with the PNG signature but ends before its `IEND` chunk (a failed copy or download): LiteUI's chunk walk from the start of the file reaches the end of the file before `IEND`, or the file is 8..28 bytes long (cut inside its IHDR, which LiteUI's probe can't read at all). Why: WIC (Windows) used to hand back a picture with the missing rows blank for such a file, which would be edited and exported as if whole; LiteUI now refuses it on both platforms, and this says so before a decode is started and in Literoom's words. Bytes after `IEND` are tolerated. A file that is not a PNG, can't be read, has a complete but damaged header, or has a bad chunk CRC is **not** truncated as far as this check can tell (the decoder reports what is wrong with it). `openUpright`, `uprightSize` and `decodeForThumb` all check it first and fail with `kTruncatedMessage`.
 - `kTruncatedMessage`: `"the PNG file is incomplete (it ends before its last chunk)"`, the `*errorOut` text of those failures.
 - `Depth depthOf(const std::string &realPath)`: from the file's header (`probeFile`), not its extension. Today only a PNG whose header says 16 bits is Wide. Unreadable or unrecognized files are Narrow (the decoder then reports what is wrong). A truncated 16-bit PNG still says Wide, because its header does.
-- `std::optional<Opened> openUpright(const std::string &realPath, const Orient &orient, bool want8, std::string *errorOut = nullptr)`: reads the header, then decodes the file **once**. A Wide file is read at full precision straight into an `Image16` (`decodeImage16`) and turned upright into `wide`; with `want8` its 8-bit form (`narrowImage`) is made too. A Narrow file is read with `liteui_image::decodeFile` and gives `image` only. There is **no second attempt** through another decoder any more (the 16-bit and the 8-bit read are the same LiteUI decoder, so a retry would fail the same way); the editor and the export call this same function, so they agree on what a file is. The picture exists once while it is read (24 MP 16-bit PNG: peak about 190 MB; `want8` adds the 96 MB 8-bit form). `nullopt` with `*errorOut` set when nothing could be read. `realPath` is a virtual copy's *picture file* (`vcImageOf`), not the copy's own path.
+- `std::optional<Opened> openUpright(const std::string &realPath, const Orient &orient, std::string *errorOut = nullptr)`: reads the header, then decodes the file **once**, and always returns an `Image16`. A Wide file is read at full precision straight into an `Image16` (`decodeImage16`) and turned upright. A Narrow file is read with `liteui_image::decodeFile`, turned while it is still 8-bit (half the memory), then widened with `widenImage` (`v * 257`, exact: narrowing it gives the file's bytes back). There is **no second attempt** through another decoder; the editor and the export call this same function, so they agree on what a file is. 24 MP peaks: about 190 MB for a 16-bit PNG, about 100 MB while an 8-bit file is read plus 192 MB for its widened form (the 8-bit copy is released as soon as it is widened). `nullopt` with `*errorOut` set when nothing could be read. `realPath` is a virtual copy's *picture file* (`vcImageOf`), not the copy's own path.
 - `bool uprightSize(const std::string &realPath, const Orient &orient, int *w, int *h, std::string *errorOut = nullptr)`: the size once upright (a quarter turn swaps the sides), read from the file's **header**: no pixels are decoded. A truncated PNG is refused. A picture whose header is fine but whose data is corrupt reports its size here and fails when it is opened. A header LiteUI's probe can't read (for example a JPEG whose frame header holds no height), or a side beyond `INT_MAX`, falls back to a full `decodeFile`, which is what this function always did; a file that fails that too gives `false` with the decoder's message.
 - `std::optional<CanvasImage> decodeForThumb(const std::string &realPath, std::string *errorOut = nullptr)`: what a thumbnail is made from: always 8-bit, **not** turned (`ThumbWorker` turns it with its own orientation function). A Wide file is narrowed to the nearest byte, the same rule as `narrowImage`, so the filmstrip shows the same 8-bit values as the editor (it used to show the plain 8-bit decode, up to 1 level off on a 16-bit PNG). The narrowing happens **while the file is read** (`DecodeOptions::to8bit`: libpng narrows each row as it decodes, so the 16-bit picture is never held; on Windows WIC still hands over 16-bit samples, but they are pulled in bands of about 1 MB and narrowed into the 8-bit picture as they arrive). **Memory:** the same as for an 8-bit file (measured on Linux, 24 MP: peak about 97 MB).
 
-**Callers:** `runDecodeJob` (`workers/decode_job.hpp`: `want8 = true`), `exportPicture` (`export_worker.hpp`: `want8 = false`, only the twin that is needed is kept alive), `syncOne` in `workers/sync_job.hpp` (`uprightSize`), `ThumbWorker` (`decodeForThumb`).
+**Callers:** `runDecodeJob` (`workers/decode_job.hpp`), `exportPicture` (`export_worker.hpp`), `syncOne` in `workers/sync_job.hpp` (`uprightSize`), `ThumbWorker` (`decodeForThumb`).
 
 ### `exif.hpp`
 JPEG metadata with no dependencies: the EXIF orientation tag, carrying a source JPEG's EXIF block and ICC profile into a re-encoded one, and the camera data the Info pane shows (make, model, lens, ISO, shutter, aperture, focal length, date taken) with the functions that turn it into display text. Everything is in `namespace exif`. Every read is bounds-checked, so a damaged or hostile file yields "no metadata" rather than reading out of range.
@@ -2460,7 +2437,7 @@ Glue between `file_utils.hpp`, `virtual_copy.hpp`, `exif.hpp` and `geometry.hpp`
 
 **Types**
 - `struct WorkerCancel`
-  - `const std::atomic<uint64_t> *latest` and `uint64_t gen`: the raw atomic and this job's generation, so existing cancellable routines (`renderWith`, `rotateArbitrary`, `segmentObjectWand`) keep their `(const std::atomic<uint64_t>* latest, uint64_t gen)` parameters. Pass `c.latest, c.gen`.
+  - `const std::atomic<uint64_t> *latest` and `uint64_t gen`: the raw atomic and this job's generation, so existing cancellable routines (`renderToDisplay`, `rotateArbitrary`, `segmentObjectWand`) keep their `(const std::atomic<uint64_t>* latest, uint64_t gen)` parameters. Pass `c.latest, c.gen`.
   - `bool cancelled() const`: true once a newer `submit()`/`invalidate()`/`shutdown()` has superseded this job.
 - `template <class Job, class Value> class LatestWorker`, with aliases `JobType`, `Result` (= `Value`), `Cancel` (= `WorkerCancel`), `Exception` (= `std::exception_ptr`), and
   `using JobFn = std::function<std::optional<Value>(Job &&, Cancel)>`: runs on the worker thread. Return `std::nullopt` to say "abandoned" (nothing is parked or notified). A job that can't be cancelled simply always returns a value (a failure value, if need be). A job may also throw (see the protocol).
@@ -2499,11 +2476,11 @@ Opening a file: the background decode job. Decoding a big PNG/JPEG takes long en
 
 **Types**
 - `struct DecodeJob { std::string path; }`: the picture's path (a copy's `|vc<n>` path included).
-- `struct DecodeResult { std::string path; std::optional<CanvasImage> image; std::string error; std::shared_ptr<Image16> wide; }`: `image` is empty on failure (for a 16-bit file it is the 8-bit form); `error` is the library's message when `image` is empty; `wide` is a 16-bit PNG at full precision, upright, and null for every other file.
+- `struct DecodeResult { std::string path; std::shared_ptr<Image16> image; std::string error; }`: `image` is the upright picture (a 16-bit PNG at full precision, any other file widened exactly) and null on failure; `error` is the library's message when `image` is null.
 
 **`inline std::optional<DecodeResult> runDecodeJob(DecodeJob &&job, WorkerCancel)`**
 - Always returns a value, never `nullopt`: a decode can't be cancelled part-way (the image libraries have no cancel hook), so a second request queues behind a running decode and the first file's result is simply dropped when it finishes.
-- Decodes `vcImageOf(path)` (a copy decodes its picture) with `image_source::openUpright(real, exifOrientationOf(real), /*want8=*/true, &r.error)`. The camera's rotation is applied here, once: from then on the picture is upright everywhere (editor, masks, saved edits, export). A 16-bit file is read at full precision into `wide`, and its 8-bit form (what the tools measure) is made from it.
+- Decodes `vcImageOf(path)` (a copy decodes its picture) with `image_source::openUpright(real, exifOrientationOf(real), &r.error)`. The camera's rotation is applied here, once: from then on the picture is upright everywhere (editor, masks, saved edits, export). The result is one `Image16` whatever the file was.
 - If the file opened but holds no picture and no message was given, `error` is *"couldn't open it"*.
 - **Failure handling.** A decode that throws must not become an exception on the UI thread (`LatestWorker` would park it and rethrow it from `collect()`, where the open-file code expects an ordinary "couldn't open it" result). So the job catches it and reports it like every other failure: `image` and `wide` are reset and `error` is *"not enough memory to open this picture"* for `std::bad_alloc`, the exception's `what()` (*"unexpected error"* if empty) for any other `std::exception`, and *"unexpected error"* for anything else. The previously open picture stays open.
 
@@ -2513,31 +2490,31 @@ Opening a file: the background decode job. Decoding a big PNG/JPEG takes long en
 ### `render_job.hpp`
 The render worker's job: the full-resolution pixel pass, run off the UI thread so releasing a slider on a 24-megapixel photo doesn't freeze the window. Pure: no `state`, no LiteUI calls beyond `CanvasImage`. Its only inputs are an immutable source image and a `RenderParams` copy; its only output is the result `LatestWorker` parks. Because nothing here defines an object, any file may include it. The UI-thread glue (`adoptFullRender`, `collectFullRender`, ...) stays in `app/render_update.hpp`. Moved out of `app/render_worker.hpp`.
 
-**Depends on:** `image16.hpp`, `render_params.hpp`, `render.hpp` (`renderWith`, `renderToDisplay`), `latest_worker.hpp`, `liteui.hpp`. **Test:** no case of its own (the render functions it calls are covered by `cases/render.inc`). **Thread model:** worker thread. The one `RenderWorker` lives in `Workers`.
+**Depends on:** `image16.hpp`, `render_params.hpp`, `render.hpp` (`renderToDisplay`), `latest_worker.hpp`, `liteui.hpp`. **Test:** no case of its own (the render functions it calls are covered by `cases/render.inc`). **Thread model:** worker thread. The one `RenderWorker` lives in `Workers`.
 
 **Types**
-- `struct RenderJob { std::shared_ptr<const CanvasImage> src; RenderParams params; std::shared_ptr<const Image16> src16; }`: `src16` is the 16-bit twin of `src` (`EditorState::source16`), if the picture has one: the render starts from it and reads it for the neighbor effects too, and `src` is then only its 8-bit view (what the tools measure). **`src` must never be modified after the job is submitted** (the editor's source images are replaced, never edited in place). `src` is dereferenced when `src16` is null, so it must not be null then.
+- `struct RenderJob { std::shared_ptr<const Image16> src; RenderParams params; }`: `src` is `EditorState::source`. **`src` must never be modified after the job is submitted** (the editor's source images are replaced, never edited in place).
 - `struct RenderResult { std::shared_ptr<CanvasImage> image; }`.
 
-**`inline std::optional<RenderResult> runRenderJob(RenderJob &&job, WorkerCancel c)`**: `renderToDisplay(*src16, src.get(), params, c.latest, c.gen)` when there is a 16-bit twin, else `renderWith(*src, params, c.latest, c.gen)`. The running render polls the generation and abandons itself within a few milliseconds of being superseded, so jobs are never queued up. Returns `nullopt` when abandoned (superseded). A render that throws is stored by `LatestWorker` and rethrown from `collect()`; `collectFullRender` catches it there.
+**`inline std::optional<RenderResult> runRenderJob(RenderJob &&job, WorkerCancel c)`**: `renderToDisplay(*src, params, c.latest, c.gen)`; a null `src` returns `nullopt`. The running render polls the generation and abandons itself within a few milliseconds of being superseded, so jobs are never queued up. Returns `nullopt` when abandoned (superseded). A render that throws is stored by `LatestWorker` and rethrown from `collect()`; `collectFullRender` catches it there.
 
 **`using RenderWorker = LatestWorker<RenderJob, RenderResult>`**
 
 ### `geometry_job.hpp`
 The geometry worker's job: the same pipeline `syncSource()` + `renderAdjusted` run synchronously (orient -> straighten -> crop -> render), off the UI thread, so clicking Rotate or Straighten's nudge buttons on a 24-megapixel image doesn't freeze the window. Pure (no `state`); the UI-thread glue (`geometryDirty`, `submitGeometryJob`, `adoptGeometryBundle`, ...) stays in `app/geometry_worker.hpp`. Moved out of that header.
 
-**Depends on:** `geometry.hpp`, `image16.hpp`, `raster_ops.hpp` (`orientImage`, `rotateArbitrary`, `cropImage`, `makePreviewBase`), `wide_chain.hpp`, `render_params.hpp`, `render.hpp`, `latest_worker.hpp`, `liteui.hpp`. **Test:** no case of its own (the stages it calls are covered by `cases/raster_ops.inc` and `cases/wide_chain.inc`). **Thread model:** worker thread. The one `GeometryWorker` lives in `Workers`.
+**Depends on:** `geometry.hpp`, `image16.hpp`, `raster_ops.hpp` (`orientImage`, `rotateArbitrary`, `cropImage`, `makePreviewBase`), `render_params.hpp`, `render.hpp`, `latest_worker.hpp`, `liteui.hpp`. **Test:** no case of its own (the stages it calls are covered by `cases/raster_ops.inc`). **Thread model:** worker thread. The one `GeometryWorker` lives in `Workers`.
 
 **Why the whole pipeline every time.** Same thread model and cancellation contract as the render worker, with one real difference: the render worker only re-renders pixels for a source that hasn't changed, so it can start from `state.source`. A geometry job might be changing the source itself, so it always rebuilds the **whole** pipeline from `original`, even a job that only changed the crop redoes an unchanged straighten. That wastes some work when the angle is non-zero and only the crop is edited afterwards, but keeps a job a pure function of its inputs, with nothing that can drift out of sync; the cost is latency on a background thread, never a UI freeze. `original` must never be modified afterwards.
 
 **Types**
-- `struct GeometryBundle`: exactly the geometry-derived `EditorState` fields, adopted as **one atomic swap** on the UI thread so the picture, its document size and the crop selection always change together. Fields: `oriented` + `orientedFor` (the `Orient` it was made for) + `orientedPreview`; `rotated` + `rotatedAngle` + `rotatedExpand`; `source` + `sourceCrop`; `previewBase`; `previewBase16` (the 16-bit twin of `previewBase`, null for an 8-bit file or a small picture); `image` (the rendered result); and the 16-bit twins `oriented16`, `rotated16`, `source16` (null for an 8-bit file).
+- `struct GeometryBundle`: exactly the geometry-derived `EditorState` fields, adopted as **one atomic swap** on the UI thread so the picture, its document size and the crop selection always change together. Fields: `oriented` + `orientedFor` (the `Orient` it was made for) + `orientedPreview`; `rotated` + `rotatedAngle` + `rotatedExpand`; `source` + `sourceCrop`; `previewBase`; `image` (the rendered result, 8-bit). Every stage is an `Image16`.
 - `struct GeometryResult { GeometryBundle bundle; }`.
-- `struct GeometryJob { std::shared_ptr<CanvasImage> original; Orient orient; float angle = 0; bool expand = false; CropRect crop; RenderParams renderParams; std::shared_ptr<Image16> original16; }`: `original` is non-const only because `orientImage`'s identity case and the rest of the chain are written in terms of that `shared_ptr` type, never a license to mutate it. `original16` is the 16-bit twin of `original`, if the picture has one.
+- `struct GeometryJob { std::shared_ptr<Image16> original; Orient orient; float angle = 0; bool expand = false; CropRect crop; RenderParams renderParams; }`: `original` is non-const only because `orientImage`'s identity case and the rest of the chain are written in terms of that `shared_ptr` type, never a license to mutate it.
 
 **`inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job, WorkerCancel c)`**
 - Checked for cancellation between every stage and, by row/block, inside the two per-pixel passes (`rotateArbitrary`, the render), so a superseded job abandons within a few milliseconds. Returns `nullopt` when abandoned.
-- Stages, in order: `orientImage` (identity: no copy) -> `makePreviewBase` of the oriented picture (`orientedPreview`) -> straighten (`angle == 0`: `rotated` is `oriented` itself; else `rotateArbitrary(..., expand, latest, gen)`, null meaning abandoned) -> crop (empty crop: `source` is `rotated`; else `cropImage`) -> **if `original16`:** the same chain through `wide_chain::oriented` / `rotated` / `cropped` (a null `rotated16` means abandoned mid-straighten) -> `previewBase` and `previewBase16` -> the render: `renderToDisplay(*source16, source.get(), ...)` for a 16-bit picture, else `renderWith(*source, ...)`, null meaning abandoned.
+- Stages, in order: `orientImage` (identity: no copy) -> `makePreviewBase` of the oriented picture (`orientedPreview`) -> straighten (`angle == 0`: `rotated` is `oriented` itself; else `rotateArbitrary(..., expand, latest, gen)`, null meaning abandoned) -> crop (empty crop: `source` is `rotated`; else `cropImage`) -> `previewBase` -> the render: `renderToDisplay(*source, ...)`, null meaning abandoned.
 - Does not catch exceptions: like the render job, a throw is parked by `LatestWorker` and rethrown from `collect()`.
 
 **`using GeometryWorker = LatestWorker<GeometryJob, GeometryResult>`**
@@ -2552,14 +2529,14 @@ Engines: MobileSAM through `sam::Segmenter`, with the color-grow wand `segmentOb
 **Constants:** `kSamSoftness` (`float`) = 2.0: the logit -> coverage steepness (edge softness).
 
 **Types**
-- `struct SegmentRequest { std::shared_ptr<const CanvasImage> image; uint64_t imageKey = 0; std::vector<ObjectPrompt> prompts; int maskIdx = -1, part = -1; bool prefetch = false; }`: `image` is the untouched original; `imageKey` is `state.imageSerial` (the encoder's cache key); `prompts` are fractions of the original picture; `maskIdx` / `part` say where the result goes; `prefetch` means encode only (warm the model), no result map.
+- `struct SegmentRequest { std::shared_ptr<const Image16> image; uint64_t imageKey = 0; std::vector<ObjectPrompt> prompts; int maskIdx = -1, part = -1; bool prefetch = false; }`: `image` is the untouched original; `imageKey` is `state.imageSerial` (the encoder's cache key); `prompts` are fractions of the original picture; `maskIdx` / `part` say where the result goes; `prefetch` means encode only (warm the model), no result map.
 - `struct SegmentResult { SegmentRequest req; std::shared_ptr<const ObjectMap> map; std::string error; }`: `req` comes back with `image` dropped (prompts and target kept); `map` is null on failure.
 
 **`inline std::string samModelDir()`**: where the models are: `$LITEROOM_MODELS` if set and non-empty, else a `models` folder next to the executable (the path from `GetModuleFileNameW` on Windows, converted from UTF-16 to UTF-8 with `WideCharToMultiByte` so non-ASCII folder names survive, and joined with `\models`; `/proc/self/exe` and `/models` elsewhere), else the relative `"models"` when the executable's path can't be read.
 
 **`class SamEngine`** (non-copyable)
 - **`std::string info() const`**: which engine is active, for the Object panel's label (the UI thread polls it; guarded by a mutex). `"Engine: loads on first use"` until the first job, then `"Engine: MobileSAM"` or `"Engine: basic color grow (<reason>; looked in <dir>)"`.
-- **`std::shared_ptr<const ObjectMap> segment(const CanvasImage &img, uint64_t key, const std::vector<ObjectPrompt> &prompts, std::string *err, const std::atomic<uint64_t> *latest, uint64_t gen)`**: worker thread only. Loads the backend on first use. With no usable model it returns null for a prefetch and otherwise `segmentObjectWand(...)`. With SAM: encodes the picture if `key` isn't the one the encoder already holds, then returns null with no error for a prefetch (no prompts) or when superseded while encoding; otherwise decodes the prompts and returns an `ObjectMap` (`w`, `h`, `id = nextObjectMapId()`, coverage `a[i] = lround(255 / (1 + exp(-logit * kSamSoftness)))`, i.e. a soft edge). Null with `*err` set when encode or decode fails.
+- **`std::shared_ptr<const ObjectMap> segment(const Image16 &img, uint64_t key, const std::vector<ObjectPrompt> &prompts, std::string *err, const std::atomic<uint64_t> *latest, uint64_t gen)`**: worker thread only. Loads the backend on first use. With no usable model it returns null for a prefetch and otherwise `segmentObjectWand(...)`. With SAM: encodes the picture if `key` isn't the one the encoder already holds, then returns null with no error for a prefetch (no prompts) or when superseded while encoding; otherwise decodes the prompts and returns an `ObjectMap` (`w`, `h`, `id = nextObjectMapId()`, coverage `a[i] = lround(255 / (1 + exp(-logit * kSamSoftness)))`, i.e. a soft edge). Null with `*err` set when encode or decode fails. The segmenters work on 8-bit samples, so the `Image16` is narrowed here, on the worker, only when something reads it: SAM once per picture (the 8-bit copy is dropped after the encode), the wand on every selection (its copy is kept while that picture is the one in use). A `CanvasImage` overload does the work itself.
 - **Loading** tries `mobile_sam.encoder.onnx` and `mobile_sam.decoder.onnx` in `samModelDir()`. A load that **throws** (the ONNX runtime reports a bad or missing model that way) is the same as one that returns false: SAM is unavailable, the wand takes over, and the reason is in the label. Left to propagate, the backend would stay "untried" and every later job would retry the load and fail again.
 - **Encoding.** The encoder's cache key is cleared **before** the call and set only after it succeeds. A throw or a failure part-way leaves the encoder in an unknown state, and a stale key would let the next job for the previous picture skip the encode and decode against it.
 
@@ -2639,14 +2616,12 @@ The chain is the geometry worker's: orient -> straighten -> crop, from the untou
 
 **Functions**
 
-**`inline bool renderForExport(std::shared_ptr<CanvasImage> original, const ExportGeometry &g, const RenderParams &rp, bool want16, const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)`**: renders an 8-bit original. `want16` false gives `out->img8` via `renderWith`; true gives `out->img16` via `renderToImage16(source, rp, ...)` (the source is its own 8-bit view).
-
-**`inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeometry &g, const RenderParams &rp, bool want16, const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)`**: renders a 16-bit original. `want16` false gives `out->img8` via `renderToDisplay`; true gives `out->img16` via `renderToImage16`. Both pass a **null** `view8`, which costs nothing: the neighbor effects read the source at its own precision now (see `render_core.hpp`), so no 8-bit view is made.
+**`inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeometry &g, const RenderParams &rp, bool want16, const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)`**: renders an original (an `Image16`: a 16-bit PNG at full precision, any other file widened exactly) after `buildSource` (orient, straighten, crop). `want16` false gives `out->img8` via `renderToDisplay`; true gives `out->img16` via `renderToImage16`. The neighbor effects read the source at its own precision (see `render_core.hpp`).
 
 - Both overloads: `latest` / `gen` are the usual cancellation pair (`latest` may be null). Returns **false when superseded**, or when the render produced nothing; `*out` then holds no picture (it is reset to empty once the geometry is built, and left untouched if the geometry itself was superseded). True means exactly one of `out->img8` / `out->img16` is set. `out` must not be null.
 - The caller's `original` is taken by value and **moved** in, never modified; when the geometry does nothing (identity orientation, angle 0, empty crop) the render reads the original directly, with no copy.
 
-**`export_render_detail::buildSource`** (template, internal): orient -> straighten (`rotateArbitrary`, only when `angle != 0`) -> crop (only when `crop` is not empty). Each intermediate is released as soon as the next step has what it needs, to keep the peak memory low (the biggest cost of exporting a large picture). Returns null when `rotateArbitrary` saw `latest != gen`. It is the same chain as `wide_chain.hpp` and the geometry worker.
+**`export_render_detail::buildSource`** (template, internal): orient -> straighten (`rotateArbitrary`, only when `angle != 0`) -> crop (only when `crop` is not empty). Each intermediate is released as soon as the next step has what it needs, to keep the peak memory low (the biggest cost of exporting a large picture). Returns null when `rotateArbitrary` saw `latest != gen`. It is the same chain as the geometry worker's and `syncSource`'s.
 
 ### `export_worker.hpp`
 Batch export: `exportPicture` renders one picture from its own saved edits and writes it, and `ExportWorker` runs a queue of them off the UI thread. A first-in-first-out queue with **no generations** (like `ThumbWorker`) that can be cancelled. (Needs LiteUI's decoder and encoders.)
@@ -2676,7 +2651,7 @@ Batch export: `exportPicture` renders one picture from its own saved edits and w
 
 **`inline ExportOutcome exportPicture(const std::string &path, const ExportSettings &s, std::set<std::string> &used, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**
 - The whole pipeline for one picture, a pure function of its inputs (see [threading.md](threading.md#the-export-worker-is-a-cancellable-fifo-of-whole-pipelines)):
-  1. **Decode** `vcImageOf(path)` with `image_source::openUpright` (`want8 = false`). A PNG whose header says 16 bits is read at full precision and stays 16-bit; everything else (JPEG, 8-bit PNG) stays 8-bit. A file that can't be read (missing, truncated, corrupt) fails here with the message the editor shows for it: both open a file through the same `openUpright`. The EXIF rotation is applied, which gives the upright "original" the saved edits are stored against.
+  1. **Decode** `vcImageOf(path)` with `image_source::openUpright`. Every file comes back as one `Image16` (a 16-bit PNG at full precision, anything else widened exactly). A file that can't be read (missing, truncated, corrupt) fails here with the message the editor shows for it: both open a file through the same `openUpright`. The EXIF rotation is applied, which gives the upright "original" the saved edits are stored against.
   2. **Edits:** load them into a **local** `AdjustmentSet` with `exportLoadEdits`, then freeze `buildRenderParams()`.
   3. **Render:** `renderForExport` (see [`export_render.hpp`](#export_renderhpp)) does orient -> straighten -> crop -> render from the untouched original, with `want16 = !s.jpeg && s.png16`. So a 16-bit source written as JPEG or 8-bit PNG is rendered down to 8 bits, and an 8-bit source with `png16` on is rendered to 16 bits.
   4. **Size:** `fitLongEdge` gives the final size (never enlarging). For a JPEG, `liteui_image::jpegSizeOk` is checked on that **final** size, **before** the resize; then `ExportPixels::resizeToLongEdge`.
@@ -2697,7 +2672,7 @@ Batch export: `exportPicture` renders one picture from its own saved edits and w
 - **`~ExportWorker()`**: calls `shutdown()`.
 - **`void setNotify(std::function<void()> fn)`**: called **on the worker thread** after each result is stored. May be called at any time: the worker copies it under the lock and calls the copy outside it, and the old callback is destroyed after the lock is released. A callback that throws is swallowed.
 - **`bool start(std::vector<std::string> paths, ExportSettings settings)`**: queues the batch (starting the thread on first use). False, with nothing changed, if `paths` is empty or a batch is still running. Everything that can run out of memory (the settings copy, the queue) is built **before** anything changes, so a failure leaves the worker as it was and `busy()` cannot get stuck. The set of used output names (`used`) is cleared here, so names are only de-duplicated within one batch (against each other, and against files already in the folder unless `overwrite`).
-- **`void cancel()`**: drops what is still queued (each picture gets a `cancelled` outcome, and is counted as done even if recording that outcome runs out of memory), bumps the epoch that `renderWith` and `rotateArbitrary` poll so the picture in flight is abandoned, and returns at once. A picture that had already been written stays written.
+- **`void cancel()`**: drops what is still queued (each picture gets a `cancelled` outcome, and is counted as done even if recording that outcome runs out of memory), bumps the epoch that `renderToDisplay` and `rotateArbitrary` poll so the picture in flight is abandoned, and returns at once. A picture that had already been written stays written.
 - **`bool busy() const`**: true from `start()` until every picture is counted (`done() == total()`). `size_t total() const` and `size_t done() const` give the progress.
 - **`std::vector<ExportOutcome> collect()`**: every outcome made since the last call, in the order they finished, and empties the list. **Call `busy()` first**: if it was already false, these are the last outcomes. Asking after `collect()` could miss a result that lands in between.
 - **`void shutdown()`**: clears the queue, abandons the picture in flight, requests stop and joins. Safe to call twice. It is for teardown: pictures still queued are simply dropped **without** an outcome (unlike `cancel()`); only the picture in flight still gets its (cancelled) outcome. The dropped pictures are counted as done (`done()` is set to `total()` after the join), so `busy()` is false afterwards and a new `start()` works again.
@@ -2709,17 +2684,17 @@ The LUTs pane's previews, made off the UI thread: each LUT of the library applie
 
 **Types**
 
-- **`struct LutPreviewJob { uint64_t serial; std::shared_ptr<const CanvasImage> base; RenderParams params; std::vector<LutEntry> items; }`**: `base` is the picture to preview on (null: no thumbnails, the files are still read); `params` its current look (its own LUT, if any, is replaced); `items` the files (name and path; truncated to `kLutMaxFiles`).
+- **`struct LutPreviewJob { uint64_t serial; std::shared_ptr<const Image16> base; RenderParams params; std::vector<LutEntry> items; }`**: `base` is the picture to preview on (null: no thumbnails, the files are still read); `params` its current look (its own LUT, if any, is replaced); `items` the files (name and path; truncated to `kLutMaxFiles`).
 - **`struct LutPreviewResult { uint64_t serial; std::string name, path; std::shared_ptr<const CanvasImage> thumb; uint64_t hash; int size; std::string warning, error; }`**: `thumb` is null when there is no picture, the file is unusable, or its preview could not be rendered (see Failure handling); `hash` and `size` are 0 and `error` is set (the loader's message, which names the file) when it could not be read; `warning` is `lutExpectationWarning`'s sentence or `""`.
 
 **`inline RenderParams lutPreviewParams(const RenderParams &in, const LutPass &lut)`**: the look a preview is rendered with: `in` with `color` replaced by `colorPassWithLut(in.color, lut)` and **without the neighbor effects** (`fx` and every mask's `fx` emptied). They are invisible at thumbnail size, and leaving them out means a preview never touches the shared detail-plane cache the main render uses. Everything else is kept: tone, curves, color, Mixer, grading, Filters, masks, Vignette and Grain. A function of its own so the tests build the same reference.
 
 **`class LutPreviewWorker`**
-- **`void submit(LutPreviewJob job)`**: replaces whatever is waiting or running. The picture in flight is abandoned (`renderWith` polls the generation, so a thumbnail stops within a few rows) and results of the replaced job that were not collected are dropped: **nothing of an earlier job is delivered once `submit` has returned**.
+- **`void submit(LutPreviewJob job)`**: replaces whatever is waiting or running. The picture in flight is abandoned (`renderToDisplay` polls the generation, so a thumbnail stops within a few rows) and results of the replaced job that were not collected are dropped: **nothing of an earlier job is delivered once `submit` has returned**.
 - **`void cancel()`**: forgets the job and every uncollected result. **`bool busy() const`**: from `submit()` until the last result of the job was made (or it was replaced or cancelled and the worker has let go of it).
 - **`std::vector<LutPreviewResult> collect()`**: every result made since the last call, in the order made, which is the order of `items`.
 - **`void shutdown()`**: stops and joins; safe to call twice. The destructor calls it.
-- Per job the worker box-averages the picture **once** to the filmstrip's thumbnail size (`makeThumb`), then for each file: `loadLutFile` (**never the cache**, so a hundred previews cannot push out the table in use), `lutPreviewParams` with the table at 100 %, `renderWith`. The notify callback runs after each result and when the job ends.
+- Per job the worker box-averages the picture **once** to the filmstrip's thumbnail size (`makeThumb`), then for each file: `loadLutFile` (**never the cache**, so a hundred previews cannot push out the table in use), `lutPreviewParams` with the table at 100 %, `renderToDisplay` (the 8-bit thumbnail is widened exactly first, so the preview runs the editor's one pipeline). The notify callback runs after each result and when the job ends.
 
 **Failure handling.** No exception leaves the worker thread (an uncaught one in a `std::jthread` is `std::terminate`). Each LUT is guarded on its own, so one bad file does not stop the previews of the others:
 - A file that throws while it is read or parsed becomes an ordinary unusable file, with `error` in the same *"<name>: <reason>"* form the parser's own messages use (the pane strips the name): *"<name>: not enough memory to read it"* for `bad_alloc`, *"<name>: <what()>"* for any other `std::exception`, *"<name>: unexpected error"* otherwise. It has no hash, size or thumbnail.

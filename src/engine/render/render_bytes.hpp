@@ -1,6 +1,6 @@
 // render_bytes.hpp - The ORIGINAL byte pipeline (RGBA8 in, one byte tone table
 // per channel, every pass rounding to a byte), kept verbatim as
-// `renderWithBytes`. The app does not use it any more (renderWith in
+// `renderWithBytes`. The app does not use it any more (renderToDisplay in
 // render_core.hpp is the float pipeline); it stays as the reference the tests
 // compare the float pipeline against, and can be deleted once the new golden
 // file has been recorded.

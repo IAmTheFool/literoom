@@ -21,13 +21,12 @@ using namespace fixture;
 static RenderJob makeJob(const Opened &o)
 {
   RenderJob j;
-  j.src = o.image; // shared_ptr<const CanvasImage>
-  j.src16 = o.wide; // null for an 8-bit file
+  j.src = o.image; // shared_ptr<const Image16>
   return j;
 }
 
 // ------------------------------------------------------------ runRenderJob
-TEST_CASE("render_job: renders8BitPicture", "[render_job]")
+TEST_CASE("render_job: rendersAnEightBitFile", "[render_job]")
 {
   const Opened o = openPng(8, 6, 8);
   std::atomic<uint64_t> latest{7};
@@ -38,12 +37,11 @@ TEST_CASE("render_job: renders8BitPicture", "[render_job]")
   CHECK(r->image->height == o.image->height);
 }
 
-TEST_CASE("render_job: renders16BitPictureFromWideForm", "[render_job]")
+TEST_CASE("render_job: rendersASixteenBitFile", "[render_job]")
 {
   const Opened o = openPng(8, 6, 16);
-  REQUIRE(o.wide != nullptr);
   std::atomic<uint64_t> latest{1};
-  auto r = runRenderJob(makeJob(o), WorkerCancel{&latest, 1}); // renderToDisplay path
+  auto r = runRenderJob(makeJob(o), WorkerCancel{&latest, 1}); 
   REQUIRE(r.has_value());
   REQUIRE(r->image != nullptr);
   CHECK(r->image->width == o.image->width);

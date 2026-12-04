@@ -47,6 +47,8 @@
 #endif
 
 #include "liteui.hpp"
+#include "engine/core/image16.hpp"
+#include "engine/core/image16_convert.hpp" // narrowImage
 #include "engine/mask/mask.hpp"
 #include "engine/mask/sam_segmenter.hpp"
 #include "engine/mask/seg_basic.hpp"
@@ -56,7 +58,7 @@
 inline constexpr float kSamSoftness = 2.0f;
 
 struct SegmentRequest {
-  std::shared_ptr<const CanvasImage> image; // the untouched original
+  std::shared_ptr<const Image16> image;     // the untouched original
   uint64_t imageKey = 0;                    // state.imageSerial
   std::vector<ObjectPrompt> prompts;        // original-picture fractions
   int maskIdx = -1, part = -1;              // where the result goes
@@ -114,6 +116,32 @@ public:
   std::string info() const {
     std::lock_guard<std::mutex> lk(m_);
     return info_;
+  }
+
+  // The editor's picture type. The segmenter works on 8-bit samples, so the
+  // picture is narrowed here, on the worker thread, and only when something
+  // reads it: SAM reads it once per picture (the embedding is kept, and the
+  // 8-bit copy is dropped again), the color-grow stand-in on every selection
+  // (its copy is kept while that picture is the one being worked on).
+  std::shared_ptr<const ObjectMap>
+  segment(const Image16 &img, uint64_t key,
+          const std::vector<ObjectPrompt> &prompts, std::string *err,
+          const std::atomic<uint64_t> *latest, uint64_t gen) {
+    if (backend_ == 0)
+      loadBackend();
+    const bool needsPixels = backend_ < 0 || encodedKey_ != key;
+    if (needsPixels && (!view_ || viewKey_ != key)) {
+      view_ = std::make_shared<const CanvasImage>(narrowImage(img));
+      viewKey_ = key;
+    }
+    static const CanvasImage kNoPixels;
+    auto r = segment(needsPixels ? *view_ : kNoPixels, key, prompts, err,
+                     latest, gen);
+    if (backend_ > 0 && encodedKey_ == key) {
+      view_.reset(); // the embedding is all SAM needs from now on
+      viewKey_ = kNoKey;
+    }
+    return r;
   }
 
   // Worker thread only. Prefetch (no prompts): load + encode, return null with
@@ -193,6 +221,8 @@ private:
   sam::Segmenter seg_;
   int backend_ = 0;                // 0 untried, 1 SAM, -1 fallback (worker only)
   uint64_t encodedKey_ = kNoKey;   // the picture the encoder holds (worker only)
+  std::shared_ptr<const CanvasImage> view_; // 8-bit form of picture `viewKey_`
+  uint64_t viewKey_ = kNoKey;      // (worker only)
   mutable std::mutex m_;           // guards info_
   std::string info_ = "Engine: loads on first use";
 };

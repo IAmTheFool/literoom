@@ -36,7 +36,7 @@ inline FilterValues filterValuesFromAdj(const AdjValues &a)
   return f;
 }
 
-// The Vignette and Grain sliders of one AdjValues, in the form renderWith takes.
+// The Vignette and Grain sliders of one AdjValues, in the form renderToDisplay takes.
 // Global only: buildMaskPasses never reads them, so a mask cannot carry them.
 inline film_fx::Params filmFromAdj(const AdjValues &a)
 {
@@ -149,7 +149,7 @@ inline std::vector<MaskPass> buildMaskPasses(const MaskSet &masks,
 struct RenderParams
 {
   std::array<std::array<uint8_t, 256>, 3> luts{}; // R, G, B tables (the byte pipeline's, renderWithBytes)
-  std::shared_ptr<const ToneSet> toneF;           // the same as float tables (renderWith); null = use `luts`
+  std::shared_ptr<const ToneSet> toneF;           // the same as float tables (renderToDisplay); null = use `luts`
   ColorPass color;                                // float pass, after the tone tables (the 3D LUT is its last step)
   neighbor_fx::Gains fx;                          // Texture / Clarity / Sharpness / Dehaze / Noise / Blur (neighbor_fx.hpp), after the color pass
   std::vector<MaskPass> masks;                    // local adjustments, applied after all of it

@@ -139,14 +139,21 @@ TEST_CASE("render_core: identity", "[render_core]")
   CHECK((e && e->width == 0 && e->height == 0 && e->pixels.empty()));
 }
 
-// -------------------------------------------------- one stage: exactly the old bytes
-static void checkExact(const char *what, const RenderParams &rp, const Img &src)
+// -------------------------------------------------- one stage: the old bytes
+// `renderWith` (tests/render_fixture.hpp) widens the 8-bit picture and runs the editor's own path, so this
+// compares the production pipeline with the byte pipeline. Tone, color, mixer, grading, curves and the film
+// effects come out byte-for-byte equal. The neighbor effects (Texture, Clarity, Sharpness, Dehaze and the
+// noise / blur ones) measure their planes from the SOURCE at its own precision, which for a widened 8-bit
+// picture is v * 257 instead of v: a value that sits on a rounding boundary can land one level away from
+// what the byte pipeline made. That is the whole difference, so `tol` is 1 for them and 0 for the rest.
+static void checkExact(const char *what, const RenderParams &rp, const Img &src, int tol = 0)
 {
   const auto a = renderWith(src, rp);
   const auto b = renderWithBytes(src, rp);
-  if (!(a && b && same(*a, *b)))
+  const int d = a && b ? maxDiff(*a, *b) : -1;
+  if (!(a && b && d >= 0 && d <= tol))
   {
-    std::printf("  [%s] differs from the byte pipeline by up to %d\n", what, a && b ? maxDiff(*a, *b) : -1);
+    std::printf("  [%s] differs from the byte pipeline by up to %d (allowed %d)\n", what, d, tol);
     CHECK(false);
   }
 }
@@ -165,7 +172,8 @@ TEST_CASE("render_core: singleStagesAreExact", "[render_core]")
         continue;
       // Stages that are "one pass" for rounding purposes. Detail layers share one pass with each
       // other; every other neighbor effect is its own pass, so each is tried alone.
-      checkExact("single slider", makeParams(only(s.id, v)), src);
+      const RenderParams rp = makeParams(only(s.id, v));
+      checkExact("single slider", rp, src, rp.fx.any() ? 1 : 0); // neighbor effects: within one level (see above)
       ++n;
     }
   }
@@ -195,7 +203,8 @@ TEST_CASE("render_core: singleStagesAreExact", "[render_core]")
   checkExact("transparent corners + film", makeParams([] { AdjValues a{}; a[adjIndex(AdjId::Vignette)] = -60.0f; a[adjIndex(AdjId::Grain)] = 40.0f; return a; }()), scene(33, 21, 9, 2));
 }
 
-// Several effects at once: the three detail layers are ONE pass, so any mix of them is exact too.
+// Several effects at once: the three detail layers are ONE pass, so a mix of them stays within the same one
+// level of the byte pipeline as each alone.
 TEST_CASE("render_core: detailLayersTogetherAreExact", "[render_core]")
 {
   const Img src = scene(120, 90, 3);
@@ -203,7 +212,7 @@ TEST_CASE("render_core: detailLayersTogetherAreExact", "[render_core]")
   a[adjIndex(AdjId::Texture)] = 55.0f;
   a[adjIndex(AdjId::Clarity)] = -30.0f;
   a[adjIndex(AdjId::Sharpness)] = 70.0f;
-  checkExact("texture+clarity+sharpness", makeParams(a), src);
+  checkExact("texture+clarity+sharpness", makeParams(a), src, 1);
 }
 
 // ------------------------------------------------ stages stacked: close, and measured
@@ -443,12 +452,10 @@ TEST_CASE("render_core: widenedPictureGivesTheSameResult", "[render_core]")
     for (const MaskPass &m : rp.masks)
       fxOn = fxOn || m.fx.any();
     const int tol = fxOn ? 4 : 0;
-    const auto viaView = renderToDisplay(w, &src, rp);       // with an 8-bit view supplied (not used any more)
-    const auto viaTemp = renderToDisplay(w, nullptr, rp);    // without
-    CHECK((viaView && viaTemp && maxDiff(*viaView, *ref) <= tol && maxDiff(*viaTemp, *ref) <= tol));
-    CHECK((viaView && viaTemp && same(*viaView, *viaTemp)));
+    const auto viaTemp = renderToDisplay(w, rp);
+    CHECK((viaTemp && maxDiff(*viaTemp, *ref) <= tol));
     // 16-bit out: narrowing it gives the 8-bit result (at worst one level off where a value sits on a tie).
-    const auto big = renderToImage16(w, &src, rp);
+    const auto big = renderToImage16(w, rp);
     CHECK((big && big->width == ref->width && big->height == ref->height));
     int worst = 0;
     for (size_t i = 0; big && i < big->pixels.size(); ++i)
@@ -465,7 +472,7 @@ TEST_CASE("render_core: sixteenBitPrecision", "[render_core]")
   std::mt19937 g(5);
   for (uint16_t &v : im.pixels)
     v = static_cast<uint16_t>(g());
-  const auto id = renderToImage16(im, nullptr, makeParams(AdjValues{}));
+  const auto id = renderToImage16(im, makeParams(AdjValues{}));
   CHECK((id && id->pixels == im.pixels));
   // A linear slider moves every sample by the same amount, so neighbors one step apart stay one step
   // apart (an 8-bit pipeline would have merged them).
@@ -477,7 +484,7 @@ TEST_CASE("render_core: sixteenBitPrecision", "[render_core]")
       p[0] = p[1] = p[2] = static_cast<uint16_t>(10000 + x * 3 + y);
       p[3] = 65535;
     }
-  const auto up = renderToImage16(ramp, nullptr, makeParams(only(AdjId::Brightness, 10.0f)));
+  const auto up = renderToImage16(ramp, makeParams(only(AdjId::Brightness, 10.0f)));
   CHECK(up != nullptr);
   int distinct = 0;
   for (int y = 0; up && y < 4; ++y)
@@ -492,18 +499,17 @@ TEST_CASE("render_core: sixteenBitPrecision", "[render_core]")
   // Color pass at 16 bits keeps detail below a level: two samples that differ by 1/257 level still differ.
   Image16 two(2, 1);
   two.pixels = {20000, 30000, 40000, 65535, 20001, 30001, 40001, 65535};
-  const auto sat = renderToImage16(two, nullptr, makeParams(only(AdjId::Saturation, 30.0f)));
+  const auto sat = renderToImage16(two, makeParams(only(AdjId::Saturation, 30.0f)));
   CHECK((sat && sat->pixels[0] != sat->pixels[4]));
   // The picture handed in is never modified.
   CHECK((two.pixels[0] == 20000 && two.pixels[4] == 20001));
   // Empty and mismatched pictures.
-  const auto none = renderToImage16(Image16(), nullptr, makeParams(only(AdjId::Exposure, 30.0f)));
+  const auto none = renderToImage16(Image16(), makeParams(only(AdjId::Exposure, 30.0f)));
   CHECK((none && none->empty()));
-  // The 8-bit view is not used by the neighbor effects any more, so a view of the wrong size changes nothing.
-  const Img wrong = scene(5, 5, 1);
+  // The neighbor effects read the 16-bit source itself: the same picture rendered twice gives the same result.
   const Image16 src16 = widen(scene(30, 20, 2));
   const auto fxp = makeParams(only(AdjId::Sharpness, 60.0f));
-  CHECK(same(*renderToDisplay(src16, &wrong, fxp), *renderToDisplay(src16, nullptr, fxp)));
+  CHECK(same(*renderToDisplay(src16, fxp), *renderToDisplay(src16, fxp)));
   neighbor_fx::clearCaches();
 }
 
@@ -526,7 +532,7 @@ TEST_CASE("render_core: sixteenBitGradientKeepsItsSmoothness", "[render_core]")
   a[adjIndex(AdjId::Texture)] = 100.0f;
   a[adjIndex(AdjId::Clarity)] = 100.0f;
   a[adjIndex(AdjId::Sharpness)] = 100.0f;
-  const auto out = renderToImage16(ramp, nullptr, makeParams(a));
+  const auto out = renderToImage16(ramp, makeParams(a));
   CHECK(out != nullptr);
   int worst = 0;
   for (int y = 0; out && y < H; ++y)

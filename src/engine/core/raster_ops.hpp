@@ -304,7 +304,7 @@ inline std::shared_ptr<CanvasImage> orientImage(std::nullptr_t, const Orient &) 
 //           the edge just repeat the edge pixel.
 //   expand: the empty corners come out fully transparent, and the picture's
 //           rotated edge is anti-aliased by a one-pixel coverage falloff.
-// `latest`/`gen`: same cancellation contract as renderWith (see there) — the
+// `latest`/`gen`: same cancellation contract as renderToDisplay (see there) — the
 // bilinear resample is the most expensive stage of an async geometry
 // rebuild (GeometryWorker), so a straighten superseded by a further drag or
 // button click abandons within a handful of scanlines instead of finishing
