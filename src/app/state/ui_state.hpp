@@ -55,7 +55,7 @@ struct UiState {
 
   // One-line message shown in the status bar after the image info: open and
   // export failures, and export success. Cleared by the next open, export or
-  // edit (see clearStatus's callers). Set through setStatus() (state.hpp).
+  // edit (see UiController::clearStatus's callers). Set through UiController::setStatus().
   std::string statusMsg;
   bool statusIsError = false;
 
@@ -169,35 +169,7 @@ struct UiState {
   // Path of the copy "Delete Virtual Copy" was pressed for (press it twice).
   std::string vcDeleteArmed;
 
-  // ---- Selections that point into the picture's edits ----
-  // A curve editor's selected point is an index into a curve, and a snapshot
-  // row is an index into the picture's snapshot list. Both stop meaning
-  // anything when the edits they point into are replaced, so the code that
-  // replaces them calls these (new picture, undo / redo / History jump, a
-  // preset or snapshot, a different mask).
-
-  // The Curve pane's selected point.
-  void dropCurveSelection() {
-    curve.active = -1;
-    curve.grabDx = curve.grabDy = 0.0f;
-    curve.uiDirty = true; // repaint without a picture change
-  }
-  // The Masks pane's Curve tab: its point belongs to the selected mask.
-  void dropMaskCurveSelection() {
-    maskPane.curveActive = -1;
-    maskPane.curveGrabDx = maskPane.curveGrabDy = 0.0f;
-    maskPane.curveUiDirty = true;
-  }
-  void dropCurveSelections() {
-    dropCurveSelection();
-    dropMaskCurveSelection();
-  }
-  // A different picture (or virtual copy) was opened: nothing selected for the
-  // previous one applies. The Presets selection stays: presets are files, not
-  // part of any picture.
-  void resetForNewPicture() {
-    dropCurveSelections();
-    snapshots.sel = -1;
-    vcDeleteArmed.clear();
-  }
+  // The selections that point into the picture's edits (the curve editors'
+  // points, the snapshot row) are dropped by UiController::dropCurveSelections()
+  // and resetForNewPicture() when those edits are replaced.
 };

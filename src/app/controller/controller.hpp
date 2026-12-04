@@ -27,6 +27,11 @@
 // picture's pending edits (a new virtual copy starts from them). Member order
 // below matters: `library` is declared (and so constructed) first.
 //
+// UiController's status line (setStatus / clearStatus) and its selection drops
+// (dropCurveSelections, resetForNewPicture, ...) are static: they only touch
+// `state.ui`, so the other controllers and the runtime helpers call them
+// directly (UiController::setStatus(...)) without holding a UiController.
+//
 // Per frame, call pumpFrame() once before painting: it runs the object
 // segmentation poll, the editor's pump, the LUT preview poll and the export
 // batch's poll. The histogram canvas then calls controller.ui.recomputeIfStale().

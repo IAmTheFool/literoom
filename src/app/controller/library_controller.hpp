@@ -21,7 +21,8 @@
                                // filmBarItems, FilmBarItem, VcMap,
                                // filmListFolder, filmPushWithCopies
 #include "app/runtime/saved_edits.hpp" // sidecarPath
-#include "app/state/state.hpp" // state, setStatus
+#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/state/state.hpp" // state
 #include "app/runtime/sync_busy.hpp"   // syncBusy
 #include "app/runtime/workers.hpp"     // workers() (.thumb, .decode)
 #include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
@@ -219,7 +220,7 @@ public:
     if (!dir)
       return; // user cancelled
     if (!adoptFolder(*dir)) {
-      setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
+      UiController::setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
       return;
     }
     queueThumbs();
@@ -247,7 +248,7 @@ public:
                                  }),
                   paths.end());
       if (paths.empty()) {
-        setStatus("No JPEG or PNG pictures selected", true);
+        UiController::setStatus("No JPEG or PNG pictures selected", true);
         return;
       }
       std::sort(paths.begin(), paths.end(),
@@ -290,7 +291,7 @@ public:
       adopt_(std::move(r)); // flushes the old copy's edits, loads this one's
       return;
     }
-    setStatus("Opening " + f.files[static_cast<size_t>(i)].name + "...", false);
+    UiController::setStatus("Opening " + f.files[static_cast<size_t>(i)].name + "...", false);
     workers().decode.submit(path);
     queueThumbs();
   }
@@ -579,12 +580,12 @@ public:
           used.push_back(f.files[i].copy);
       }
     if (last == f.files.size()) {
-      setStatus("This picture is not in the filmstrip", true);
+      UiController::setStatus("This picture is not in the filmstrip", true);
       return;
     }
     const int id = vcFreeId(used);
     if (id == 0) {
-      setStatus("A picture holds at most " + std::to_string(kMaxVirtualCopies) +
+      UiController::setStatus("A picture holds at most " + std::to_string(kMaxVirtualCopies) +
                     " virtual copies",
                 true);
       return;
@@ -597,7 +598,7 @@ public:
         state.editor.adjust.toJson(), PhotoMeta{});
     std::string err;
     if (!writeTextAtomic(sidecarPath(path), text, &err)) {
-      setStatus("Couldn't create the virtual copy: " + err, true);
+      UiController::setStatus("Couldn't create the virtual copy: " + err, true);
       return;
     }
     FilmEntry e;
@@ -610,7 +611,7 @@ public:
       e.thumb = makeThumb(*state.editor.image); // it starts out looking like the source
     insertEntry(last + 1, std::move(e));
     openIndex(static_cast<int>(last) + 1);
-    setStatus("Created virtual copy " + std::to_string(id), false);
+    UiController::setStatus("Created virtual copy " + std::to_string(id), false);
   }
 
   // Deletes the open virtual copy's edits file (the picture and its other copies
@@ -622,12 +623,12 @@ public:
       return;
     const int n = vcCopyOf(state.editor.imagePath);
     if (n == 0) {
-      setStatus("Only a virtual copy can be deleted: this is the original", true);
+      UiController::setStatus("Only a virtual copy can be deleted: this is the original", true);
       return;
     }
     if (state.ui.vcDeleteArmed != state.editor.imagePath) {
       state.ui.vcDeleteArmed = state.editor.imagePath;
-      setStatus("Choose Delete Virtual Copy again to delete copy " +
+      UiController::setStatus("Choose Delete Virtual Copy again to delete copy " +
                     std::to_string(n) + " and its edits",
                 false);
       return;
@@ -637,7 +638,7 @@ public:
     std::error_code ec;
     std::filesystem::remove(sidecarPath(path), ec);
     if (ec) {
-      setStatus("Couldn't delete the virtual copy: " + ec.message(), true);
+      UiController::setStatus("Couldn't delete the virtual copy: " + ec.message(), true);
       return;
     }
     // Nothing of it may be written back when the editor moves on.
@@ -651,7 +652,7 @@ public:
     const auto master = f.byName.find(filmLower(baseName(real)));
     if (master != f.byName.end())
       openIndex(static_cast<int>(master->second));
-    setStatus("Deleted virtual copy " + std::to_string(n), false);
+    UiController::setStatus("Deleted virtual copy " + std::to_string(n), false);
   }
 
 private:

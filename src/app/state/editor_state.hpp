@@ -221,7 +221,7 @@ struct EditorState {
   // display. What the user sees ("100%") is device-based: zoomDev is device
   // pixels per image pixel, so 100% really is one image pixel per physical
   // pixel (pixel-exact), and zoom = zoomDev / dpr. Change them only through
-  // applyZoomDev() / EditorController::setZoom() / setDpr().
+  // EditorController::setZoom() / setDpr().
   float zoom = 1.0f;
   float zoomDev = 1.0f;
   float dpr = 1.0f; // device pixels per logical unit (LiteUI::contentScale())
@@ -242,7 +242,7 @@ struct EditorState {
 
   CompareMode compare = CompareMode::Off; // Before / After view
   float splitPos = 0.5f; // Split view: line position, 0..1 of width
-  bool dirty = true;
+  bool dirty = true; // a repaint is wanted; the controllers set it
 
   // Set by a slider drag (many events per second while held). The actual
   // pixel recompute is deferred until canvasDirtySource is polled — which
@@ -297,8 +297,6 @@ struct EditorState {
       return previewDocH;
     return image ? static_cast<float>(image->height) : kPlaceholderH;
   }
-  void markDirty() { dirty = true; }
-  void markAdjustDirty() { adjustDirty = true; }
 
   // White-balance picker (a button in the Adjust pane, key W). While armed, one
   // click on the picture sets Temperature and Tint so that spot turns gray.

@@ -37,7 +37,8 @@
 #include "app/runtime/lut_queries.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
 #include "app/runtime/saved_edits.hpp"         // pictureLabel
-#include "app/state/state.hpp"         // state (state.lut), setStatus
+#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/state/state.hpp"         // state (state.lut)
 #include "app/runtime/workers.hpp"             // workers().lutPreview
 #include "engine/color/color_grade.hpp"       // ColorGrade
 #include "engine/color/lut3d.hpp"             // LutRef
@@ -80,7 +81,7 @@ public:
       // One full-resolution recompute for the click itself; the preview path
       // only starts once the point actually moves (see curveDrag), so a plain
       // click can never leave the view stuck on the low-res preview.
-      state.editor.markAdjustDirty();
+      state.editor.adjustDirty = true;
     }
     state.ui.curve.active = hit;
     state.ui.curve.uiDirty = true; // show the selected point
@@ -99,7 +100,7 @@ public:
       return;
     state.editor.adjust.setCurve(state.ui.curve.channel, pts, true);
     editor_.beginDrag(false); // switches recompute+paint to the preview path
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   void curveEnd() {
@@ -115,7 +116,7 @@ public:
     CurvePoints pts = curveActiveCurve();
     if (curveRemove(pts, curveHit(pts, lx, ly))) {
       state.editor.adjust.setCurve(state.ui.curve.channel, pts, false);
-      state.editor.markAdjustDirty();
+      state.editor.adjustDirty = true;
     }
   }
 
@@ -124,7 +125,7 @@ public:
     state.ui.curve.active = -1;
     state.editor.adjust.setCurve(state.ui.curve.channel, identityCurve(), false);
     state.ui.curve.uiDirty = true;
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // Resets all four curves (one undo step).
@@ -132,7 +133,7 @@ public:
     state.ui.curve.active = -1;
     state.editor.adjust.resetAllCurves();
     state.ui.curve.uiDirty = true;
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // ---------------- Color Mixer and Color Grading ----------------
@@ -140,7 +141,7 @@ public:
   // Zeroes all 24 mixer sliders (one undo step).
   void resetColorMix() {
     state.editor.adjust.resetMix();
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // Applies `fn` to a copy of the current grade and commits it (key: see
@@ -170,7 +171,7 @@ public:
   // Resets every wheel, Blending and Balance (one undo step).
   void resetColorGrade() {
     state.editor.adjust.setGrade(ColorGrade{}, -1);
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // ---------------- Presets ----------------
@@ -206,13 +207,13 @@ public:
     state.ui.presets.sel = static_cast<int>(i);
     const PresetEntry &e = state.ui.presets.list[i];
     if (!state.editor.adjust.applyPreset(e.preset)) {
-      setStatus("Already looks like \"" + e.name + "\"", false);
+      UiController::setStatus("Already looks like \"" + e.name + "\"", false);
       return;
     }
-    state.ui.dropCurveSelection();  // the preset replaced the curves
-    state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
-    state.editor.markDirty();
-    setStatus("Applied preset: " + e.name, false);
+    UiController::dropCurveSelection();  // the preset replaced the curves
+    state.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
+    state.editor.dirty = true;
+    UiController::setStatus("Applied preset: " + e.name, false);
   }
 
   // Saves the current look under the name typed in the field.
@@ -222,13 +223,13 @@ public:
     const std::string name = sanitizePresetName(
         state.ui.names.preset ? state.ui.names.preset->text : std::string());
     if (name.empty()) {
-      setStatus("Type a name for the preset first", true);
+      UiController::setStatus("Type a name for the preset first", true);
       return;
     }
     std::string err;
     if (!savePresetFile(presetDir(), state.editor.adjust.currentPreset(name),
                         &err)) {
-      setStatus("Couldn't save preset: " + err, true);
+      UiController::setStatus("Couldn't save preset: " + err, true);
       return;
     }
     refreshPresets(name);
@@ -238,7 +239,7 @@ public:
       state.ui.names.preset->scrollOffset = 0.0f;
       state.ui.names.preset->dirty = true;
     }
-    setStatus("Saved preset: " + name, false);
+    UiController::setStatus("Saved preset: " + name, false);
   }
 
   void deleteSelectedPreset() {
@@ -248,11 +249,11 @@ public:
     const PresetEntry e =
         state.ui.presets.list[static_cast<size_t>(state.ui.presets.sel)];
     if (!deletePresetFile(e.path)) {
-      setStatus("Couldn't delete " + baseName(e.path), true);
+      UiController::setStatus("Couldn't delete " + baseName(e.path), true);
       return;
     }
     refreshPresets();
-    setStatus("Deleted preset: " + e.name, false);
+    UiController::setStatus("Deleted preset: " + e.name, false);
   }
 
   // ---------------- Copy / Paste Settings ----------------
@@ -264,26 +265,26 @@ public:
     state.ui.clipboard.settings =
         state.editor.adjust.currentPreset(std::string());
     state.ui.clipboard.settingsFrom = pictureLabel(state.editor.imagePath);
-    setStatus("Copied settings from " + state.ui.clipboard.settingsFrom, false);
+    UiController::setStatus("Copied settings from " + state.ui.clipboard.settingsFrom, false);
   }
 
   void pasteSettings() {
     if (state.editor.dragging || !state.editor.original)
       return;
     if (!state.ui.clipboard.settings) {
-      setStatus("Copy settings from a photo first", true);
+      UiController::setStatus("Copy settings from a photo first", true);
       return;
     }
     Preset p = *state.ui.clipboard.settings;
     p.name = "Pasted"; // History shows "Preset: Pasted"
     if (!state.editor.adjust.applyPreset(p)) {
-      setStatus("Already has these settings", false);
+      UiController::setStatus("Already has these settings", false);
       return;
     }
-    state.ui.dropCurveSelection();
-    state.editor.markAdjustDirty();
-    state.editor.markDirty();
-    setStatus("Pasted settings from " + state.ui.clipboard.settingsFrom, false);
+    UiController::dropCurveSelection();
+    state.editor.adjustDirty = true;
+    state.editor.dirty = true;
+    UiController::setStatus("Pasted settings from " + state.ui.clipboard.settingsFrom, false);
   }
 
   // ---------------- 3D LUTs ----------------
@@ -322,7 +323,7 @@ public:
       workers().lutPreview.cancel();
       state.lut.built.valid = false;
     }
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // The LUT Amount slider's setter. The previews show every LUT at 100 %,
@@ -348,7 +349,7 @@ public:
           row.error = std::move(r.error);
           row.warning = std::move(r.warning);
           row.paintVersion = ++state.lut.paintCounter;
-          state.editor.markDirty();
+          state.editor.dirty = true;
           break;
         }
     }
@@ -374,7 +375,7 @@ public:
       job.items.push_back(row.entry);
     workers().lutPreview.submit(std::move(job));
     state.lut.built = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
@@ -384,7 +385,7 @@ public:
       return;
     const LutRow &row = state.lut.rows[i];
     if (!row.error.empty()) {
-      setStatus("Can't use " + row.entry.name + ": " + lutReason(row.error),
+      UiController::setStatus("Can't use " + row.entry.name + ": " + lutReason(row.error),
                 true);
       return;
     }
@@ -392,18 +393,18 @@ public:
     // now.
     const LutResolved res = acquireLut(LutRef{row.entry.name, 0});
     if (!res.lut) {
-      setStatus("Couldn't read the LUT " + row.entry.name, true);
+      UiController::setStatus("Couldn't read the LUT " + row.entry.name, true);
       return;
     }
     const bool current = lutPreviewsCurrent();
     if (!state.editor.adjust.setLut(LutRef{row.entry.name, res.hash})) {
-      setStatus("Already using the LUT " + row.entry.name, false);
+      UiController::setStatus("Already using the LUT " + row.entry.name, false);
       return;
     }
     lutPreviewsFollow(current);
-    state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
-    state.editor.markDirty();
-    setStatus("Applied LUT: " + row.entry.name, false);
+    state.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
+    state.editor.dirty = true;
+    UiController::setStatus("Applied LUT: " + row.entry.name, false);
   }
 
   // Takes the LUT off the picture (and its amount back to 0): one undo step,
@@ -415,9 +416,9 @@ public:
     if (!state.editor.adjust.setLut(LutRef{}))
       return;
     lutPreviewsFollow(current);
-    state.editor.markAdjustDirty();
-    state.editor.markDirty();
-    setStatus("Removed the LUT", false);
+    state.editor.adjustDirty = true;
+    state.editor.dirty = true;
+    UiController::setStatus("Removed the LUT", false);
   }
 
   // Copies .cube files into the library (see importLutFile) and re-lists it; says
@@ -444,13 +445,13 @@ public:
     dropLutCache();
     refreshLuts();
     if (ok == 0) {
-      setStatus("Couldn't import: " + firstError, true);
+      UiController::setStatus("Couldn't import: " + firstError, true);
       return;
     }
     if (!logName.empty()) // not a refusal: it is imported, it may just look wrong
                           // on this kind of picture
     {
-      setStatus(logName +
+      UiController::setStatus(logName +
                     " may expect camera-log input and look wrong on this picture",
                 true);
       return;
@@ -459,7 +460,7 @@ public:
                               : "Imported " + std::to_string(ok) + " LUTs";
     if (bad > 0)
       msg += " (" + std::to_string(bad) + " skipped: " + firstError + ")";
-    setStatus(msg, bad > 0);
+    UiController::setStatus(msg, bad > 0);
   }
 
   void importLuts() {

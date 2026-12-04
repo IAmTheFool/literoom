@@ -27,7 +27,8 @@
 #include "app/runtime/lut_queries.hpp"         // dropLutCache, noteLutProblem,
                                     // backUpIgnoredSidecar
 #include "app/runtime/saved_edits.hpp"      // sidecarPath, pictureLabel
-#include "app/state/state.hpp"      // state, setStatus, clearStatus, applyZoomDev
+#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/state/state.hpp"      // state
 #include "app/runtime/sync_busy.hpp"        // syncBusy
 #include "app/runtime/workers.hpp"          // workers()
 #include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
@@ -111,17 +112,17 @@ public:
   void adoptDecoded(DecodeWorker::Result &&r) {
     EditorState &e = state.editor;
     if (!r.image) {
-      setStatus("Couldn't open " + pictureLabel(r.path) + ": " +
+      UiController::setStatus("Couldn't open " + pictureLabel(r.path) + ": " +
                     (r.error.empty() ? std::string("unsupported or damaged image")
                                      : r.error),
                 true);
       library_.cancelOpen(); // stay on the picture still open
-      e.markDirty();
+      e.dirty = true;
       return;
     }
     e.wbPicking = false;           // a new picture: the picker must be armed again
-    state.ui.resetForNewPicture(); // selections of the previous picture
-    clearStatus();
+    UiController::resetForNewPicture(); // selections of the previous picture
+    UiController::clearStatus();
     flushSidecar();                // the picture being replaced keeps its latest edits
     library_.leaveOpenPicture();   // ...and its filmstrip thumbnail shows them
 
@@ -209,7 +210,7 @@ public:
       return;
     state.editor.dragging = false;
     state.editor.dragIsAngle = false;
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // ---------------- Slider edits ----------------
@@ -226,19 +227,19 @@ public:
   // so it stays fast however often the drag fires.
   void sliderMoved(bool affectsPixels, bool isAngle) {
     if (!affectsPixels) {
-      state.editor.markDirty();
+      state.editor.dirty = true;
       return;
     }
     beginDrag(isAngle);
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // Asks for a repaint without a recompute (an overlay or handle moved).
-  void repaint() { state.editor.markDirty(); }
+  void repaint() { state.editor.dirty = true; }
 
   // The edits changed outside a slider drag (a wheel, a toggle): asks for a
   // recompute through the normal, drag-safe path before the next frame paints.
-  void adjustChanged() { state.editor.markAdjustDirty(); }
+  void adjustChanged() { state.editor.adjustDirty = true; }
 
   // The canvas was laid out at w x h (every relayout, window resize included).
   void setViewSize(float w, float h) {
@@ -299,7 +300,7 @@ public:
     EditorState &e = state.editor;
     if (!e.original)
       return;
-    clearStatus(); // the image is about to change: an old message is stale
+    UiController::clearStatus(); // the image is about to change: an old message is stale
     e.colorNoticePending = false;
     workers().render.invalidate(); // whatever was in flight is now out of date
 
@@ -326,7 +327,7 @@ public:
     e.previewImage.reset(); // superseded by the full-resolution result
     e.previewDocW = e.previewDocH = 0.0f;
     markHistogramStale();
-    e.markDirty();
+    e.dirty = true;
   }
 
   // Like refreshImage(), but on the small preview. Only touches previewImage:
@@ -338,7 +339,7 @@ public:
       return;
     e.previewImage = renderAdjusted(e.adjust, *e.previewBase);
     markHistogramStale();
-    e.markDirty();
+    e.dirty = true;
   }
 
   // Interactive path for an angle drag on a large picture: turns the small
@@ -357,7 +358,7 @@ public:
     const Dims d = rotatedDims(e.oriented->width, e.oriented->height, a, ex);
     e.previewDocW = static_cast<float>(d.w);
     e.previewDocH = static_cast<float>(d.h);
-    e.markDirty();
+    e.dirty = true;
   }
 
   // Non-blocking; polled once per frame from pump().
@@ -366,7 +367,7 @@ public:
       if (auto r = workers().render.collect())
         adoptFullRender(std::move(*r));
     } catch (const std::exception &ex) {
-      setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
+      UiController::setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
     }
   }
 
@@ -406,7 +407,7 @@ public:
     workers().geometry.submit(GeometryJob{
         e.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
         e.adjust.crop(), e.adjust.buildRenderParams()});
-    setStatus("Applying changes...", /*isError=*/false);
+    UiController::setStatus("Applying changes...", /*isError=*/false);
   }
 
   // Non-blocking; polled once per frame from pump().
@@ -415,7 +416,7 @@ public:
       if (auto r = workers().geometry.collect())
         adoptGeometryBundle(std::move(*r));
     } catch (const std::exception &ex) {
-      setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
+      UiController::setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
     }
   }
 
@@ -497,7 +498,7 @@ public:
     if (!state.editor.adjust.canUndo())
       return;
     state.editor.adjust.undo();
-    state.ui.dropCurveSelections(); // the curves may be different ones now
+    UiController::dropCurveSelections(); // the curves may be different ones now
     refreshImage();
   }
 
@@ -505,7 +506,7 @@ public:
     if (!state.editor.adjust.canRedo())
       return;
     state.editor.adjust.redo();
-    state.ui.dropCurveSelections();
+    UiController::dropCurveSelections();
     refreshImage();
   }
 
@@ -521,7 +522,7 @@ public:
         step == state.editor.adjust.historyIndex())
       return;
     state.editor.adjust.goToHistory(step);
-    state.ui.dropCurveSelections();
+    UiController::dropCurveSelections();
     refreshImage(); // same follow-up as undo() / redo()
   }
 
@@ -573,7 +574,7 @@ public:
     if (!state.editor.original)
       return;
     state.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   void nudgeAngle(float delta) {
@@ -584,7 +585,7 @@ public:
     if (!state.editor.original)
       return;
     state.editor.adjust.setExpand(expand);
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   // ---------------- Crop ----------------
@@ -611,7 +612,7 @@ public:
   void setCropAspect(size_t idx) {
     state.editor.crop.aspectIdx = idx;
     cropFitToAspect();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // Selection = the whole picture being cropped (then fitted to the aspect lock).
@@ -707,7 +708,7 @@ public:
     case CropUi::Drag::None:
       break;
     }
-    e.markDirty();
+    e.dirty = true;
   }
 
   // The pointer was released (or the press cancelled).
@@ -755,7 +756,7 @@ public:
     state.editor.compare = state.editor.compare == CompareMode::Before
                                ? CompareMode::Off
                                : CompareMode::Before;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   void toggleSplit() {
@@ -764,7 +765,7 @@ public:
     state.editor.compare = state.editor.compare == CompareMode::Split
                                ? CompareMode::Off
                                : CompareMode::Split;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // Dragging in the canvas moves the split line.
@@ -773,7 +774,7 @@ public:
     if (w <= 0.0f)
       return;
     state.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // ---------------- View: zoom, scroll, scrollbars ----------------
@@ -840,7 +841,7 @@ public:
       v.scrollY = g.baseY + iy * e.zoom - ay;
     }
     viewGeo(); // clamp
-    e.markDirty();
+    e.dirty = true;
   }
 
   void zoomAbout(float zoomDev, float ax, float ay) {
@@ -877,7 +878,7 @@ public:
       } else {
         v.scrollY += (y < t.pos ? -availH : availH);
         viewGeo();
-        state.editor.markDirty();
+        state.editor.dirty = true;
       }
       return true;
     }
@@ -890,7 +891,7 @@ public:
       } else {
         v.scrollX += (x < t.pos ? -availW : availW);
         viewGeo();
-        state.editor.markDirty();
+        state.editor.dirty = true;
       }
       return true;
     }
@@ -936,7 +937,7 @@ public:
       break;
     }
     viewGeo(); // clamp
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // The pointer was released (or the press cancelled).
@@ -955,27 +956,27 @@ public:
     if (e.dragging || !e.source)
       return;
     if (geometryBusy()) {
-      setStatus("Wait for the changes to finish applying", true);
+      UiController::setStatus("Wait for the changes to finish applying", true);
       return;
     }
     const histogram::Counts c = histogram::compute(e.source.get());
     const AutoTone at = solveAutoTone(c.l);
     if (at.status == AutoToneStatus::NoPixels) {
-      setStatus("Auto Tone: nothing to measure in this picture", true);
+      UiController::setStatus("Auto Tone: nothing to measure in this picture", true);
       return;
     }
     if (at.status == AutoToneStatus::Flat) {
-      setStatus("Auto Tone: this picture has almost no tonal range to adjust",
+      UiController::setStatus("Auto Tone: this picture has almost no tonal range to adjust",
                 true);
       return;
     }
     if (!e.adjust.setAutoTone(at.exposure, at.contrast, at.whites, at.blacks)) {
-      setStatus("Auto Tone: the tone is already set for this picture", false);
+      UiController::setStatus("Auto Tone: the tone is already set for this picture", false);
       return;
     }
-    e.markAdjustDirty(); // re-render through the normal (drag-safe) path
-    e.markDirty();
-    setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
+    e.adjustDirty = true; // re-render through the normal (drag-safe) path
+    e.dirty = true;
+    UiController::setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
                   signedInt(at.contrast) + ", Whites " + signedInt(at.whites) +
                   ", Blacks " + signedInt(at.blacks) +
                   (at.status == AutoToneStatus::Limited
@@ -1015,21 +1016,21 @@ public:
       return;
     if (e.wbPicking) {
       e.wbPicking = false;
-      clearStatus();
-      e.markDirty();
+      UiController::clearStatus();
+      e.dirty = true;
       return;
     }
     if (!e.image)
       return;
     if (e.compare != CompareMode::Off) {
-      setStatus("Leave Before / After to pick a white balance", true);
+      UiController::setStatus("Leave Before / After to pick a white balance", true);
       return;
     }
     state.ui.activeActivity = kAdjustActivity; // the picker lives in Adjust
     e.wbPicking = true;
-    setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
+    UiController::setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
               false);
-    e.markDirty();
+    e.dirty = true;
   }
 
   // Esc: disarms the picker if it is armed. Unlike toggleWbPicker it never
@@ -1039,8 +1040,8 @@ public:
     if (!e.wbPicking)
       return;
     e.wbPicking = false;
-    clearStatus();
-    e.markDirty();
+    UiController::clearStatus();
+    e.dirty = true;
   }
 
   // The average color of the patch under canvas point (lx, ly), as the color
@@ -1093,7 +1094,7 @@ public:
     if (!wbPickerActive())
       return false;
     if (geometryBusy()) {
-      setStatus("Wait for the changes to finish applying", true);
+      UiController::setStatus("Wait for the changes to finish applying", true);
       return true;
     }
     float c[3];
@@ -1101,24 +1102,24 @@ public:
       return true;
     const WbPick pick = solveWhiteBalance(c[0], c[1], c[2]);
     if (pick.status == WbPickStatus::Clipped) {
-      setStatus(
+      UiController::setStatus(
           "That spot is clipped (pure white): pick a gray that is not blown out",
           true);
       return true;
     }
     if (!pick.usable()) {
-      setStatus("That spot is too dark to read a color: pick a brighter gray",
+      UiController::setStatus("That spot is too dark to read a color: pick a brighter gray",
                 true);
       return true;
     }
     state.editor.wbPicking = false;
-    state.editor.markDirty();
+    state.editor.dirty = true;
     if (!state.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
-      setStatus("White balance is already set for that spot", false);
+      UiController::setStatus("White balance is already set for that spot", false);
       return true;
     }
-    state.editor.markAdjustDirty(); // re-render through the normal path
-    setStatus("White balance: Temperature " + signedInt(pick.temperature) +
+    state.editor.adjustDirty = true; // re-render through the normal path
+    UiController::setStatus("White balance: Temperature " + signedInt(pick.temperature) +
                   ", Tint " + signedInt(pick.tint) +
                   (pick.status == WbPickStatus::Limited
                        ? " (that spot cannot be made fully gray)"
@@ -1142,7 +1143,7 @@ public:
     if (!e.original)
       return;
     if (e.snapshots.size() >= kMaxSnapshots) {
-      setStatus("A picture holds at most " + std::to_string(kMaxSnapshots) +
+      UiController::setStatus("A picture holds at most " + std::to_string(kMaxSnapshots) +
                     " snapshots: delete one first",
                 true);
       return;
@@ -1159,7 +1160,7 @@ public:
     SnapshotList trial = e.snapshots;
     trial.push_back(s);
     if (sidecarSnapshotsToJson(trial).dump().size() > kSnapshotsMaxBytes) {
-      setStatus("Too many masks to keep another snapshot: delete one first",
+      UiController::setStatus("Too many masks to keep another snapshot: delete one first",
                 true);
       return;
     }
@@ -1172,8 +1173,8 @@ public:
       state.ui.names.snapshot->scrollOffset = 0.0f;
       state.ui.names.snapshot->dirty = true;
     }
-    e.markDirty();
-    setStatus("Saved snapshot: " + name, false);
+    e.dirty = true;
+    UiController::setStatus("Saved snapshot: " + name, false);
   }
 
   // Puts the picture back as snapshot i describes it: one undo step. Geometry
@@ -1186,13 +1187,13 @@ public:
     state.ui.snapshots.sel = static_cast<int>(i);
     const NamedSnapshot &s = e.snapshots[i];
     if (!e.adjust.restoreEdits(s.edits, s.name)) {
-      setStatus("Already looks like \"" + s.name + "\"", false);
-      e.markDirty();
+      UiController::setStatus("Already looks like \"" + s.name + "\"", false);
+      e.dirty = true;
       return;
     }
-    state.ui.dropCurveSelections(); // curves and masks may both have changed
+    UiController::dropCurveSelections(); // curves and masks may both have changed
     refreshImage();                 // clears the status...
-    setStatus("Restored snapshot: " + s.name, false); // ...so say it after
+    UiController::setStatus("Restored snapshot: " + s.name, false); // ...so say it after
   }
 
   void deleteSelectedSnapshot() {
@@ -1204,8 +1205,8 @@ public:
     e.snapshots.erase(e.snapshots.begin() + sel);
     state.ui.snapshots.sel = -1;
     e.snapshotsDirty = true;
-    e.markDirty();
-    setStatus("Deleted snapshot: " + name, false);
+    e.dirty = true;
+    UiController::setStatus("Deleted snapshot: " + name, false);
   }
 
   // ---------------- Rating, flag and color label ----------------
@@ -1229,12 +1230,12 @@ public:
     state.editor.meta = m;
     state.editor.metaDirty = true;
     library_.mirrorOpenMeta(m); // the strip's entry, the filter, a repaint
-    setStatus(message, false);
+    UiController::setStatus(message, false);
   }
 
   void applyMetaPatch(const MetaPatch &patch, const std::string &message) {
     if (!state.editor.original || state.editor.imagePath.empty()) {
-      setStatus("Open a picture first", true);
+      UiController::setStatus("Open a picture first", true);
       return;
     }
     std::vector<std::string> others = library_.selectedOthers();
@@ -1249,7 +1250,7 @@ public:
     job.patch = patch;
     const size_t n = job.paths.size();
     workers().sync.submit(std::move(job));
-    setStatus(message + " \u2014 updating " + std::to_string(n) +
+    UiController::setStatus(message + " \u2014 updating " + std::to_string(n) +
                   " selected photo(s)...",
               false);
   }
@@ -1292,7 +1293,7 @@ public:
     SyncJob job;
     job.paths = library_.selectedOthers();
     if (job.paths.empty()) {
-      setStatus(
+      UiController::setStatus(
           "Select other photos in the filmstrip first (Ctrl+click, Shift+click)",
           true);
       return;
@@ -1300,7 +1301,7 @@ public:
     job.look = state.editor.adjust.currentPreset(std::string());
     const size_t n = job.paths.size();
     workers().sync.submit(std::move(job));
-    setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);
+    UiController::setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);
   }
 
   // Non-blocking; polled once per frame from pump(). Ends both a Sync Settings
@@ -1324,17 +1325,17 @@ public:
     }
     if (r->metaOnly) {
       if (bad == 0)
-        setStatus("Updated " + std::to_string(ok) + " selected photo(s)", false);
+        UiController::setStatus("Updated " + std::to_string(ok) + " selected photo(s)", false);
       else
-        setStatus("Updated " + std::to_string(ok) + ", skipped " +
+        UiController::setStatus("Updated " + std::to_string(ok) + ", skipped " +
                       std::to_string(bad) + " (" + firstErr + ")",
                   true);
       return;
     }
     if (bad == 0)
-      setStatus("Synced settings to " + std::to_string(ok) + " photo(s)", false);
+      UiController::setStatus("Synced settings to " + std::to_string(ok) + " photo(s)", false);
     else
-      setStatus("Synced " + std::to_string(ok) + ", skipped " +
+      UiController::setStatus("Synced " + std::to_string(ok) + ", skipped " +
                     std::to_string(bad) + " (" + firstErr + ")",
                 true);
   }
@@ -1385,12 +1386,12 @@ public:
     // comes first.
     const auto blocked = [&](const std::string &why) {
       e.sidecarBlocked = true;
-      setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
+      UiController::setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
                 true);
     };
     const auto unusable = [&](const std::string &why) {
       if (backUpIgnoredSidecar(sidecar))
-        setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
+        UiController::setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
                   true);
       else
         blocked("can't back up the old file");
@@ -1401,7 +1402,7 @@ public:
     case SidecarRead::Absent:
       return;                // no saved edits: the normal case
     case SidecarRead::Empty: // an empty file holds nothing to lose
-      setStatus("Ignored saved edits: the file is empty", true);
+      UiController::setStatus("Ignored saved edits: the file is empty", true);
       return;
     case SidecarRead::TooBig:
     case SidecarRead::Unreadable:
@@ -1439,7 +1440,7 @@ public:
     e.snapshots = sidecarSnapshotsFromJson(root.find("snapshots"),
                                            e.original->width, e.original->height);
     if (edits->dump() != sidecarNeutralEditsDump()) // a rating alone isn't "edits"
-      setStatus("Restored saved edits", false);
+      UiController::setStatus("Restored saved edits", false);
     noteLutProblem(); // a LUT the library no longer has (or has changed) is
                       // worth a word
   }
@@ -1461,7 +1462,7 @@ public:
     // edits. Same policy as a failing disk: the change counts as "seen", and the
     // bar says why.
     if (e.sidecarBlocked) {
-      setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
+      UiController::setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
                 true);
       return;
     }
@@ -1481,7 +1482,7 @@ public:
       if (!f) {
         f.close();
         std::filesystem::remove(tmp, ec);
-        setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
+        UiController::setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
                   true);
         return;
       }
@@ -1490,7 +1491,7 @@ public:
     if (ec) {
       std::error_code ignore;
       std::filesystem::remove(tmp, ignore);
-      setStatus("Couldn't save edits: " + ec.message(), true);
+      UiController::setStatus("Couldn't save edits: " + ec.message(), true);
     } else if (editsChanged)
       library_.markEdited(e.imagePath); // the strip's "has edits" dot (a rating
                                         // alone doesn't set it)
@@ -1559,13 +1560,21 @@ public:
     const color_tag::ColorTag &tag = currentColorTag();
     if (tag.text.empty())
       return; // the file could not be read
-    setStatus("Color: " + tag.text +
+    UiController::setStatus("Color: " + tag.text +
                   (tag.srgb ? std::string()
                             : std::string(". Shown as sRGB, not converted")),
               false);
   }
 
 private:
+  // Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
+  // the logical scale everything else uses. Does not mark dirty.
+  void applyZoomDev(float zoomDev) {
+    EditorState &e = state.editor;
+    e.zoomDev = std::clamp(zoomDev, kZoomMin, kZoomMax);
+    e.zoom = e.zoomDev / e.dpr;
+  }
+
   LibraryController &library_;
 
   // "+3", "0", "-12": a slider value as the status line shows it.
@@ -1583,7 +1592,7 @@ private:
     state.editor.image = std::move(r.image);
     state.editor.previewImage.reset();
     markHistogramStale();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // Swaps in every field of a finished geometry rebuild together, so the
@@ -1606,13 +1615,13 @@ private:
     e.previewDocW = e.previewDocH = 0.0f;
     resetCropSelection(); // the crop UI must match the new source's size
     markHistogramStale();
-    clearStatus(); // the "Applying changes..." message is no longer true
+    UiController::clearStatus(); // the "Applying changes..." message is no longer true
     if (e.colorNoticePending) {
       e.colorNoticePending = false;
       announceColorTag(); // a freshly opened picture's notice, wiped by the
                           // line above
     }
-    e.markDirty();
+    e.dirty = true;
   }
 
   // Shrinks the selection (about its center) to the locked aspect ratio, so it

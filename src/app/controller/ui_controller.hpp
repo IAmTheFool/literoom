@@ -35,7 +35,7 @@ public:
     // The wheels are laid out for a minimum sidebar width.
     if (u.activeActivity == kColorGradingActivity && u.sidebarWidth < kGradePaneW)
       u.sidebarWidth = kGradePaneW;
-    state.editor.markDirty(); // show/hide the crop overlay
+    state.editor.dirty = true; // show/hide the crop overlay
   }
 
   // Opens tab `id` without toggling (the white-balance picker lives in Adjust).
@@ -45,7 +45,7 @@ public:
   void toggleSidebar() {
     state.ui.activeActivity =
         (state.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
-    state.editor.markDirty(); // the crop overlay shows only while the Crop pane is open
+    state.editor.dirty = true; // the crop overlay shows only while the Crop pane is open
   }
 
   // The divider right of the sidebar was dragged; `localX` is the pointer's x
@@ -74,6 +74,35 @@ public:
   // request itself, ui.requestMaximize(), stays in the titlebar: it needs the
   // window.
   void toggleMaximized() { state.ui.maximized = !state.ui.maximized; }
+
+  // ---------------- Status line ----------------
+  // The one-line message in the status bar. These (and the selection helpers
+  // further down) are static: they only touch `state.ui`, and the other
+  // controllers and the runtime helpers call them without holding a
+  // UiController.
+
+  // Shows `msg` in the status bar. Kept to one short line: newlines (library
+  // error strings sometimes have them) become spaces, and long text is cut on
+  // a UTF-8 boundary with an ellipsis.
+  static void setStatus(std::string msg, bool isError) {
+    constexpr size_t kMaxLen = 110;
+    for (char &c : msg)
+      if (c == '\n' || c == '\r')
+        c = ' ';
+    if (msg.size() > kMaxLen) {
+      size_t cut = kMaxLen - 3;
+      while (cut > 0 && (static_cast<unsigned char>(msg[cut]) & 0xC0) == 0x80)
+        --cut; // don't split a multi-byte character
+      msg.resize(cut);
+      msg += "...";
+    }
+    state.ui.statusMsg = std::move(msg);
+    state.ui.statusIsError = isError;
+  }
+  static void clearStatus() {
+    state.ui.statusMsg.clear();
+    state.ui.statusIsError = false;
+  }
 
   // ---------------- Pane tabs ----------------
   // Which sub-tab, channel or range a pane is showing. None of these touch the
@@ -123,6 +152,40 @@ public:
     const bool d = state.ui.maskPane.curveUiDirty;
     state.ui.maskPane.curveUiDirty = false;
     return d;
+  }
+
+  // ---------------- Selections that point into the picture's edits ----------------
+  // A curve editor's selected point is an index into a curve, and a snapshot
+  // row is an index into the picture's snapshot list. Both stop meaning
+  // anything when the edits they point into are replaced, so the code that
+  // replaces them calls these (new picture, undo / redo / History jump, a
+  // preset or snapshot, a different mask).
+
+  // The Curve pane's selected point.
+  static void dropCurveSelection() {
+    UiState &u = state.ui;
+    u.curve.active = -1;
+    u.curve.grabDx = u.curve.grabDy = 0.0f;
+    u.curve.uiDirty = true; // repaint without a picture change
+  }
+  // The Masks pane's Curve tab: its point belongs to the selected mask.
+  static void dropMaskCurveSelection() {
+    UiState &u = state.ui;
+    u.maskPane.curveActive = -1;
+    u.maskPane.curveGrabDx = u.maskPane.curveGrabDy = 0.0f;
+    u.maskPane.curveUiDirty = true;
+  }
+  static void dropCurveSelections() {
+    dropCurveSelection();
+    dropMaskCurveSelection();
+  }
+  // A different picture (or virtual copy) was opened: nothing selected for the
+  // previous one applies. The Presets selection stays: presets are files, not
+  // part of any picture.
+  static void resetForNewPicture() {
+    dropCurveSelections();
+    state.ui.snapshots.sel = -1;
+    state.ui.vcDeleteArmed.clear();
   }
 
   // ---------------- Name fields ----------------
@@ -196,7 +259,7 @@ public:
     state.ui.analysis.clipShadowsOn = shadows;
     state.ui.analysis.clipHighlightsOn = highlights;
     computeHistogram();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // J: both on, or both off if either is currently on.
@@ -218,7 +281,7 @@ public:
     if (!a.clipShadowsOn && !a.clipHighlightsOn)
       a.clipShadowsOn = a.clipHighlightsOn = true;
     computeHistogram(); // rebuild the overlay with the new coloring
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // A click on the pinned canvas (outside the clipping corners): Histogram ->
@@ -230,7 +293,7 @@ public:
       return;
     state.ui.analysis.scopeKind = scopes::nextKind(state.ui.analysis.scopeKind);
     computeHistogram();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // A left click on the pinned canvas at (lx, ly). The top corners toggle the

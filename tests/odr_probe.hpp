@@ -16,7 +16,7 @@ struct OdrProbe {
   const void *luts;        // state.lut: the LUTs pane's data (state/lut_state.hpp)
   const void *controller;  // controller: the one Controller (app/controller/controller.hpp)
   const void *cropAspects; // kCropAspects: a header-level const table
-  void (*setStatusFn)();   // a function: inline functions have ONE address
+  void (*setStatusFn)();   // UiController::setStatus: an inline member function has ONE address
   void (*lutStatusFn)();   // a second one, whose body holds function-local statics
   const void *uiState;     // state.ui: UI-only state (state/ui_state.hpp)
   const void *adjustTab;   // gAdjustTab: the Adjust pane's remembered tab (adjust_pane.hpp)

@@ -21,7 +21,8 @@
                                     // (finishGeometryJob, finishFullRender,
                                     // flushSidecar)
 #include "app/runtime/saved_edits.hpp"     // pictureLabel
-#include "app/state/state.hpp"     // state, setStatus
+#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/state/state.hpp"     // state
 #include "app/runtime/workers.hpp"         // workers() (.exporter)
 #include "engine/core/geometry.hpp"       // Dims
 #include "engine/core/image16.hpp"        // Image16
@@ -149,7 +150,7 @@ public:
     if (state.editor.dragging || refuseWhileBusy())
       return;
     if (paths.empty()) {
-      setStatus(
+      UiController::setStatus(
           "Select pictures in the filmstrip first (Ctrl+click, Shift+click), "
           "or use Export All Shown",
           true);
@@ -167,13 +168,13 @@ public:
     run_.active = true;
     run_.total = n;
     run_.folder = *dir;
-    setStatus("Exporting " + std::to_string(n) + " photo(s)...", false);
+    UiController::setStatus("Exporting " + std::to_string(n) + " photo(s)...", false);
   }
 
   void stopExport() {
     if (workers().exporter.busy()) {
       workers().exporter.cancel();
-      setStatus("Stopping the export...", false);
+      UiController::setStatus("Stopping the export...", false);
     }
   }
 
@@ -196,7 +197,7 @@ public:
     if (!finished) {
       if (handled != run_.shown && run_.cancelled == 0) {
         run_.shown = handled;
-        setStatus("Exporting " + std::to_string(handled) + " of " +
+        UiController::setStatus("Exporting " + std::to_string(handled) + " of " +
                       std::to_string(run_.total) + "...",
                   false);
       }
@@ -205,17 +206,17 @@ public:
     run_.active = false;
     const std::string where = baseName(run_.folder);
     if (run_.cancelled > 0)
-      setStatus("Export stopped: " + std::to_string(run_.ok) + " exported" +
+      UiController::setStatus("Export stopped: " + std::to_string(run_.ok) + " exported" +
                     (run_.bad ? ", " + std::to_string(run_.bad) + " skipped"
                               : std::string()) +
                     ", " + std::to_string(run_.cancelled) + " not exported",
                 run_.bad > 0);
     else if (run_.bad > 0)
-      setStatus("Exported " + std::to_string(run_.ok) + ", skipped " +
+      UiController::setStatus("Exported " + std::to_string(run_.ok) + ", skipped " +
                     std::to_string(run_.bad) + " (" + run_.firstErr + ")",
                 true);
     else
-      setStatus("Exported " + std::to_string(run_.ok) + " photo(s) to " + where,
+      UiController::setStatus("Exported " + std::to_string(run_.ok) + " photo(s) to " + where,
                 false);
   }
 
@@ -233,7 +234,7 @@ public:
       editor_.finishGeometryJob();
       editor_.finishFullRender();
     } catch (const std::exception &ex) {
-      setStatus(std::string("Export failed: ") + ex.what(), true);
+      UiController::setStatus(std::string("Export failed: ") + ex.what(), true);
       return;
     }
 
@@ -277,7 +278,7 @@ public:
         state.exportCfg.resize ? state.exportCfg.longEdge : 0);
     if (jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(outSize.w),
                                           static_cast<uint32_t>(outSize.h))) {
-      setStatus("Too large for JPEG (" +
+      UiController::setStatus("Too large for JPEG (" +
                     std::to_string(liteui_image::kJpegMaxSide) +
                     " px per side at most): turn on Resize, or export as PNG",
                 true);
@@ -305,14 +306,14 @@ public:
       tagNote = " (color profile not carried into JPEG)";
 
     if (ok)
-      setStatus("Exported " + baseName(out) +
+      UiController::setStatus("Exported " + baseName(out) +
                     std::string(png16 ? " [16-bit]" : "") + tagNote +
                     (resized ? " (" + std::to_string(outSize.w) + " × " +
                                    std::to_string(outSize.h) + ")"
                              : std::string()),
                 false);
     else
-      setStatus("Export failed: " +
+      UiController::setStatus("Export failed: " +
                     (err.empty() ? "couldn't write " + baseName(out) : err),
                 true);
   }
@@ -331,7 +332,7 @@ private:
   bool refuseWhileBusy() const {
     if (!workers().exporter.busy())
       return false;
-    setStatus("Wait for the export to finish (or use Stop Export)", true);
+    UiController::setStatus("Wait for the export to finish (or use Stop Export)", true);
     return true;
   }
 

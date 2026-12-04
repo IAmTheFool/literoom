@@ -43,7 +43,7 @@ OdrProbe odrProbeSecondTu() {
                   &state.lut,
                   &controller,
                   &kCropAspects,
-                  reinterpret_cast<void (*)()>(&setStatus),
+                  reinterpret_cast<void (*)()>(&UiController::setStatus),
                   reinterpret_cast<void (*)()>(&currentLutStatus),
                   &state.ui,
                   &gAdjustTab,

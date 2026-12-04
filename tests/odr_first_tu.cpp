@@ -48,7 +48,7 @@ static OdrProbe odrProbeFirstTu() {
                   &state.lut,
                   &controller,
                   &kCropAspects,
-                  reinterpret_cast<void (*)()>(&setStatus),
+                  reinterpret_cast<void (*)()>(&UiController::setStatus),
                   reinterpret_cast<void (*)()>(&currentLutStatus),
                   &state.ui,
                   &gAdjustTab,
@@ -70,7 +70,7 @@ int main() {
   check("LUT state", a.luts == b.luts);
   check("controller", a.controller == b.controller);
   check("crop aspects table", a.cropAspects == b.cropAspects);
-  check("setStatus()", a.setStatusFn == b.setStatusFn);
+  check("UiController::setStatus", a.setStatusFn == b.setStatusFn);
   check("currentLutStatus()", a.lutStatusFn == b.lutStatusFn);
   check("UI state", a.uiState == b.uiState);
   check("Adjust tab (gAdjustTab)", a.adjustTab == b.adjustTab);

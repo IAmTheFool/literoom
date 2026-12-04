@@ -40,7 +40,7 @@
                                      // polygonBodyHit, polygonEditPts
 #include "app/masks/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit
 #include "app/masks/masks.hpp"             // selMask, selectedMask, *InView, ...
-#include "app/state/state.hpp"       // state, setStatus, clearStatus
+#include "app/state/state.hpp"       // state
 #include "app/runtime/workers.hpp"           // workers().segment
 #include "engine/color/curves.hpp"          // CurvePoint(s), curveInsert, curveMovePoint,
                                      // curveRemove
@@ -66,7 +66,7 @@ public:
     state.editor.mask.tint.reset();
     state.editor.mask.lumTint.reset();
     state.editor.mask.compTint.reset();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // ---------------- Tool settings ----------------
@@ -77,15 +77,15 @@ public:
 
   void toggleLasso() { // Polygon: drag draws a freehand outline
     state.editor.mask.polyLasso = !state.editor.mask.polyLasso;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
   void toggleBrushErase() { // Brush: strokes erase instead of paint
     state.editor.mask.brushErase = !state.editor.mask.brushErase;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
   void toggleObjBg() { // Object: a click adds background instead of foreground
     state.editor.mask.objBg = !state.editor.mask.objBg;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
   void setBrushSizePercent(float pct) {
     state.editor.mask.brushSize =
@@ -112,13 +112,13 @@ public:
     if (state.editor.maskSel != i)
       state.editor.mask.part = 0;
     selectMask(i);
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // A click on a part of the selected mask. Moves the handles to it.
   void pickPart(int j) {
     state.editor.mask.part = j;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // selMask() / selPart() clamp what they read without writing; this writes the
@@ -156,19 +156,19 @@ public:
     bool &flag = tintIsBrushOnly() ? state.editor.mask.brushTint
                                    : state.editor.maskShowTint;
     flag = !flag;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // The Curve tab's buttons: the point selected on the curve is dropped, and the
   // curve (the shown channel, or all of them) goes back to the identity.
   void resetMaskCurve() {
-    state.ui.dropMaskCurveSelection();
+    UiController::dropMaskCurveSelection();
     maskEditDiscrete([](Mask &m) {
       m.curves[static_cast<size_t>(state.ui.maskPane.curveCh)] = identityCurve();
     });
   }
   void resetAllMaskCurves() {
-    state.ui.dropMaskCurveSelection();
+    UiController::dropMaskCurveSelection();
     maskEditDiscrete([](Mask &m) { m.curves = identityCurves(); });
   }
 
@@ -222,7 +222,7 @@ public:
   // keeps its point.
   void selectMask(int i, bool force = false) {
     if (force || state.editor.maskSel != i)
-      state.ui.dropMaskCurveSelection();
+      UiController::dropMaskCurveSelection();
     state.editor.maskSel = i;
   }
 
@@ -231,7 +231,7 @@ public:
   // mask (and, for the selected mask, the same part) fold into one undo step
   // (see AdjustmentSet::setMasks). -1 = discrete.
   // Does NOT recompute the picture — slider / canvas drags do that through the
-  // usual markAdjustDirty path; discrete actions call maskCommitDiscrete.
+  // usual adjustDirty path; discrete actions call maskCommitDiscrete.
   void maskEdit(int idx, const std::function<void(Mask &)> &fn,
                        int control) {
     MaskSet ms = state.editor.adjust.masks();
@@ -254,7 +254,7 @@ public:
       return;
     maskEdit(i, fn, -1);
     editor_.refreshImage();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   void renameSelectedMask(const std::string &typed) {
@@ -268,18 +268,18 @@ public:
     }
     // Typing folds into one undo step (until Enter / another edit).
     maskEdit(selMask(), [&](Mask &m) { m.name = s; }, kMaskCtlName);
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // ---- Mask list operations: duplicate, reorder, copy / paste effects ----
   // A copy of the selected mask (shapes and effects) right after it, selected.
-  void duplicateSelectedMask() {
+  void duplicateSelectedMask() { 
     const int i = selMask();
     if (i < 0)
       return;
     MaskSet ms = state.editor.adjust.masks();
     if (ms.size() >= kMaxMasks) {
-      setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
+      UiController::setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
       return;
     }
     Mask copy = ms[static_cast<size_t>(i)];
@@ -290,7 +290,7 @@ public:
     selectMask(i + 1);
     state.editor.mask.part = 0;
     editor_.refreshImage();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // Masks apply in list order (later ones on top, and a luminosity range sees
@@ -305,7 +305,7 @@ public:
     state.editor.adjust.setMasks(ms, -1);
     selectMask(j);
     editor_.refreshImage();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   void copyMaskEffects() {
@@ -314,12 +314,12 @@ public:
       return;
     state.ui.clipboard.maskEffects =
         MaskEffects{m->amount, m->adj, m->mix, m->grade, m->curves};
-    setStatus("Mask effects copied", false);
+    UiController::setStatus("Mask effects copied", false);
   }
 
   void pasteMaskEffects() {
     if (!state.ui.clipboard.maskEffects) {
-      setStatus("Copy a mask's effects first", true);
+      UiController::setStatus("Copy a mask's effects first", true);
       return;
     }
     const MaskEffects fx = *state.ui.clipboard.maskEffects;
@@ -346,7 +346,7 @@ public:
     MaskSet ms = state.editor.adjust.masks();
     Mask &m = ms[static_cast<size_t>(i)];
     if (m.parts.size() >= kMaxMaskParts) {
-      setStatus("Part limit reached (" + std::to_string(kMaxMaskParts) + ")",
+      UiController::setStatus("Part limit reached (" + std::to_string(kMaxMaskParts) + ")",
                 true);
       return;
     }
@@ -355,7 +355,7 @@ public:
     state.editor.mask.part = static_cast<int>(m.parts.size()) - 1;
     state.editor.maskShowTint = true;
     editor_.refreshImage();
-    state.editor.markDirty();
+    state.editor.dirty = true;
 
     if (t == MaskType::Object)
       objectPrefetch();
@@ -382,7 +382,7 @@ public:
         m.parts.erase(m.parts.begin() + static_cast<std::ptrdiff_t>(j));
     });
     state.editor.mask.part = static_cast<int>(j) - 1; // the one before; selPart clamps
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // A drag on the canvas or a mask slider ended: leave the low-res preview and
@@ -411,7 +411,7 @@ public:
       if (hit < 0)
         return;
       maskCurveCommit(pts, true); // the drag that follows folds into this step
-      state.editor.markAdjustDirty();
+      state.editor.adjustDirty = true;
     }
     state.ui.maskPane.curveActive = hit;
     state.ui.maskPane.curveUiDirty = true;
@@ -432,7 +432,7 @@ public:
     maskCurveCommit(pts, true);
     editor_.beginDrag(false); // switches recompute+paint to the preview
                                         // path
-    state.editor.markAdjustDirty();
+    state.editor.adjustDirty = true;
   }
 
   void maskCurveEnd() {
@@ -448,7 +448,7 @@ public:
     CurvePoints pts = maskCurveCopy();
     if (curveRemove(pts, mcHit(pts, lx, ly))) {
       maskCurveCommit(pts, false);
-      state.editor.markAdjustDirty();
+      state.editor.adjustDirty = true;
     }
   }
 
@@ -481,7 +481,7 @@ public:
             if (brushPinHit(*bv, px, py)) {
               selectMask(i);
               state.editor.mask.part = j;
-              state.editor.markDirty();
+              state.editor.dirty = true;
               picked = true;
             }
         }
@@ -527,7 +527,7 @@ public:
           return false;
         selectMask(i);
         state.editor.mask.part = j;
-        state.editor.markDirty();
+        state.editor.dirty = true;
         return true;
       } else if (const auto qv = rectInView(m, frame)) {
         hit = rectHit(*qv, px, py, isSelected);
@@ -540,7 +540,7 @@ public:
           return false;
         selectMask(i);
         state.editor.mask.part = j;
-        state.editor.markDirty();
+        state.editor.dirty = true;
         return true;
       }
       if (hit == kMaskHitNone)
@@ -560,7 +560,7 @@ public:
         state.editor.mask.grabX = px - shapeCx * state.editor.docWidth();
         state.editor.mask.grabY = py - shapeCy * state.editor.docHeight();
       }
-      state.editor.markDirty();
+      state.editor.dirty = true;
       return true;
     };
     if (sel >= 0 && partCount(sel) > 0 && tryPart(sel, selP, true))
@@ -662,8 +662,8 @@ public:
                                      : kMaskCtlLinStart);
     editor_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state.editor.markAdjustDirty();
-    state.editor.markDirty(); // the overlay follows the pointer
+    state.editor.adjustDirty = true;
+    state.editor.dirty = true; // the overlay follows the pointer
   }
 
   // Right-click on a vertex of the selected polygon removes it.
@@ -708,7 +708,7 @@ public:
           o->map = m;
     });
     state.editor.maskShowTint = true;
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   // The "Set test map" button's selection (not a segmenter): pixels brighter than
@@ -806,11 +806,11 @@ public:
     req.part = part;
     state.editor.mask.objPending = {mask, part, std::move(prompts)};
     workers().segment.submit(std::move(req));
-    setStatus(state.editor.mask.encodedKey == state.editor.imageSerial
+    UiController::setStatus(state.editor.mask.encodedKey == state.editor.imageSerial
                   ? "Selecting object..."
                   : "Analyzing image (first selection takes a moment)...",
               false);
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
   void addMask(MaskType t) {
@@ -818,7 +818,7 @@ public:
       return;
     MaskSet ms = state.editor.adjust.masks();
     if (ms.size() >= kMaxMasks) {
-      setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
+      UiController::setStatus("Mask limit reached (" + std::to_string(kMaxMasks) + ")", true);
       return;
     }
     const auto shape = newMaskShape(t);
@@ -831,7 +831,7 @@ public:
     selectMask(static_cast<int>(ms.size()) - 1);
     state.editor.mask.part = 0;
     // A new mask has no sliders moved yet, so no pixels change: overlay only.
-    state.editor.markDirty();
+    state.editor.dirty = true;
 
     if (t == MaskType::Object)
       objectPrefetch();
@@ -848,7 +848,7 @@ public:
                /*force=*/true); // the next mask slid into index i
     state.editor.mask.part = 0;
     editor_.refreshImage();
-    state.editor.markDirty();
+    state.editor.dirty = true;
   }
 
 private:
@@ -895,7 +895,7 @@ private:
         },
         kMaskCtlBrush);
     if (full) {
-      setStatus("Brush stroke limit reached (" +
+      UiController::setStatus("Brush stroke limit reached (" +
                     std::to_string(kBrushMaxStrokes) + ")",
                 true);
       return;
@@ -905,8 +905,8 @@ private:
     state.editor.mask.lastY = state.editor.mask.curY = py;
     editor_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state.editor.markAdjustDirty();
-    state.editor.markDirty();
+    state.editor.adjustDirty = true;
+    state.editor.dirty = true;
   }
 
   void brushDragTo(float px, float py) {
@@ -942,9 +942,9 @@ private:
       u.lastX = px;
       u.lastY = py;
       editor_.beginDrag(false);
-      state.editor.markAdjustDirty();
+      state.editor.adjustDirty = true;
     }
-    state.editor.markDirty(); // the cursor ring follows the pointer
+    state.editor.dirty = true; // the cursor ring follows the pointer
   }
 
   void colorRangePress(float px, float py) {
@@ -981,8 +981,8 @@ private:
   void polygonDirty() {
     editor_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state.editor.markAdjustDirty();
-    state.editor.markDirty();
+    state.editor.adjustDirty = true;
+    state.editor.dirty = true;
   }
 
   void polygonBegin(float px, float py) {
@@ -1019,7 +1019,7 @@ private:
     if (vi >= 0) { // grab a vertex
       u.drag = MaskUi::Drag::PolyVertex;
       u.polyIdx = vi;
-      state.editor.markDirty();
+      state.editor.dirty = true;
       return;
     }
 
@@ -1042,7 +1042,7 @@ private:
                    p);
       });
       if (full) {
-        setStatus("Polygon point limit reached (" +
+        UiController::setStatus("Polygon point limit reached (" +
                       std::to_string(kPolyMaxPoints) + ")",
                   true);
         return;
@@ -1060,7 +1060,7 @@ private:
       u.drag = MaskUi::Drag::PolyMove;
       u.lastX = px;
       u.lastY = py;
-      state.editor.markDirty();
+      state.editor.dirty = true;
       return;
     }
     if (closed && edge >= 0)
@@ -1111,7 +1111,7 @@ private:
       const float gap = kLassoTolPx / state.editor.zoom;
       if (!u.lassoRaw.empty() &&
           std::hypot(px - u.lassoRaw.back().x, py - u.lassoRaw.back().y) < gap) {
-        state.editor.markDirty();
+        state.editor.dirty = true;
         return;
       }
       if (u.lassoRaw.size() < kPolyMaxPoints * 8)
@@ -1140,18 +1140,18 @@ private:
 
     if (r.req.prefetch) {
       if (!r.error.empty())
-        setStatus("Object selection unavailable: " + r.error, true);
+        UiController::setStatus("Object selection unavailable: " + r.error, true);
       else {
         state.editor.mask.encodedKey = r.req.imageKey;
-        clearStatus();
+        UiController::clearStatus();
       }
-      state.editor.markDirty();
+      state.editor.dirty = true;
       return;
     }
     state.editor.mask.objPending = {};
-    state.editor.markDirty();
+    state.editor.dirty = true;
     if (!r.map) {
-      setStatus("Object selection failed" +
+      UiController::setStatus("Object selection failed" +
                     (r.error.empty() ? std::string() : ": " + r.error),
                 true);
       return;
@@ -1170,8 +1170,8 @@ private:
     o->prompts = std::move(r.req.prompts);
     state.editor.mask.encodedKey = r.req.imageKey;
     state.editor.adjust.setMasks(ms, -1);
-    clearStatus();
-    state.editor.markAdjustDirty(); // re-render through the normal (drag-safe) path
+    UiController::clearStatus();
+    state.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
   }
 
   void objectPrefetch() {
@@ -1183,7 +1183,7 @@ private:
     req.imageKey = state.editor.imageSerial;
     req.prefetch = true;
     workers().segment.submit(std::move(req));
-    setStatus("Preparing object selection...", false);
+    UiController::setStatus("Preparing object selection...", false);
   }
 
   // The starting shape of each kind of mask (nullopt for an unknown kind).

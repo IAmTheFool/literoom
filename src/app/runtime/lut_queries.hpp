@@ -4,7 +4,8 @@
 // the library, the pane's texts, the cache drop. What changes the rows (refresh,
 // apply, remove, import, the per-frame preview poll) is LookController
 // (controller.look).
-// This header includes no controller, so EditorController can use it.
+// It includes only UiController (for the status line), no controller that
+// depends on the editor, so EditorController can use it.
 #pragma once
 
 #include <cstddef>
@@ -24,6 +25,7 @@
 // lutDir, listLutEntries, acquireLut, importLutFile
 #include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
+#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"
 #include "app/runtime/workers.hpp"      // workers().lutPreview
 
@@ -62,16 +64,16 @@ inline bool noteLutProblem() {
   const std::string name = "\"" + state.editor.adjust.lut().name + "\"";
   switch (currentLutStatus()) {
   case LutStatus::Missing:
-    setStatus("LUT " + name +
+    UiController::setStatus("LUT " + name +
                   " is not in the LUT library: the picture shows without it",
               true);
     return true;
   case LutStatus::Unreadable:
-    setStatus("LUT " + name + " can't be read: the picture shows without it",
+    UiController::setStatus("LUT " + name + " can't be read: the picture shows without it",
               true);
     return true;
   case LutStatus::HashChanged:
-    setStatus("LUT " + name + " has changed since it was chosen", false);
+    UiController::setStatus("LUT " + name + " has changed since it was chosen", false);
     return true;
   default:
     return false;
