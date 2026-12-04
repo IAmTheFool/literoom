@@ -24,22 +24,6 @@
 // state. They are saved in the picture's edits file, not in the presets
 // folder.
 inline View buildSnapshotsPane() {
-  // Keeps the name field to printable ASCII and the name cap (trimming happens
-  // on save, so typing spaces between words still works). Pure field editing,
-  // so it stays here and not in the controller.
-  const auto filterNameField = [](const std::string &typed) {
-    std::string s;
-    for (char c : typed)
-      if (c >= 0x20 && c <= 0x7E && s.size() < kSnapshotNameMax)
-        s.push_back(c);
-    if (state.ui.names.snapshot && state.ui.names.snapshot->text != s) {
-      state.ui.names.snapshot->text = s;
-      state.ui.names.snapshot->cursor =
-          std::min(state.ui.names.snapshot->cursor, s.size());
-      state.ui.names.snapshot->dirty = true;
-    }
-  };
-
   View snapshotsPane;
   snapshotsPane.style.width = Size::full();
   snapshotsPane.style.direction = FlexDirection::Column;
@@ -79,13 +63,13 @@ inline View buildSnapshotsPane() {
     ti.style.borderWidth = 1.0f;
     ti.style.borderRadius = 4.0f;
     ti.style.backgroundColor = kColorActivityBarBg;
-    ti.onChange = [filterNameField](const std::string &s) {
-      filterNameField(s);
+    ti.onChange = [](const std::string &s) {
+      controller.ui.filterSnapshotName(s);
     };
     ti.onSubmit = [](const std::string &) {
       controller.editor.addSnapshot();
     }; // Enter saves, like the button
-    state.ui.names.snapshot = ti.state;
+    controller.ui.bindSnapshotName(ti.state);
     snapshotsPane.addChild(std::move(ti));
     registerTextField(state.ui.names.snapshot, snapshotsPane.children.back());
   }

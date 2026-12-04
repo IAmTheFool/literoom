@@ -15,7 +15,6 @@
                                    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.look
 #include "app/masks/mask_widgets.hpp"    // buildPresetRow
-#include "app/panes/presets.hpp"         // filterPresetNameField
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // sidebarButton, registerTextField
 #include "engine/io/preset.hpp"    // presetDir
@@ -63,11 +62,11 @@ inline View buildPresetsPane() {
     ti.style.borderWidth = 1.0f;
     ti.style.borderRadius = 4.0f;
     ti.style.backgroundColor = kColorActivityBarBg;
-    ti.onChange = [](const std::string &s) { filterPresetNameField(s); };
+    ti.onChange = [](const std::string &s) { controller.ui.filterPresetName(s); };
     ti.onSubmit = [](const std::string &) {
       controller.look.saveCurrentPreset();
     }; // Enter saves, like the button
-    state.ui.names.preset = ti.state;
+    controller.ui.bindPresetName(ti.state);
     presetsPane.addChild(std::move(ti));
     registerTextField(state.ui.names.preset, presetsPane.children.back());
   }

@@ -44,7 +44,7 @@ inline ViewThumb viewThumb(float track, float content, float scroll,
 // Paints the scrollbars; `g` is EditorController::viewGeo()'s answer for this
 // frame.
 inline void paintViewBars(CanvasContext &ctx, const ViewGeo &g) {
-  auto &v = state.editor.view;
+  const auto &v = state.editor.view;
   const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
   const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
   if (g.vbar) {

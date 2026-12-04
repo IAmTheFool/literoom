@@ -70,10 +70,7 @@ inline View buildMaskRow(size_t i) {
       std::function<float()>([isSel] { return isSel() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
   b.onClick = [i] {
-    if (state.editor.maskSel != static_cast<int>(i))
-      state.editor.mask.part = 0; // a different mask: start on its first part
-    controller.mask.selectMask(static_cast<int>(i));
-    state.editor.markDirty(); // move the overlay to it
+    controller.mask.pickMask(static_cast<int>(i)); // moves the overlay to it
   };
 
   Text t;
@@ -263,4 +260,3 @@ inline View buildSnapshotRow(size_t i) {
   b.addChild(std::move(t));
   return b;
 }
-

@@ -9,7 +9,8 @@
 //
 //   curves    curvePress / curveDrag / curveEnd / curveRightPress, resetCurve,
 //             resetAllCurves   (the geometry is app/widgets/curve_geom.hpp)
-//   color     resetColorMix, editGrade / endGradeDrag, resetColorGrade
+//   color     setMix, resetColorMix, editGrade / endGradeEdit / endGradeDrag,
+//             resetColorGrade
 //   presets   refreshPresets, applyPreset, saveCurrentPreset,
 //             deleteSelectedPreset, copySettings, pasteSettings
 //   LUTs      refreshLuts, pollLutPreviews, applyLutRow, removeLut,
@@ -150,9 +151,19 @@ public:
     state.editor.adjust.setGrade(g, key);
   }
 
+  // A Color Mixer slider's setter: band `band`'s Hue / Saturation / Luminance
+  // (`chan`) becomes `v` (one undo step per drag; see AdjustmentSet::setMix).
+  void setMix(MixChan chan, size_t band, float v) {
+    state.editor.adjust.setMix(chan, band, v);
+  }
+
+  // Closes the Color Grading undo step (a slider's drag ended, or a wheel was
+  // let go). Does not leave the preview path: that is endGradeDrag / endDrag.
+  void endGradeEdit() { state.editor.adjust.endGradeEdit(); }
+
   // Leaves the low-res drag preview and asks for one full-resolution render.
   void endGradeDrag() {
-    state.editor.adjust.endGradeEdit();
+    endGradeEdit();
     editor_.endDrag();
   }
 

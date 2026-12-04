@@ -29,7 +29,7 @@ inline View buildMixSlider(MixChan chan, size_t band) {
   s.lo = static_cast<float>(kMixMin);
   s.hi = static_cast<float>(kMixMax);
   s.get = [chan, band] { return state.editor.adjust.mix(chan, band); };
-  s.set = [chan, band](float v) { state.editor.adjust.setMix(chan, band, v); };
+  s.set = [chan, band](float v) { controller.look.setMix(chan, band, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
@@ -118,13 +118,13 @@ inline View buildGradeWheelSlider(const std::string &name, int range,
   s.set = [range, field, keyBase](float v) {
     controller.look.editGrade([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
               keyBase + range);
-    state.ui.grade.active = range;
+    controller.ui.setGradeActive(range);
   };
   s.format = [isSigned](float v) {
     const int i = static_cast<int>(std::lround(v));
     return isSigned && i > 0 ? "+" + std::to_string(i) : std::to_string(i);
   };
-  s.onEnd = [] { state.editor.adjust.endGradeEdit(); };
+  s.onEnd = [] { controller.look.endGradeEdit(); };
   return buildSliderRow(s);
 }
 
@@ -156,11 +156,11 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
           }
         },
         range);
-    state.ui.grade.active = range;
+    controller.ui.setGradeActive(range);
     if (drag)
       controller.editor.beginDrag(false); // switches recompute+paint to the
                                           // preview path
-    state.editor.markAdjustDirty();
+    controller.editor.adjustChanged();
   };
   bindDrag(
       c, [apply](float lx, float ly) { apply(lx, ly, false); },
@@ -177,8 +177,8 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
               g.wheel[range].sat = 0.0f;
             },
             -1);
-        state.ui.grade.active = range;
-        state.editor.markAdjustDirty();
+        controller.ui.setGradeActive(range);
+        controller.editor.adjustChanged();
       };
 
   c.onPaint = [range, diameter](CanvasContext &ctx) {
@@ -265,7 +265,7 @@ inline View buildGradeEye(int range) {
           g.wheel[range].visible = !g.wheel[range].visible;
         },
         -1);
-    state.editor.markAdjustDirty();
+    controller.editor.adjustChanged();
   };
   c.onPaint = [range](CanvasContext &ctx) {
     const bool on = state.editor.adjust.grade().wheel[range].visible;

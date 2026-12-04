@@ -77,6 +77,8 @@ inline Controller controller;
 // change, and runs the deferred recompute of a slider drag. Idempotent, so the
 // main canvas and the histogram canvas may both call it.
 inline void pumpFrame() {
+  controller.mask.clampSelection();    // selMask() / selPart() clamp on read; this
+                                       // writes the clamped values back
   controller.mask.collectSegmentJob(); // before the pump, so its edit is
                                        // rendered in this same frame
   controller.editor.pump();

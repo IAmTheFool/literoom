@@ -212,6 +212,49 @@ public:
     state.editor.markAdjustDirty();
   }
 
+  // ---------------- Slider edits ----------------
+
+  // The Adjust pane's slider setter: records `v` as the new value of `id`
+  // (one undo step per drag; see AdjustmentSet::set). Only records it: the
+  // recompute is asked for by sliderMoved() and done by pump().
+  void setAdjustment(AdjId id, float v) { state.editor.adjust.set(id, v); }
+
+  // A slider thumb moved (after its setter ran). A slider that only changes a
+  // tool setting (`affectsPixels` false: brush size...) just repaints, since an
+  // overlay may show it; any other one switches to the preview path and asks
+  // for a recompute before the next frame paints. Cheap: it touches no pixels,
+  // so it stays fast however often the drag fires.
+  void sliderMoved(bool affectsPixels, bool isAngle) {
+    if (!affectsPixels) {
+      state.editor.markDirty();
+      return;
+    }
+    beginDrag(isAngle);
+    state.editor.markAdjustDirty();
+  }
+
+  // Asks for a repaint without a recompute (an overlay or handle moved).
+  void repaint() { state.editor.markDirty(); }
+
+  // The edits changed outside a slider drag (a wheel, a toggle): asks for a
+  // recompute through the normal, drag-safe path before the next frame paints.
+  void adjustChanged() { state.editor.markAdjustDirty(); }
+
+  // The canvas was laid out at w x h (every relayout, window resize included).
+  void setViewSize(float w, float h) {
+    state.editor.view.w = w;
+    state.editor.view.h = h;
+    viewGeo(); // keep the scroll offsets in range
+  }
+
+  // The canvas's once-per-frame poll: true if anything asked for a repaint
+  // since the last call, and clears the request.
+  bool takeDirty() {
+    const bool d = state.editor.dirty;
+    state.editor.dirty = false;
+    return d;
+  }
+
   // ---------------- The "Before" picture ----------------
 
   // `source` as the 8-bit picture the canvas can draw: the nearest byte of

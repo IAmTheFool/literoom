@@ -48,7 +48,7 @@ inline View buildMaskAmountSlider() {
         selMask(), [&](Mask &m) { m.amount = std::round(v); }, kMaskCtlAmount);
   };
   s.format = maskIntText;
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return buildSliderRow(s);
 }
 
@@ -73,7 +73,7 @@ inline View buildMaskMixSlider(MixChan chan, size_t band) {
   s.format = maskSignedText;
   s.hasAccent = true;
   s.accent = mixBandColor(band);
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return buildSliderRow(s);
 }
 
@@ -102,7 +102,7 @@ inline View buildMaskGradeSlider(const char *name, int range,
   s.format = [isSigned](float v) {
     return isSigned ? maskSignedText(v) : maskIntText(v);
   };
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return buildSliderRow(s);
 }
 
@@ -133,7 +133,6 @@ inline View buildMaskGradeShared(bool balance) {
   s.format = [balance](float v) {
     return balance ? maskSignedText(v) : maskIntText(v);
   };
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return buildSliderRow(s);
 }
-

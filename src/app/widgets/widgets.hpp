@@ -432,16 +432,9 @@ inline View buildSliderRow(const SliderSpec &spec) {
     float newThumbX =
         std::clamp(thumbXFor(s.get()) + (lx - *grabX), 0.0f, kMaxThumbX);
     s.set(lo + (newThumbX / kMaxThumbX) * (hi - lo));
-    if (!s.affectsPixels) {
-      state.editor.markDirty(); // just repaint (an overlay may show the setting)
-      return;
-    }
-    controller.editor.beginDrag(s.isAngle); // switches recompute+paint to the
-                                            // preview path
-    // Cheap: just records the new value and asks for a recompute before
-    // the next frame paints (see canvasDirtySource) — doesn't itself touch
-    // a single pixel, so it stays fast no matter how often the drag fires.
-    state.editor.markAdjustDirty();
+    // Repaint only, or preview path + a recompute before the next frame (see
+    // canvasDirtySource); either way it touches no pixels itself.
+    controller.editor.sliderMoved(s.affectsPixels, s.isAngle);
   };
   // Drag finished: leave preview mode and request one full-resolution
   // recompute (deferred to the next canvasDirtySource poll like any other
@@ -469,7 +462,7 @@ inline View buildAdjustmentSlider(const AdjustmentSpec &spec) {
   s.lo = spec.min;
   s.hi = spec.max;
   s.get = [id] { return state.editor.adjust.get(id); };
-  s.set = [id](float v) { state.editor.adjust.set(id, v); };
+  s.set = [id](float v) { controller.editor.setAdjustment(id, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };

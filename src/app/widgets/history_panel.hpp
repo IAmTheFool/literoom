@@ -110,8 +110,7 @@ inline View buildPartRow(size_t j) {
       std::function<float()>([isSel] { return isSel() ? 1.0f : 0.0f; });
   b.style.borderColor = kColorDividerHover;
   b.onClick = [j] {
-    state.editor.mask.part = static_cast<int>(j);
-    state.editor.markDirty(); // move the handles to it
+    controller.mask.pickPart(static_cast<int>(j)); // moves the handles to it
   };
 
   Text t;
@@ -163,7 +162,7 @@ inline SliderSpec maskShapeSlider(const char *name, float lo, float hi,
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return s;
 }
 inline SliderSpec
@@ -203,6 +202,6 @@ inline View buildMaskAdjustmentSlider(const AdjustmentSpec &spec) {
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  s.onEnd = [] { state.editor.adjust.endMaskEdit(); };
+  s.onEnd = [] { controller.mask.endMaskEdit(); };
   return buildSliderRow(s);
 }

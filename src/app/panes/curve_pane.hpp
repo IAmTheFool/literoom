@@ -99,8 +99,7 @@ inline View buildCurvePane() {
     const bool tabChanged = state.ui.activeActivity != lastActivity;
     lastActivity = state.ui.activeActivity;
     const bool uiDirty =
-        state.ui.curve.uiDirty; // channel switch / point selection
-    state.ui.curve.uiDirty = false;
+        controller.ui.consumeCurveUiDirty(); // channel switch / point selection
     if (state.ui.analysis.histVersion == lastPainted && !tabChanged && !uiDirty)
       return false;
     lastPainted = state.ui.analysis.histVersion;

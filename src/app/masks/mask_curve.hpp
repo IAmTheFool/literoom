@@ -102,8 +102,7 @@ inline View buildMaskCurveCanvas() {
     const uint64_t ver = state.editor.adjust.version();
     const int sel = selMask();
     const int tabs = state.ui.maskTab * 10 + state.ui.maskFx;
-    const bool ui = state.ui.maskPane.curveUiDirty;
-    state.ui.maskPane.curveUiDirty = false;
+    const bool ui = controller.ui.consumeMaskCurveUiDirty();
     if (ver == lastVer && sel == lastSel && tabs == lastTabs && !ui)
       return false;
     lastVer = ver;
@@ -118,4 +117,3 @@ inline View buildMaskCurveCanvas() {
       Cursor::Crosshair);
   return c;
 }
-

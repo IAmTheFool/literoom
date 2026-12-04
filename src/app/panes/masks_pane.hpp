@@ -30,9 +30,9 @@
 // buildMaskGradeSlider, buildMaskGradeShared
 #include "app/masks/mask_widgets.hpp" // buildMaskRow
 #include "app/masks/masks.hpp" // selMask, selPart, selectedMask, selectedPart,
-                               // selectedPartType, selectedIsBrush, tintFlag,
+                               // selectedPartType, selectedIsBrush, tintOn,
                                // maskChipW, kMaskTintPalette, kMaskTintCount,
-                               // syncMaskNameField, editShapeInView, kMaskCtl*
+                               // editShapeInView, kMaskCtl*
 #include "app/panes/pane_helpers.hpp" // sectionLabel
 #include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton,
                                    // registerTextField
@@ -197,12 +197,8 @@ inline MaskPaneViews buildMaskPanes() {
       }));
   maskFlags.addChild(maskChip(
       "Tint", 3,
-      [] {
-        bool &flag = tintFlag();
-        flag = !flag;
-        state.editor.markDirty();
-      },
-      [] { return tintFlag(); }));
+      [] { controller.mask.toggleMaskTint(); },
+      [] { return tintOn(); }));
 
   // Name field. TextInput is Canvas-backed and wires up the caret, click to
   // place it, arrows, Backspace / Delete, Ctrl+V and Enter itself.
@@ -210,7 +206,7 @@ inline MaskPaneViews buildMaskPanes() {
   maskNameRow.style.width = Size::full();
   maskNameRow.style.flexShrink = 0;
   maskNameRow.style.display = std::function<Display()>([]() -> Display {
-    syncMaskNameField(); // polled every cycle: follows selection and undo
+    controller.mask.syncNameField(); // polled every cycle: follows selection and undo
     return Display::Flex;
   });
   {
@@ -231,9 +227,9 @@ inline MaskPaneViews buildMaskPanes() {
       controller.mask.renameSelectedMask(s);
     };
     ti.onSubmit = [](const std::string &) {
-      state.editor.adjust.endMaskEdit();
+      controller.mask.endMaskEdit();
     }; // Enter closes the undo step
-    state.ui.names.mask = ti.state;
+    controller.ui.bindMaskName(ti.state);
     maskNameRow.addChild(std::move(ti));
     registerTextField(state.ui.names.mask, maskNameRow.children.back());
   }
@@ -416,10 +412,7 @@ inline MaskPaneViews buildMaskPanes() {
       kMaskCtlFeather)));
   polyShape.addChild(sidebarButton(
       "Freehand lasso",
-      [] {
-        state.editor.mask.polyLasso = !state.editor.mask.polyLasso;
-        state.editor.markDirty();
-      },
+      [] { controller.mask.toggleLasso(); },
       [] { return state.editor.mask.polyLasso; }));
   polyShape.addChild(sidebarButton("Clear points", [] {
     const size_t part = static_cast<size_t>(selPart());
@@ -538,35 +531,23 @@ inline MaskPaneViews buildMaskPanes() {
   });
   brushShape.addChild(sidebarButton(
       "Erase",
-      [] {
-        state.editor.mask.brushErase = !state.editor.mask.brushErase;
-        state.editor.markDirty();
-      },
+      [] { controller.mask.toggleBrushErase(); },
       [] { return state.editor.mask.brushErase; }));
   brushShape.addChild(brushSlider(
       "Size", 1.0f, kBrushMaxSize * 100.0f,
       [] { return state.editor.mask.brushSize * 100.0f; },
-      [](float v) {
-        state.editor.mask.brushSize =
-            std::clamp(v / 100.0f, kBrushMinSize, kBrushMaxSize);
-      }));
+      [](float v) { controller.mask.setBrushSizePercent(v); }));
   brushShape.addChild(brushSlider(
       "Feather", 0.0f, 100.0f,
       [] { return state.editor.mask.brushFeather * 100.0f; },
-      [](float v) {
-        state.editor.mask.brushFeather = std::clamp(v / 100.0f, 0.0f, 1.0f);
-      }));
+      [](float v) { controller.mask.setBrushFeatherPercent(v); }));
   brushShape.addChild(brushSlider(
       "Density", 1.0f, 100.0f,
       [] { return state.editor.mask.brushDensity * 100.0f; },
-      [](float v) {
-        state.editor.mask.brushDensity = std::clamp(v / 100.0f, 0.01f, 1.0f);
-      }));
+      [](float v) { controller.mask.setBrushDensityPercent(v); }));
   brushShape.addChild(brushSlider(
       "Flow", 1.0f, 100.0f, [] { return state.editor.mask.brushFlow * 100.0f; },
-      [](float v) {
-        state.editor.mask.brushFlow = std::clamp(v / 100.0f, 0.01f, 1.0f);
-      }));
+      [](float v) { controller.mask.setBrushFlowPercent(v); }));
   brushShape.addChild(sidebarButton("Clear Strokes", [] {
     const size_t part = static_cast<size_t>(selPart());
     controller.mask.maskEditDiscrete([part](Mask &m) {
@@ -602,10 +583,7 @@ inline MaskPaneViews buildMaskPanes() {
       [](ObjectShape &o, float v) { o.grow = v / 100.0f; }, kMaskCtlWidth)));
   objectShape.addChild(sidebarButton(
       "Click adds: Background",
-      [] {
-        state.editor.mask.objBg = !state.editor.mask.objBg;
-        state.editor.markDirty();
-      },
+      [] { controller.mask.toggleObjBg(); },
       [] { return state.editor.mask.objBg; }));
   objectShape.addChild(sidebarButton(
       "Clear selection", [] { controller.mask.clearSelectedObject(); }));
@@ -802,20 +780,10 @@ inline MaskPaneViews buildMaskPanes() {
     curveHint.color = kColorTextFaint;
     fxCurve.addChild(std::move(curveHint));
 
-    fxCurve.addChild(sidebarButton("Reset Curve", [] {
-      state.ui.maskPane.curveActive = -1;
-      state.ui.maskPane.curveUiDirty = true;
-      controller.mask.maskEditDiscrete([](Mask &m) {
-        m.curves[static_cast<size_t>(state.ui.maskPane.curveCh)] =
-            identityCurve();
-      });
-    }));
-    fxCurve.addChild(sidebarButton("Reset All Curves", [] {
-      state.ui.maskPane.curveActive = -1;
-      state.ui.maskPane.curveUiDirty = true;
-      controller.mask.maskEditDiscrete(
-          [](Mask &m) { m.curves = identityCurves(); });
-    }));
+    fxCurve.addChild(sidebarButton("Reset Curve",
+                                   [] { controller.mask.resetMaskCurve(); }));
+    fxCurve.addChild(sidebarButton(
+        "Reset All Curves", [] { controller.mask.resetAllMaskCurves(); }));
   }
 
   View fxTabs = chipRow();

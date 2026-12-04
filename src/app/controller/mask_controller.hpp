@@ -69,6 +69,152 @@ public:
     state.editor.markDirty();
   }
 
+  // ---------------- Tool settings ----------------
+  // The Shape tab's tool options. They are not edits (nothing is undoable or
+  // saved), so they change state.editor.mask only; the toggles repaint, since
+  // the overlay shows the option. The setters take the slider's own value, in
+  // percent, and clamp it.
+
+  void toggleLasso() { // Polygon: drag draws a freehand outline
+    state.editor.mask.polyLasso = !state.editor.mask.polyLasso;
+    state.editor.markDirty();
+  }
+  void toggleBrushErase() { // Brush: strokes erase instead of paint
+    state.editor.mask.brushErase = !state.editor.mask.brushErase;
+    state.editor.markDirty();
+  }
+  void toggleObjBg() { // Object: a click adds background instead of foreground
+    state.editor.mask.objBg = !state.editor.mask.objBg;
+    state.editor.markDirty();
+  }
+  void setBrushSizePercent(float pct) {
+    state.editor.mask.brushSize =
+        std::clamp(pct / 100.0f, kBrushMinSize, kBrushMaxSize);
+  }
+  void setBrushFeatherPercent(float pct) {
+    state.editor.mask.brushFeather = std::clamp(pct / 100.0f, 0.0f, 1.0f);
+  }
+  void setBrushDensityPercent(float pct) {
+    state.editor.mask.brushDensity = std::clamp(pct / 100.0f, 0.01f, 1.0f);
+  }
+  void setBrushFlowPercent(float pct) {
+    state.editor.mask.brushFlow = std::clamp(pct / 100.0f, 0.01f, 1.0f);
+  }
+
+  // Closes the mask undo step (a slider's drag ended, a name was submitted).
+  void endMaskEdit() { state.editor.adjust.endMaskEdit(); }
+
+  // ---------------- Selection ----------------
+
+  // A click on a row of the mask list: a different mask starts on its first
+  // part. Moves the overlay to it.
+  void pickMask(int i) {
+    if (state.editor.maskSel != i)
+      state.editor.mask.part = 0;
+    selectMask(i);
+    state.editor.markDirty();
+  }
+
+  // A click on a part of the selected mask. Moves the handles to it.
+  void pickPart(int j) {
+    state.editor.mask.part = j;
+    state.editor.markDirty();
+  }
+
+  // selMask() / selPart() clamp what they read without writing; this writes the
+  // clamped values back (pumpFrame() calls it once per frame), so a list that
+  // shrank (undo, delete, open) never leaves a stale index behind. A part is
+  // only written back while a mask with parts is selected, as before.
+  void clampSelection() {
+    state.editor.maskSel = selMask();
+    const Mask *m = selectedMask();
+    if (m && !m->parts.empty())
+      state.editor.mask.part = selPart();
+  }
+
+  // The name field shows the selected mask's name. Cheap; the field's display
+  // lambda polls it, so it also follows undo / redo.
+  void syncNameField() {
+    if (!state.ui.names.mask)
+      return;
+    const Mask *m = selectedMask();
+    const std::string want = m ? m->name : std::string();
+    TextInputState &t = *state.ui.names.mask;
+    if (t.text == want)
+      return;
+    t.text = want;
+    t.cursor = want.size();
+    t.scrollOffset = 0.0f;
+    t.dirty = true;
+  }
+
+  // ---------------- Effect tab: tint switch and curve reset ----------------
+
+  // "Show mask tint": a lone brush has its own switch, everything else shares
+  // the common one (see tintOn()).
+  void toggleMaskTint() {
+    bool &flag = tintIsBrushOnly() ? state.editor.mask.brushTint
+                                   : state.editor.maskShowTint;
+    flag = !flag;
+    state.editor.markDirty();
+  }
+
+  // The Curve tab's buttons: the point selected on the curve is dropped, and the
+  // curve (the shown channel, or all of them) goes back to the identity.
+  void resetMaskCurve() {
+    state.ui.dropMaskCurveSelection();
+    maskEditDiscrete([](Mask &m) {
+      m.curves[static_cast<size_t>(state.ui.maskPane.curveCh)] = identityCurve();
+    });
+  }
+  void resetAllMaskCurves() {
+    state.ui.dropMaskCurveSelection();
+    maskEditDiscrete([](Mask &m) { m.curves = identityCurves(); });
+  }
+
+  // ---------------- Overlay caches ----------------
+  // The tint bitmaps the overlay painters build while painting. The painters
+  // only read state.editor.mask; they hand a finished bitmap and its cache key
+  // here. setMaskTintColor() drops them.
+
+  void cacheBrushTint(const std::shared_ptr<CanvasImage> &img,
+                      const BrushShape &b, bool invert) {
+    MaskUi &u = state.editor.mask;
+    u.tint = img;
+    u.tintShape = b;
+    u.tintInvert = invert;
+  }
+  void cacheLumBase(const std::shared_ptr<Image16> &base,
+                    const std::shared_ptr<Image16> &src) {
+    MaskUi &u = state.editor.mask;
+    u.lumBase = base;
+    u.lumBaseSrc = src;
+  }
+  void cacheLumTint(const std::shared_ptr<CanvasImage> &img,
+                    const LuminosityShape &s, bool invert, int sel) {
+    MaskUi &u = state.editor.mask;
+    u.lumTint = img;
+    u.lumShape = s;
+    u.lumInvert = invert;
+    u.lumSel = sel;
+    u.lumKeyImage = state.editor.image;
+    u.lumKeyPreview = state.editor.previewImage;
+  }
+  void cacheCompTint(const std::shared_ptr<CanvasImage> &img,
+                     std::vector<MaskPart> &&parts, bool invert, bool usesPix,
+                     int sel, int tw, int th) {
+    MaskUi &u = state.editor.mask;
+    u.compTint = img;
+    u.compParts = std::move(parts);
+    u.compInvert = invert;
+    u.compUsesPix = usesPix;
+    u.compSel = sel;
+    u.compW = tw;
+    u.compH = th;
+    u.compKeyImage = state.editor.image;
+    u.compKeyPreview = state.editor.previewImage;
+  }
+
   // Selects mask `i` (-1 = none). The Curve tab's selected point belongs to the
   // mask it was picked on, so it is dropped when another mask is selected.
   // `force` = the list changed under the selection, so the same index can now

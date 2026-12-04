@@ -40,9 +40,7 @@ inline View buildCenterColumn() {
   canvas.style.flexGrow = 1;
   // The final size, on every relayout (window resize included).
   canvas.onLayout = [](float, float, float w, float h) {
-    state.editor.view.w = w;
-    state.editor.view.h = h;
-    controller.editor.viewGeo(); // keep the scroll offsets in range
+    controller.editor.setViewSize(w, h); // keeps the scroll offsets in range
   };
 
   canvas.onPaint = [](CanvasContext &ctx) { paintCanvas(ctx); };
@@ -52,15 +50,13 @@ inline View buildCenterColumn() {
     // once per frame, no matter how many pointer-move events fired since the
     // last poll.
     pumpFrame();
-    bool d = state.editor.dirty;
-    state.editor.dirty = false;
-    return d;
+    return controller.editor.takeDirty();
   };
   // RGB readout under the cursor. Pointer moves have no return value; a
   // change just marks the canvas dirty so the next poll repaints it.
   canvas.onPointerLeave = [](PointerEvent &) {
     if (controller.ui.hoverClear())
-      state.editor.dirty = true;
+      controller.editor.repaint();
   };
   // Crop-selection dragging (no-ops unless the Crop pane is open).
   // Each is a no-op unless its own pane is open (crop: 2, masks: 7).
@@ -132,7 +128,7 @@ inline View buildCenterColumn() {
     float lx, ly;
     controller.editor.viewLocal(e.x, e.y, lx, ly);
     if (controller.ui.hoverSample(lx, ly))
-      state.editor.dirty = true;
+      controller.editor.repaint();
     if (*pressed != e.pointerId || !e.held(MouseButton::Left))
       return;
     if (state.editor.compare != CompareMode::Off) {
@@ -202,7 +198,10 @@ inline View buildCenterColumn() {
       [] {
         return controller.library.shown() ? Display::Flex : Display::None;
       });
-  filmstrip.onPaint = [](CanvasContext &ctx) { paintFilmstrip(ctx); };
+  filmstrip.onPaint = [](CanvasContext &ctx) {
+    controller.library.setFilmViewWidth(ctx.width()); // paintFilmstrip only reads
+    paintFilmstrip(ctx);
+  };
   filmstrip.style.cursor = Cursor::Pointer;
   filmstrip.canvasDirtySource = [] {
     controller.library.collectThumbJobs(); // pumpFrame() does not collect thumbnails

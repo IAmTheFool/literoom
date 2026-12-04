@@ -158,15 +158,10 @@ inline const std::shared_ptr<CanvasTexture> &filmThumbTexture(const FilmEntry &e
 }
 
 inline void paintFilmstrip(CanvasContext &ctx) {
-  FilmStrip &f = state.library.film;
+  // Only reads: the strip's width and the scroll clamp are set by
+  // LibraryController::setFilmViewWidth, which the canvas calls just before.
+  const FilmStrip &f = state.library.film;
   const float W = ctx.width();
-  f.viewW = W;
-  // Keep the scroll offset inside the strip (the same clamp as
-  // LibraryController::clampScroll, which this header cannot call: the
-  // controller includes this file).
-  f.scrollX = std::clamp(
-      f.scrollX, 0.0f,
-      std::max(0.0f, static_cast<float>(f.view.size()) * kFilmCellW - W));
   ctx.setFillColor(kColorRootBg);
   ctx.fillRect(0, 0, W, kFilmH);
   if (f.files.empty())

@@ -18,6 +18,7 @@
 
 #include "app/constants/layout.hpp" // kHistTriPx
 #include "app/constants/theme.hpp" // kColorWhite
+#include "app/controller/controller.hpp" // controller.ui.setHistCanvasWidth
 #include "app/state/state.hpp"
 
 // Luma as gray bars, R/G/B as thin colored outlines on top. Bar heights use
@@ -147,7 +148,7 @@ inline void paintScope(CanvasContext &ctx, float W, float H) {
 // a click (UiController::cycleScope), always with the clipping triangles on top.
 inline void paintHistogram(CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
-  state.ui.hist.canvasW = W;
+  controller.ui.setHistCanvasWidth(W);
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
   if (state.ui.analysis.scopeKind == scopes::Kind::Histogram)

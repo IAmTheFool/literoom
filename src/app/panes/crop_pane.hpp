@@ -76,7 +76,7 @@ inline View buildCropPane() {
       [] { return !controller.editor.geometryBusy(); }));
   cropPane.addChild(sidebarButton("Reset Selection", [] {
     controller.editor.resetCropSelection();
-    state.editor.markDirty();
+    controller.editor.repaint();
   }));
   cropPane.addChild(sidebarButton(
       "Remove Crop", [] { controller.editor.removeCrop(); }, {}, false,

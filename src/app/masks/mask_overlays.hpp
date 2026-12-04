@@ -15,6 +15,7 @@
 #include "app/constants/layout.hpp" // kBrushTintEdge, kCompTintEdge, kLumTintEdge, kMaskHandlePx
 #include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
+#include "app/controller/controller.hpp" // controller.mask: the cache* setters
 #include "app/masks/brush_tool.hpp"     // paintRadialTint, paintRadialOutline,
                                   // paintLinearTint, paintLinearOutline,
                                   // paintRectOutline, paintPolygonOutline
@@ -44,7 +45,7 @@ inline std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b,
       std::min(1.0f, static_cast<float>(kBrushTintEdge) / std::max(W, H));
   const int tw = std::max(1, static_cast<int>(std::lround(W * sc)));
   const int th = std::max(1, static_cast<int>(std::lround(H * sc)));
-  MaskUi &u = state.editor.mask;
+  const MaskUi &u = state.editor.mask;
   if (u.tint && u.tint->width == tw && u.tint->height == th &&
       u.tintInvert == invert && u.tintShape == b)
     return u.tint;
@@ -66,9 +67,7 @@ inline std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b,
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  u.tint = img;
-  u.tintShape = b;
-  u.tintInvert = invert;
+  controller.mask.cacheBrushTint(img, b, invert);
   return img;
 }
 
@@ -140,7 +139,7 @@ inline std::shared_ptr<Image16> lumTintBase() {
   const std::shared_ptr<Image16> src = state.editor.source;
   if (!src || src->width <= 0 || src->height <= 0)
     return nullptr;
-  MaskUi &u = state.editor.mask;
+  const MaskUi &u = state.editor.mask;
   if (u.lumBase && sameOwner(u.lumBaseSrc, src))
     return u.lumBase;
   const int longEdge = std::max(src->width, src->height);
@@ -170,8 +169,7 @@ inline std::shared_ptr<Image16> lumTintBase() {
       }
     base = std::move(out);
   }
-  u.lumBase = base;
-  u.lumBaseSrc = src;
+  controller.mask.cacheLumBase(base, src);
   return base;
 }
 
@@ -183,7 +181,7 @@ inline std::shared_ptr<Image16> lumTintBase() {
 // the list change.
 inline std::shared_ptr<CanvasImage>
 luminosityTintImage(const LuminosityShape &s, bool invert, int sel) {
-  MaskUi &u = state.editor.mask;
+  const MaskUi &u = state.editor.mask;
   if (u.lumTint && u.lumSel == sel && u.lumInvert == invert &&
       u.lumShape == s && sameOwner(u.lumKeyImage, state.editor.image) &&
       sameOwner(u.lumKeyPreview, state.editor.previewImage))
@@ -217,12 +215,7 @@ luminosityTintImage(const LuminosityShape &s, bool invert, int sel) {
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  u.lumTint = img;
-  u.lumShape = s;
-  u.lumInvert = invert;
-  u.lumSel = sel;
-  u.lumKeyImage = state.editor.image;
-  u.lumKeyPreview = state.editor.previewImage;
+  controller.mask.cacheLumTint(img, s, invert, sel);
   return img;
 }
 
@@ -240,7 +233,7 @@ inline void paintLuminosityTint(CanvasContext &ctx, const LuminosityShape &s,
 // the bitmap is sized from the document. Cached on the parts in their in-view
 // form, so a rotate / crop / edit all rebuild it.
 inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
-  MaskUi &u = state.editor.mask;
+  const MaskUi &u = state.editor.mask;
   const GeoFrame frame = state.editor.adjust.geoFrame();
   bool usesPix = false;
   std::vector<MaskPart> view;
@@ -302,15 +295,8 @@ inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  u.compTint = img;
-  u.compParts = std::move(view);
-  u.compInvert = m.invert;
-  u.compUsesPix = usesPix;
-  u.compSel = sel;
-  u.compW = tw;
-  u.compH = th;
-  u.compKeyImage = state.editor.image;
-  u.compKeyPreview = state.editor.previewImage;
+  controller.mask.cacheCompTint(img, std::move(view), m.invert, usesPix, sel, tw,
+                                th);
   return img;
 }
 
@@ -430,4 +416,3 @@ inline void paintMaskOverlay(CanvasContext &ctx) {
     paintPolygonOutline(ctx, *pg, true);
   }
 }
-

@@ -2,9 +2,12 @@
 
 #pragma once
 
-#include <algorithm> // std::clamp
+#include <algorithm> // std::clamp, std::min
 #include <cstddef>   // size_t
 #include <cstdint>   // uint8_t
+#include <memory>    // std::shared_ptr
+#include <string>    // std::string
+#include <utility>   // std::move
 
 #include "liteui.hpp" // CanvasImage
 
@@ -15,6 +18,8 @@
 #include "app/state/state.hpp" // state
 #include "engine/color/color_mix.hpp" // MixChan
 #include "engine/color/curves.hpp"    // CurveChannel
+#include "engine/io/preset.hpp"       // kPresetNameMax
+#include "engine/io/sidecar.hpp"      // kSnapshotNameMax
 #include "engine/render/histogram.hpp" // histogram::compute, clipOverlay
 #include "engine/render/scopes.hpp"    // scopes::render, nextKind, Kind
 
@@ -107,7 +112,48 @@ public:
     state.ui.maskPane.curveUiDirty = true;
   }
 
+  // The curve canvases' dirty polls: true if a UI-only change (channel switch,
+  // point selection) asked for a repaint since the last call, and clears it.
+  bool consumeCurveUiDirty() {
+    const bool d = state.ui.curve.uiDirty;
+    state.ui.curve.uiDirty = false;
+    return d;
+  }
+  bool consumeMaskCurveUiDirty() {
+    const bool d = state.ui.maskPane.curveUiDirty;
+    state.ui.maskPane.curveUiDirty = false;
+    return d;
+  }
+
+  // ---------------- Name fields ----------------
+  // The TextInput of a name field keeps its text in a shared state; the pane
+  // hands it over when it builds the field, so the controllers can follow the
+  // selection with it and read and clear it.
+
+  void bindMaskName(std::shared_ptr<TextInputState> s) {
+    state.ui.names.mask = std::move(s);
+  }
+  void bindPresetName(std::shared_ptr<TextInputState> s) {
+    state.ui.names.preset = std::move(s);
+  }
+  void bindSnapshotName(std::shared_ptr<TextInputState> s) {
+    state.ui.names.snapshot = std::move(s);
+  }
+
+  // Keeps a name field to printable ASCII (the TextInput is ASCII-only) and
+  // its name cap. Trimming happens on save, so typing spaces between words
+  // still works.
+  void filterPresetName(const std::string &typed) {
+    filterNameField(state.ui.names.preset, typed, kPresetNameMax);
+  }
+  void filterSnapshotName(const std::string &typed) {
+    filterNameField(state.ui.names.snapshot, typed, kSnapshotNameMax);
+  }
+
   // ---------------- Histogram, scopes, clipping ----------------
+
+  // The histogram canvas's width as last painted (the corner hit test needs it).
+  void setHistCanvasWidth(float w) { state.ui.hist.canvasW = w; }
 
   // The render code calls this whenever a new picture lands, so the histogram
   // is rebuilt on the next poll.
@@ -270,5 +316,19 @@ public:
     a.hoverG = px[1];
     a.hoverB = px[2];
     return changed;
+  }
+
+private:
+  static void filterNameField(const std::shared_ptr<TextInputState> &field,
+                              const std::string &typed, size_t maxLen) {
+    std::string s;
+    for (char c : typed)
+      if (c >= 0x20 && c <= 0x7E && s.size() < maxLen)
+        s.push_back(c);
+    if (field && field->text != s) {
+      field->text = s;
+      field->cursor = std::min(field->cursor, s.size());
+      field->dirty = true;
+    }
   }
 };

@@ -92,15 +92,12 @@ inline float maskChipW(int n) {
                              static_cast<float>(n));
 }
 
-// The selected mask's index, or -1. Clamped here instead of at every place
-// that can shrink the list (undo, redo, open, delete).
+// The selected mask's index, or -1. Clamped on read instead of at every place
+// that can shrink the list (undo, redo, open, delete); a pure read, the stored
+// index is written back by MaskController::clampSelection() once per frame.
 inline int selMask() {
   const int n = static_cast<int>(state.editor.adjust.masks().size());
-  if (state.editor.maskSel >= n)
-    state.editor.maskSel = n - 1;
-  if (state.editor.maskSel < -1)
-    state.editor.maskSel = -1;
-  return state.editor.maskSel;
+  return std::clamp(state.editor.maskSel, -1, n - 1);
 }
 
 inline const Mask *selectedMask() {
@@ -119,11 +116,7 @@ inline int selPart() {
   if (!m || m->parts.empty())
     return 0;
   const int n = static_cast<int>(m->parts.size());
-  if (state.editor.mask.part >= n)
-    state.editor.mask.part = n - 1;
-  if (state.editor.mask.part < 0)
-    state.editor.mask.part = 0;
-  return state.editor.mask.part;
+  return std::clamp(state.editor.mask.part, 0, n - 1);
 }
 inline const MaskPart *selectedPart() {
   const Mask *m = selectedMask();
@@ -143,12 +136,15 @@ inline bool selectedIsPolygon() { // the SELECTED PART is a polygon / lasso
 }
 // "Show mask tint": a brush that stands alone has no outline, so it keeps its
 // own switch (on by default); everything else shares the common one.
-inline bool &tintFlag() {
+inline bool tintIsBrushOnly() {
   const Mask *m = selectedMask();
-  if (m && m->parts.size() == 1 && m->parts[0].type() == MaskType::Brush)
-    return state.editor.mask.brushTint;
-  return state.editor.maskShowTint;
+  return m && m->parts.size() == 1 && m->parts[0].type() == MaskType::Brush;
 }
+inline bool tintOn() {
+  return tintIsBrushOnly() ? state.editor.mask.brushTint
+                           : state.editor.maskShowTint;
+}
+// (MaskController::toggleMaskTint flips it.)
 
 // A part's shape as it sits in the picture being shown (see the "masks" block:
 // masks are STORED against the original picture). Everything on the canvas —
@@ -215,22 +211,6 @@ inline bool typingInTextField() {
   return (state.ui.names.mask && state.ui.names.mask->focused) ||
          (state.ui.names.preset && state.ui.names.preset->focused) ||
          (state.ui.names.snapshot && state.ui.names.snapshot->focused);
-}
-
-// Makes the field show the selected mask's name. Cheap; polled from the
-// field's display lambda, so it also catches undo / redo.
-inline void syncMaskNameField() {
-  if (!state.ui.names.mask)
-    return;
-  const Mask *m = selectedMask();
-  const std::string want = m ? m->name : std::string();
-  TextInputState &t = *state.ui.names.mask;
-  if (t.text == want)
-    return;
-  t.text = want;
-  t.cursor = want.size();
-  t.scrollOffset = 0.0f;
-  t.dirty = true;
 }
 
 // ---- Object part ----

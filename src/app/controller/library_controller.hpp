@@ -116,6 +116,14 @@ public:
     f.scrollX = std::clamp(f.scrollX, 0.0f, std::max(0.0f, total - f.viewW));
   }
 
+  // The strip was painted `w` wide: remembers it (ensureVisible and the clamp
+  // need it) and keeps the scroll offset inside the strip. The canvas calls this
+  // just before paintFilmstrip, which only reads.
+  void setFilmViewWidth(float w) {
+    film().viewW = w;
+    clampScroll();
+  }
+
   void scrollBy(float dx) {
     film().scrollX += dx;
     clampScroll();

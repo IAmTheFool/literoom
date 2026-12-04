@@ -113,7 +113,7 @@ inline View buildGradePane() {
   blending.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  blending.onEnd = [] { state.editor.adjust.endGradeEdit(); };
+  blending.onEnd = [] { controller.look.endGradeEdit(); };
   gradePane.addChild(buildSliderRow(blending));
 
   SliderSpec balance = blending;
