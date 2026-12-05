@@ -212,7 +212,7 @@ public:
     }
     UiController::dropCurveSelection();  // the preset replaced the curves
     state.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
-    state.editor.dirty = true;
+    state.editor.invalidate();
     UiController::setStatus("Applied preset: " + e.name, false);
   }
 
@@ -283,7 +283,7 @@ public:
     }
     UiController::dropCurveSelection();
     state.editor.adjustDirty = true;
-    state.editor.dirty = true;
+    state.editor.invalidate();
     UiController::setStatus("Pasted settings from " + state.ui.clipboard.settingsFrom, false);
   }
 
@@ -323,7 +323,7 @@ public:
       workers().lutPreview.cancel();
       state.lut.built.valid = false;
     }
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // The LUT Amount slider's setter. The previews show every LUT at 100 %,
@@ -349,7 +349,7 @@ public:
           row.error = std::move(r.error);
           row.warning = std::move(r.warning);
           row.paintVersion = ++state.lut.paintCounter;
-          state.editor.dirty = true;
+          state.editor.invalidate();
           break;
         }
     }
@@ -375,7 +375,7 @@ public:
       job.items.push_back(row.entry);
     workers().lutPreview.submit(std::move(job));
     state.lut.built = LutBuilt{true, state.editor.source.get(), state.editor.adjust.version()};
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
@@ -403,7 +403,7 @@ public:
     }
     lutPreviewsFollow(current);
     state.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
-    state.editor.dirty = true;
+    state.editor.invalidate();
     UiController::setStatus("Applied LUT: " + row.entry.name, false);
   }
 
@@ -417,7 +417,7 @@ public:
       return;
     lutPreviewsFollow(current);
     state.editor.adjustDirty = true;
-    state.editor.dirty = true;
+    state.editor.invalidate();
     UiController::setStatus("Removed the LUT", false);
   }
 

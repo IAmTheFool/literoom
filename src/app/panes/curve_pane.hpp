@@ -15,7 +15,7 @@
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorDividerHover,
                                    // kColorDropdownRowHover, kColorTextDark, kColorTextFaint,
                                    // kColorTextMid
-#include "app/controller/controller.hpp" // controller.ui, controller.look, pumpFrame()
+#include "app/controller/controller.hpp" // controller.ui, controller.look
 #include "app/widgets/curve_editor.hpp"   // paintCurve, curveActiveCurve, curveChannelName
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"        // bindDrag, sidebarButton
@@ -94,7 +94,6 @@ inline View buildCurvePane() {
     static int lastActivity = kNeverSeenActivity;
     // Every image recompute bumps histVersion, which covers curve edits,
     // undo/redo, and a newly opened image.
-    pumpFrame();
     controller.ui.recomputeIfStale();
     const bool tabChanged = state.ui.activeActivity != lastActivity;
     lastActivity = state.ui.activeActivity;

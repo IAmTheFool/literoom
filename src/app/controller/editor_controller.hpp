@@ -117,7 +117,7 @@ public:
                                      : r.error),
                 true);
       library_.cancelOpen(); // stay on the picture still open
-      e.dirty = true;
+      e.invalidate();
       return;
     }
     e.wbPicking = false;           // a new picture: the picker must be armed again
@@ -165,10 +165,9 @@ public:
 
   // Runs the deferred, expensive part of a slider drag (rebuilding the shown
   // image) exactly once per pending change, and collects every finished
-  // background job. Idempotent: the main canvas and the histogram canvas both
-  // call it from their dirty polls; whichever is polled first does the work, so
-  // the histogram never lags a frame behind the picture. Call it before
-  // UiController::recomputeIfStale(). The object segmentation
+  // background job. Idempotent. Called from pumpFrame(), which main()'s poll
+  // handler runs before any canvas is polled, so the histogram never lags a
+  // frame behind the picture. Call it before UiController::recomputeIfStale(). The object segmentation
   // (MaskController::collectSegmentJob, polled just before), the LUT previews
   // (LookController::pollLutPreviews) and ExportController::collectExportJob()
   // are polled by pumpFrame(), not from here.
@@ -227,7 +226,7 @@ public:
   // so it stays fast however often the drag fires.
   void sliderMoved(bool affectsPixels, bool isAngle) {
     if (!affectsPixels) {
-      state.editor.dirty = true;
+      state.editor.invalidate();
       return;
     }
     beginDrag(isAngle);
@@ -235,7 +234,7 @@ public:
   }
 
   // Asks for a repaint without a recompute (an overlay or handle moved).
-  void repaint() { state.editor.dirty = true; }
+  void repaint() { state.editor.invalidate(); }
 
   // The edits changed outside a slider drag (a wheel, a toggle): asks for a
   // recompute through the normal, drag-safe path before the next frame paints.
@@ -246,14 +245,6 @@ public:
     state.editor.view.w = w;
     state.editor.view.h = h;
     viewGeo(); // keep the scroll offsets in range
-  }
-
-  // The canvas's once-per-frame poll: true if anything asked for a repaint
-  // since the last call, and clears the request.
-  bool takeDirty() {
-    const bool d = state.editor.dirty;
-    state.editor.dirty = false;
-    return d;
   }
 
   // ---------------- The "Before" picture ----------------
@@ -327,7 +318,7 @@ public:
     e.previewImage.reset(); // superseded by the full-resolution result
     e.previewDocW = e.previewDocH = 0.0f;
     markHistogramStale();
-    e.dirty = true;
+    e.invalidate();
   }
 
   // Like refreshImage(), but on the small preview. Only touches previewImage:
@@ -339,7 +330,7 @@ public:
       return;
     e.previewImage = renderAdjusted(e.adjust, *e.previewBase);
     markHistogramStale();
-    e.dirty = true;
+    e.invalidate();
   }
 
   // Interactive path for an angle drag on a large picture: turns the small
@@ -358,7 +349,7 @@ public:
     const Dims d = rotatedDims(e.oriented->width, e.oriented->height, a, ex);
     e.previewDocW = static_cast<float>(d.w);
     e.previewDocH = static_cast<float>(d.h);
-    e.dirty = true;
+    e.invalidate();
   }
 
   // Non-blocking; polled once per frame from pump().
@@ -612,7 +603,7 @@ public:
   void setCropAspect(size_t idx) {
     state.editor.crop.aspectIdx = idx;
     cropFitToAspect();
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // Selection = the whole picture being cropped (then fitted to the aspect lock).
@@ -708,7 +699,7 @@ public:
     case CropUi::Drag::None:
       break;
     }
-    e.dirty = true;
+    e.invalidate();
   }
 
   // The pointer was released (or the press cancelled).
@@ -756,7 +747,7 @@ public:
     state.editor.compare = state.editor.compare == CompareMode::Before
                                ? CompareMode::Off
                                : CompareMode::Before;
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   void toggleSplit() {
@@ -765,7 +756,7 @@ public:
     state.editor.compare = state.editor.compare == CompareMode::Split
                                ? CompareMode::Off
                                : CompareMode::Split;
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // Dragging in the canvas moves the split line.
@@ -774,7 +765,7 @@ public:
     if (w <= 0.0f)
       return;
     state.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // ---------------- View: zoom, scroll, scrollbars ----------------
@@ -841,7 +832,7 @@ public:
       v.scrollY = g.baseY + iy * e.zoom - ay;
     }
     viewGeo(); // clamp
-    e.dirty = true;
+    e.invalidate();
   }
 
   void zoomAbout(float zoomDev, float ax, float ay) {
@@ -878,7 +869,7 @@ public:
       } else {
         v.scrollY += (y < t.pos ? -availH : availH);
         viewGeo();
-        state.editor.dirty = true;
+        state.editor.invalidate();
       }
       return true;
     }
@@ -891,7 +882,7 @@ public:
       } else {
         v.scrollX += (x < t.pos ? -availW : availW);
         viewGeo();
-        state.editor.dirty = true;
+        state.editor.invalidate();
       }
       return true;
     }
@@ -937,7 +928,7 @@ public:
       break;
     }
     viewGeo(); // clamp
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // The pointer was released (or the press cancelled).
@@ -975,7 +966,7 @@ public:
       return;
     }
     e.adjustDirty = true; // re-render through the normal (drag-safe) path
-    e.dirty = true;
+    e.invalidate();
     UiController::setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
                   signedInt(at.contrast) + ", Whites " + signedInt(at.whites) +
                   ", Blacks " + signedInt(at.blacks) +
@@ -1017,7 +1008,7 @@ public:
     if (e.wbPicking) {
       e.wbPicking = false;
       UiController::clearStatus();
-      e.dirty = true;
+      e.invalidate();
       return;
     }
     if (!e.image)
@@ -1030,7 +1021,7 @@ public:
     e.wbPicking = true;
     UiController::setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
               false);
-    e.dirty = true;
+    e.invalidate();
   }
 
   // Esc: disarms the picker if it is armed. Unlike toggleWbPicker it never
@@ -1041,7 +1032,7 @@ public:
       return;
     e.wbPicking = false;
     UiController::clearStatus();
-    e.dirty = true;
+    e.invalidate();
   }
 
   // The average color of the patch under canvas point (lx, ly), as the color
@@ -1113,7 +1104,7 @@ public:
       return true;
     }
     state.editor.wbPicking = false;
-    state.editor.dirty = true;
+    state.editor.invalidate();
     if (!state.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
       UiController::setStatus("White balance is already set for that spot", false);
       return true;
@@ -1173,7 +1164,7 @@ public:
       state.ui.names.snapshot->scrollOffset = 0.0f;
       state.ui.names.snapshot->dirty = true;
     }
-    e.dirty = true;
+    e.invalidate();
     UiController::setStatus("Saved snapshot: " + name, false);
   }
 
@@ -1188,7 +1179,7 @@ public:
     const NamedSnapshot &s = e.snapshots[i];
     if (!e.adjust.restoreEdits(s.edits, s.name)) {
       UiController::setStatus("Already looks like \"" + s.name + "\"", false);
-      e.dirty = true;
+      e.invalidate();
       return;
     }
     UiController::dropCurveSelections(); // curves and masks may both have changed
@@ -1205,7 +1196,7 @@ public:
     e.snapshots.erase(e.snapshots.begin() + sel);
     state.ui.snapshots.sel = -1;
     e.snapshotsDirty = true;
-    e.dirty = true;
+    e.invalidate();
     UiController::setStatus("Deleted snapshot: " + name, false);
   }
 
@@ -1592,7 +1583,7 @@ private:
     state.editor.image = std::move(r.image);
     state.editor.previewImage.reset();
     markHistogramStale();
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // Swaps in every field of a finished geometry rebuild together, so the
@@ -1621,7 +1612,7 @@ private:
       announceColorTag(); // a freshly opened picture's notice, wiped by the
                           // line above
     }
-    e.dirty = true;
+    e.invalidate();
   }
 
   // Shrinks the selection (about its center) to the locked aspect ratio, so it

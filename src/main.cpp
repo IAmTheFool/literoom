@@ -33,6 +33,14 @@ int main() {
       [&ui] { controller.editor.setDpr(ui.contentScale()); });
   // A finished background job wakes the (otherwise sleeping) event loop.
   workers().setNotify([&ui] { ui.wake(); });
+  // Once per poll (after every event, interval tick and wake), before any
+  // canvas is polled: collect finished jobs and run the deferred recompute.
+  // What this invalidates is drained in the same pass. Repaint requests from
+  // other threads need no wiring: LiteUI wakes itself for a canvas's damage.
+  ui.setPollHandler([] {
+    pumpFrame();
+    controller.library.collectThumbJobs();
+  });
   // Joins every worker thread when main() is left, before `ui` is destroyed.
   const WorkersShutdownGuard workersGuard;
 

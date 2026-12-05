@@ -16,7 +16,7 @@
 #include "app/constants/layout.hpp" // kZoomStep
 #include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
                                          // maskDrag, maskEndDrag, objectPress,
-                                         // polygonRightPress), pumpFrame()
+                                         // polygonRightPress)
 #include "app/state/state.hpp"
 #include "app/widgets/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
 #include "app/masks/masks.hpp"          // maskToolActive
@@ -44,14 +44,10 @@ inline View buildCenterColumn() {
   };
 
   canvas.onPaint = [](CanvasContext &ctx) { paintCanvas(ctx); };
-  canvas.canvasDirtySource = [] {
-    // Polled once per frame (see liteui.hpp's checkForUpdates) — the right
-    // place to do the deferred, expensive part of a slider drag exactly
-    // once per frame, no matter how many pointer-move events fired since the
-    // last poll.
-    pumpFrame();
-    return controller.editor.takeDirty();
-  };
+  // Repaint requests (state.editor.invalidate(), from any thread) arrive
+  // through the damage handle; LiteUI drains it on every poll. The per-frame
+  // pump itself runs from main()'s ui.setPollHandler.
+  canvas.canvasDamage = state.editor.damage.shared();
   // RGB readout under the cursor. Pointer moves have no return value; a
   // change just marks the canvas dirty so the next poll repaints it.
   canvas.onPointerLeave = [](PointerEvent &) {
@@ -203,10 +199,7 @@ inline View buildCenterColumn() {
     paintFilmstrip(ctx);
   };
   filmstrip.style.cursor = Cursor::Pointer;
-  filmstrip.canvasDirtySource = [] {
-    controller.library.collectThumbJobs(); // pumpFrame() does not collect thumbnails
-    return controller.library.takeDirty();
-  };
+  filmstrip.canvasDamage = state.library.film.damage.shared();
   filmstrip.onPointerDown = [](PointerEvent &e) {
     if (e.button != MouseButton::Left)
       return;

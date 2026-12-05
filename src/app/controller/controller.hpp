@@ -32,9 +32,10 @@
 // `state.ui`, so the other controllers and the runtime helpers call them
 // directly (UiController::setStatus(...)) without holding a UiController.
 //
-// Per frame, call pumpFrame() once before painting: it runs the object
-// segmentation poll, the editor's pump, the LUT preview poll and the export
-// batch's poll. The histogram canvas then calls controller.ui.recomputeIfStale().
+// main() installs pumpFrame() as the window's poll handler (ui.setPollHandler),
+// so it runs once per poll, before any canvas: it runs the object segmentation
+// poll, the editor's pump, the LUT preview poll and the export batch's poll.
+// The histogram canvas then calls controller.ui.recomputeIfStale().
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
@@ -79,8 +80,8 @@ inline Controller controller;
 
 // The once-per-frame poll: collects every finished background job (render,
 // geometry, decode, segmentation, sync, LUT previews, export), saves a finished
-// change, and runs the deferred recompute of a slider drag. Idempotent, so the
-// main canvas and the histogram canvas may both call it.
+// change, and runs the deferred recompute of a slider drag. Idempotent, so a
+// stray extra call (a test, a canvas) is harmless.
 inline void pumpFrame() {
   controller.mask.clampSelection();    // selMask() / selPart() clamp on read; this
                                        // writes the clamped values back

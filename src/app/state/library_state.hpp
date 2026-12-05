@@ -44,7 +44,12 @@ struct FilmStrip {
   float scrollX = 0.0f;      // pixels scrolled
   float viewW = 0.0f;        // strip width at the last paint
   bool visible = true;       // View > Toggle Filmstrip
-  bool dirty = true;         // repaint wanted
+  // Repaint requests for the strip's canvas (thread safe; drained by the
+  // canvas itself via View::canvasDamage).
+  // Stays with this object when a whole new strip is assigned over it
+  // (adoptFiles / adoptFolder); see DamageHandle in liteui.hpp.
+  DamageHandle damage;
+  void invalidate() { damage->invalidateAll(); } // repaint wanted
   uint64_t thumbVersion = 0; // adjust.version() when the open picture's
                              // thumbnail was last (re)made
   MetaFilter filter;         // the filter bar's state (rating / flag / label)

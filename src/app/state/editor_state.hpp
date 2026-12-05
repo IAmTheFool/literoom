@@ -242,11 +242,15 @@ struct EditorState {
 
   CompareMode compare = CompareMode::Off; // Before / After view
   float splitPos = 0.5f; // Split view: line position, 0..1 of width
-  bool dirty = true; // a repaint is wanted; the controllers set it
+  // Repaint requests for the main canvas. Thread safe (CanvasDamage), but the
+  // controllers only ever call invalidate() from the UI thread. The canvas
+  // drains it itself (View::canvasDamage); nothing polls a flag any more.
+  DamageHandle damage; // LiteUI's: stays with this object (see CanvasDamage)
+  void invalidate() { damage->invalidateAll(); } // a repaint is wanted
 
   // Set by a slider drag (many events per second while held). The actual
-  // pixel recompute is deferred until canvasDirtySource is polled — which
-  // happens at most once per rendered frame — instead of running once per
+  // pixel recompute is deferred until the next poll (ui.setPollHandler runs
+  // pumpFrame()) — which happens at most once per rendered frame — instead of running once per
   // drag event, so a flurry of mouse-move events between two frames only
   // costs one recompute, not one per event.
   bool adjustDirty = false;

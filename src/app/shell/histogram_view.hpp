@@ -10,7 +10,7 @@
 #include "app/widgets/histogram_paint.hpp" // paintHistogram
 #include "app/constants/activity.hpp" // kNeverSeenActivity
 #include "app/constants/layout.hpp" // kHistHeightPx, kScopeHeightPx
-#include "app/controller/controller.hpp" // controller.ui, pumpFrame()
+#include "app/controller/controller.hpp" // controller.ui
 #include "app/state/state.hpp"
 // Histogram of the picture as currently shown (see UiController::computeHistogram).
 // Pinned above every pane, like Lightroom. A click cycles it through the
@@ -40,8 +40,8 @@ inline View buildHistogramView() {
   histogram.canvasDirtySource = [] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
-    // Sidebar is polled before the canvas: do the pending recompute now.
-    pumpFrame();
+    // The poll handler has already pumped this frame; do the pending
+    // recompute now.
     controller.ui.recomputeIfStale();
     // Also repaint when the sidebar is switched or reopened, in case it
     // was hidden while the picture changed.

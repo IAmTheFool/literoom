@@ -333,7 +333,7 @@ struct SliderSpec {
   std::function<void(float)> set; // called with each new value while dragging
   std::function<std::string(float)> format; // value -> text after "name: "
   bool isAngle = false;      // drag drives the angle preview instead of the
-                             // pixel-adjustment preview (see canvasDirtySource)
+                             // pixel-adjustment preview (see EditorController::pump)
   bool affectsPixels = true; // false: the value only changes a tool setting
                              // (brush size...), so a drag needs no re-render
   bool hasAccent = false;    // tint the fill + thumb border (Color Mixer bands)
@@ -433,11 +433,11 @@ inline View buildSliderRow(const SliderSpec &spec) {
         std::clamp(thumbXFor(s.get()) + (lx - *grabX), 0.0f, kMaxThumbX);
     s.set(lo + (newThumbX / kMaxThumbX) * (hi - lo));
     // Repaint only, or preview path + a recompute before the next frame (see
-    // canvasDirtySource); either way it touches no pixels itself.
+    // EditorController::pump); either way it touches no pixels itself.
     controller.editor.sliderMoved(s.affectsPixels, s.isAngle);
   };
   // Drag finished: leave preview mode and request one full-resolution
-  // recompute (deferred to the next canvasDirtySource poll like any other
+  // recompute (deferred to the next poll like any other
   // adjustment change — endPress polls right after this fires, so it lands
   // in the same frame the mouse is released).
   auto thumbEnd = [s] {

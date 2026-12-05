@@ -235,12 +235,12 @@ static void testLutPane()
 
   // ---- applying a LUT ----
   CHECK(lutCurrentText() == "No LUT on this picture");
-  state.editor.dirty = false;
+  state.editor.damage->take(); // drop any pending repaint request
   controller.look.applyLutRow(indexOf("B warm"));
   CHECK(state.editor.adjust.lut().name == "B warm" && state.editor.adjust.lut().hash == fileHash(b->entry.path));
   CHECK(state.editor.adjust.get(AdjId::LutAmount) == 100.0f && state.editor.adjust.lutStatus() == LutStatus::Ok);
   CHECK(state.ui.statusMsg == "Applied LUT: B warm" && !state.ui.statusIsError);
-  CHECK(state.editor.adjustDirty && state.editor.dirty); // the render and the repaint are asked for
+  CHECK(state.editor.adjustDirty && state.editor.damage->take().any); // the render and the repaint are asked for
   CHECK(lutCurrentText() == "LUT: B warm");
   CHECK(state.editor.adjust.buildRenderParams().color.lut.any());
   controller.look.pollLutPreviews(); // the LUTs pane's own change does not make the previews stale

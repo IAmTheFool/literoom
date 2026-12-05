@@ -35,7 +35,7 @@ public:
     // The wheels are laid out for a minimum sidebar width.
     if (u.activeActivity == kColorGradingActivity && u.sidebarWidth < kGradePaneW)
       u.sidebarWidth = kGradePaneW;
-    state.editor.dirty = true; // show/hide the crop overlay
+    state.editor.invalidate(); // show/hide the crop overlay
   }
 
   // Opens tab `id` without toggling (the white-balance picker lives in Adjust).
@@ -45,7 +45,7 @@ public:
   void toggleSidebar() {
     state.ui.activeActivity =
         (state.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
-    state.editor.dirty = true; // the crop overlay shows only while the Crop pane is open
+    state.editor.invalidate(); // the crop overlay shows only while the Crop pane is open
   }
 
   // The divider right of the sidebar was dragged; `localX` is the pointer's x
@@ -259,7 +259,7 @@ public:
     state.ui.analysis.clipShadowsOn = shadows;
     state.ui.analysis.clipHighlightsOn = highlights;
     computeHistogram();
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // J: both on, or both off if either is currently on.
@@ -281,7 +281,7 @@ public:
     if (!a.clipShadowsOn && !a.clipHighlightsOn)
       a.clipShadowsOn = a.clipHighlightsOn = true;
     computeHistogram(); // rebuild the overlay with the new coloring
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // A click on the pinned canvas (outside the clipping corners): Histogram ->
@@ -293,7 +293,7 @@ public:
       return;
     state.ui.analysis.scopeKind = scopes::nextKind(state.ui.analysis.scopeKind);
     computeHistogram();
-    state.editor.dirty = true;
+    state.editor.invalidate();
   }
 
   // A left click on the pinned canvas at (lx, ly). The top corners toggle the

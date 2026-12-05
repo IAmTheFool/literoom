@@ -56,14 +56,7 @@ public:
   // in it.
   bool shown() const { return film().visible && !film().files.empty(); }
 
-  // The strip asked to be repainted since the last call; clears the request.
-  // (The canvas polls this once per frame.)
-  bool takeDirty() {
-    const bool d = film().dirty;
-    film().dirty = false;
-    return d;
-  }
-  void markDirty() { film().dirty = true; }
+  void markDirty() { film().invalidate(); }
 
   // Where file `i` sits in the strip, or -1 if the filter hides it.
   int viewPos(int i) const {
@@ -90,7 +83,7 @@ public:
   // View > Toggle Filmstrip.
   void toggleVisible() {
     film().visible = !film().visible;
-    film().dirty = true;
+    film().invalidate();
   }
 
   // ---------------- What the strip shows: view, scroll ----------------
@@ -108,7 +101,7 @@ public:
           f.filter.matches(f.files[i].meta))
         f.view.push_back(ii);
     }
-    f.dirty = true;
+    f.invalidate();
   }
 
   void clampScroll() {
@@ -128,7 +121,7 @@ public:
   void scrollBy(float dx) {
     film().scrollX += dx;
     clampScroll();
-    film().dirty = true;
+    film().invalidate();
   }
 
   void ensureVisible(int i) {
@@ -143,7 +136,7 @@ public:
     else if (x1 > f.scrollX + w)
       f.scrollX = x1 - w;
     clampScroll();
-    f.dirty = true;
+    f.invalidate();
   }
 
   // ---------------- Thumbnails ----------------
@@ -204,7 +197,7 @@ public:
         e.meta = r.meta;
         metaChanged = metaChanged || !r.meta.isDefault();
       }
-      f.dirty = true;
+      f.invalidate();
     }
     if (metaChanged && film().filter.active())
       rebuildView(); // a filter is waiting for these
@@ -273,7 +266,7 @@ public:
     f.target = i;
     if (f.filter.active())
       rebuildView(); // the picture being opened stays in the strip
-    f.dirty = true;
+    f.invalidate();
     ensureVisible(i);
     const std::string &path = f.files[static_cast<size_t>(i)].path;
     if (state.editor.original && !state.editor.imagePath.empty() &&
@@ -355,7 +348,7 @@ public:
         e.selected = !e.selected;
         f.anchor = i;
       }
-      f.dirty = true;
+      f.invalidate();
       return;
     }
     clearSelection();
@@ -366,7 +359,7 @@ public:
   void clearSelection() {
     for (FilmEntry &e : film().files)
       e.selected = false;
-    film().dirty = true;
+    film().invalidate();
   }
 
   // Only what the strip shows: Sync Settings must not reach hidden pictures.
@@ -375,7 +368,7 @@ public:
       e.selected = false;
     for (int i : film().view)
       film().files[static_cast<size_t>(i)].selected = true;
-    film().dirty = true;
+    film().invalidate();
   }
 
   // ---------------- The filter bar ----------------
@@ -390,7 +383,7 @@ public:
         f.files[i].selected = false;
     clampScroll();
     ensureVisible(f.current);
-    f.dirty = true;
+    f.invalidate();
   }
 
   // Five stars ("at least N", click the lit one again to switch it off), Pick
@@ -455,7 +448,7 @@ public:
     g.thumbVersion = state.editor.adjust.version();
     ensureVisible(g.current);
     queueThumbs();
-    g.dirty = true;
+    g.invalidate();
   }
 
   // The open picture is about to be replaced: if it was edited, make its
@@ -472,14 +465,14 @@ public:
       e.failed = false;
     }
     e.edited = true;
-    f.dirty = true;
+    f.invalidate();
   }
 
   // A picture was asked for but could not be opened: stay on the one that is
   // still open.
   void cancelOpen() {
     film().target = film().current;
-    film().dirty = true;
+    film().invalidate();
   }
 
   // The open picture's rating / flag / label changed (setPhotoMeta): the strip's
@@ -494,7 +487,7 @@ public:
     }
     if (f.filter.active())
       rebuildView();
-    f.dirty = true;
+    f.invalidate();
   }
 
   // Called when a sidecar file was written for `path`: shows the "has edits" dot.
@@ -506,7 +499,7 @@ public:
     FilmEntry &e = f.files[it->second];
     if (!e.edited) {
       e.edited = true;
-      f.dirty = true;
+      f.invalidate();
     }
   }
 
@@ -522,7 +515,7 @@ public:
     e.scanned = true;
     if (f.filter.active())
       rebuildView();
-    f.dirty = true;
+    f.invalidate();
   }
 
   // ---------------- Entries (virtual copies) ----------------
@@ -693,7 +686,7 @@ private:
     }
     film() = std::move(next);
     rebuildView();
-    film().dirty = true;
+    film().invalidate();
   }
 
   // Makes the folder `folder` the filmstrip's. False (nothing changed) if it
@@ -705,7 +698,7 @@ private:
     next.visible = film().visible;
     film() = std::move(next);
     rebuildView();
-    film().dirty = true;
+    film().invalidate();
     return true;
   }
 };
