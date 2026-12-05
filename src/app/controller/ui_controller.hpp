@@ -15,7 +15,8 @@
 #include "app/constants/layout.hpp" // kDividerW, kGradePaneW, kHistTriHitPx, kMaxMaskPanelW,
                                     // kMaxSidebarW, kMinMaskPanelW, kMinSidebarW
 #include "app/runtime/preview.hpp"     // showPreview
-#include "app/state/state.hpp" // state
+#include "app/runtime/workers.hpp"     // Workers
+#include "app/state/state.hpp" // State
 #include "engine/color/color_mix.hpp" // MixChan
 #include "engine/color/curves.hpp"    // CurveChannel
 #include "engine/io/preset.hpp"       // kPresetNameMax
@@ -25,66 +26,69 @@
 
 class UiController {
 public:
+  // Owns nothing: it changes the `state.ui` it is handed and asks `workers` only
+  // whether a render is outstanding (showPreview).
+  UiController(State &state, Workers &workers)
+      : state_(state), workers_(workers) {}
+
   // ---------------- Shell: tabs, panels, menus ----------------
 
   // A click on an activity-bar button: opens that tab, or closes the sidebar if
   // it was the open one.
   void selectActivity(int id) {
-    UiState &u = state.ui;
+    UiState &u = state_.ui;
     u.activeActivity = (u.activeActivity == id) ? kNoActivity : id;
     // The wheels are laid out for a minimum sidebar width.
     if (u.activeActivity == kColorGradingActivity && u.sidebarWidth < kGradePaneW)
       u.sidebarWidth = kGradePaneW;
-    state.editor.invalidate(); // show/hide the crop overlay
+    state_.editor.invalidate(); // show/hide the crop overlay
   }
 
   // Opens tab `id` without toggling (the white-balance picker lives in Adjust).
-  void showActivity(int id) { state.ui.activeActivity = id; }
+  void showActivity(int id) { state_.ui.activeActivity = id; }
 
   // View > Toggle Sidebar: closed -> Info, anything else -> closed.
   void toggleSidebar() {
-    state.ui.activeActivity =
-        (state.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
-    state.editor.invalidate(); // the crop overlay shows only while the Crop pane is open
+    state_.ui.activeActivity =
+        (state_.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
+    state_.editor.invalidate(); // the crop overlay shows only while the Crop pane is open
   }
 
   // The divider right of the sidebar was dragged; `localX` is the pointer's x
   // inside the divider.
   void dragSidebarDivider(float localX) {
-    const float next = state.ui.sidebarWidth + localX - kDividerW / 2.0f;
-    state.ui.sidebarWidth = std::clamp(next, kMinSidebarW, kMaxSidebarW);
+    const float next = state_.ui.sidebarWidth + localX - kDividerW / 2.0f;
+    state_.ui.sidebarWidth = std::clamp(next, kMinSidebarW, kMaxSidebarW);
   }
 
   // The divider left of the mask panel was dragged. The panel sits to the
   // right, so it grows as the divider moves LEFT.
   void dragMaskPanelDivider(float localX) {
-    const float next = state.ui.maskPanelW - (localX - kDividerW / 2.0f);
-    state.ui.maskPanelW = std::clamp(next, kMinMaskPanelW, kMaxMaskPanelW);
+    const float next = state_.ui.maskPanelW - (localX - kDividerW / 2.0f);
+    state_.ui.maskPanelW = std::clamp(next, kMinMaskPanelW, kMaxMaskPanelW);
   }
 
   // Titlebar dropdowns: one open at a time, -1 = none.
   void toggleMenu(int id) {
-    state.ui.openMenu = (state.ui.openMenu == id) ? -1 : id;
+    state_.ui.openMenu = (state_.ui.openMenu == id) ? -1 : id;
   }
   // Presses that stopPropagation() never reach the workspace's own "close the
   // menu" handler, so they call this themselves.
-  void closeMenus() { state.ui.openMenu = -1; }
+  void closeMenus() { state_.ui.openMenu = -1; }
 
   // Mirrors the window's maximized state (LiteUI has no getter). The window
   // request itself, ui.requestMaximize(), stays in the titlebar: it needs the
   // window.
-  void toggleMaximized() { state.ui.maximized = !state.ui.maximized; }
+  void toggleMaximized() { state_.ui.maximized = !state_.ui.maximized; }
 
   // ---------------- Status line ----------------
-  // The one-line message in the status bar. These (and the selection helpers
-  // further down) are static: they only touch `state.ui`, and the other
-  // controllers and the runtime helpers call them without holding a
-  // UiController.
+  // The one-line message in the status bar. The other controllers and the
+  // runtime helpers reach these through the UiController they were given.
 
   // Shows `msg` in the status bar. Kept to one short line: newlines (library
   // error strings sometimes have them) become spaces, and long text is cut on
   // a UTF-8 boundary with an ellipsis.
-  static void setStatus(std::string msg, bool isError) {
+  void setStatus(std::string msg, bool isError) {
     constexpr size_t kMaxLen = 110;
     for (char &c : msg)
       if (c == '\n' || c == '\r')
@@ -96,12 +100,12 @@ public:
       msg.resize(cut);
       msg += "...";
     }
-    state.ui.statusMsg = std::move(msg);
-    state.ui.statusIsError = isError;
+    state_.ui.statusMsg = std::move(msg);
+    state_.ui.statusIsError = isError;
   }
-  static void clearStatus() {
-    state.ui.statusMsg.clear();
-    state.ui.statusIsError = false;
+  void clearStatus() {
+    state_.ui.statusMsg.clear();
+    state_.ui.statusIsError = false;
   }
 
   // ---------------- Pane tabs ----------------
@@ -110,47 +114,47 @@ public:
   // channel just left, and ask the curve canvas to repaint.
 
   // Color Mixer: Hue / Sat / Lum.
-  void setMixChannel(MixChan c) { state.ui.mix.chan = c; }
+  void setMixChannel(MixChan c) { state_.ui.mix.chan = c; }
 
   // Color Grading: 0 = 3-way, 1..4 = Shadows..Global. A single-range mode also
   // makes that range the one the H/S/L readout shows.
   void setGradeMode(int mode) {
-    state.ui.grade.mode = mode;
+    state_.ui.grade.mode = mode;
     if (mode > 0)
-      state.ui.grade.active = mode - 1;
+      state_.ui.grade.active = mode - 1;
   }
   // The wheel the H/S/L readout shows (set when a slider of that wheel moves).
-  void setGradeActive(int range) { state.ui.grade.active = range; }
+  void setGradeActive(int range) { state_.ui.grade.active = range; }
 
   // Tone Curve pane.
   void setCurveChannel(CurveChannel ch) {
-    state.ui.curve.active = -1;
-    state.ui.curve.channel = ch;
-    state.ui.curve.uiDirty = true;
+    state_.ui.curve.active = -1;
+    state_.ui.curve.channel = ch;
+    state_.ui.curve.uiDirty = true;
   }
 
   // Masks pane: its tab (0 Effect, 1 Shape, 2 Parts) and, on the Effect tab,
   // Basic / Mix / Grade / Curve (0..3).
-  void setMaskTab(int tab) { state.ui.maskTab = tab; }
-  void setMaskFx(int fx) { state.ui.maskFx = fx; }
-  void setMaskMixChannel(MixChan c) { state.ui.maskPane.mixChan = c; }
-  void setMaskGradeRange(int range) { state.ui.maskPane.gradeRange = range; }
+  void setMaskTab(int tab) { state_.ui.maskTab = tab; }
+  void setMaskFx(int fx) { state_.ui.maskFx = fx; }
+  void setMaskMixChannel(MixChan c) { state_.ui.maskPane.mixChan = c; }
+  void setMaskGradeRange(int range) { state_.ui.maskPane.gradeRange = range; }
   void setMaskCurveChannel(CurveChannel ch) {
-    state.ui.maskPane.curveActive = -1;
-    state.ui.maskPane.curveCh = ch;
-    state.ui.maskPane.curveUiDirty = true;
+    state_.ui.maskPane.curveActive = -1;
+    state_.ui.maskPane.curveCh = ch;
+    state_.ui.maskPane.curveUiDirty = true;
   }
 
   // The curve canvases' dirty polls: true if a UI-only change (channel switch,
   // point selection) asked for a repaint since the last call, and clears it.
   bool consumeCurveUiDirty() {
-    const bool d = state.ui.curve.uiDirty;
-    state.ui.curve.uiDirty = false;
+    const bool d = state_.ui.curve.uiDirty;
+    state_.ui.curve.uiDirty = false;
     return d;
   }
   bool consumeMaskCurveUiDirty() {
-    const bool d = state.ui.maskPane.curveUiDirty;
-    state.ui.maskPane.curveUiDirty = false;
+    const bool d = state_.ui.maskPane.curveUiDirty;
+    state_.ui.maskPane.curveUiDirty = false;
     return d;
   }
 
@@ -162,30 +166,30 @@ public:
   // preset or snapshot, a different mask).
 
   // The Curve pane's selected point.
-  static void dropCurveSelection() {
-    UiState &u = state.ui;
+  void dropCurveSelection() {
+    UiState &u = state_.ui;
     u.curve.active = -1;
     u.curve.grabDx = u.curve.grabDy = 0.0f;
     u.curve.uiDirty = true; // repaint without a picture change
   }
   // The Masks pane's Curve tab: its point belongs to the selected mask.
-  static void dropMaskCurveSelection() {
-    UiState &u = state.ui;
+  void dropMaskCurveSelection() {
+    UiState &u = state_.ui;
     u.maskPane.curveActive = -1;
     u.maskPane.curveGrabDx = u.maskPane.curveGrabDy = 0.0f;
     u.maskPane.curveUiDirty = true;
   }
-  static void dropCurveSelections() {
+  void dropCurveSelections() {
     dropCurveSelection();
     dropMaskCurveSelection();
   }
   // A different picture (or virtual copy) was opened: nothing selected for the
   // previous one applies. The Presets selection stays: presets are files, not
   // part of any picture.
-  static void resetForNewPicture() {
+  void resetForNewPicture() {
     dropCurveSelections();
-    state.ui.snapshots.sel = -1;
-    state.ui.vcDeleteArmed.clear();
+    state_.ui.snapshots.sel = -1;
+    state_.ui.vcDeleteArmed.clear();
   }
 
   // ---------------- Name fields ----------------
@@ -194,38 +198,38 @@ public:
   // selection with it and read and clear it.
 
   void bindMaskName(std::shared_ptr<TextInputState> s) {
-    state.ui.names.mask = std::move(s);
+    state_.ui.names.mask = std::move(s);
   }
   void bindPresetName(std::shared_ptr<TextInputState> s) {
-    state.ui.names.preset = std::move(s);
+    state_.ui.names.preset = std::move(s);
   }
   void bindSnapshotName(std::shared_ptr<TextInputState> s) {
-    state.ui.names.snapshot = std::move(s);
+    state_.ui.names.snapshot = std::move(s);
   }
 
   // Keeps a name field to printable ASCII (the TextInput is ASCII-only) and
   // its name cap. Trimming happens on save, so typing spaces between words
   // still works.
   void filterPresetName(const std::string &typed) {
-    filterNameField(state.ui.names.preset, typed, kPresetNameMax);
+    filterNameField(state_.ui.names.preset, typed, kPresetNameMax);
   }
   void filterSnapshotName(const std::string &typed) {
-    filterNameField(state.ui.names.snapshot, typed, kSnapshotNameMax);
+    filterNameField(state_.ui.names.snapshot, typed, kSnapshotNameMax);
   }
 
   // ---------------- Histogram, scopes, clipping ----------------
 
   // The histogram canvas's width as last painted (the corner hit test needs it).
-  void setHistCanvasWidth(float w) { state.ui.hist.canvasW = w; }
+  void setHistCanvasWidth(float w) { state_.ui.hist.canvasW = w; }
 
   // The render code calls this whenever a new picture lands, so the histogram
   // is rebuilt on the next poll.
-  void markHistogramStale() { state.ui.analysis.histStale = true; }
+  void markHistogramStale() { state_.ui.analysis.histStale = true; }
 
   // The histogram canvas's dirty poll: rebuild only when something marked it
   // stale. (Call the editor's per-frame pump before this, see the header.)
   void recomputeIfStale() {
-    if (state.ui.analysis.histStale)
+    if (state_.ui.analysis.histStale)
       computeHistogram();
   }
 
@@ -235,9 +239,9 @@ public:
   // this only picks the image and stores the results where the histogram and
   // canvas painters read them.
   void computeHistogram() {
-    UiState::Analysis &a = state.ui.analysis;
-    const CanvasImage *img = showPreview() ? state.editor.previewImage.get()
-                                           : state.editor.image.get();
+    UiState::Analysis &a = state_.ui.analysis;
+    const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.previewImage.get()
+                                           : state_.editor.image.get();
     const histogram::Counts c = histogram::compute(img);
     a.histR = c.r;
     a.histG = c.g;
@@ -256,32 +260,32 @@ public:
   // rebuilds the overlay, bumps histVersion (so the histogram repaints its
   // triangles) and the canvas is told to repaint.
   void setClipping(bool shadows, bool highlights) {
-    state.ui.analysis.clipShadowsOn = shadows;
-    state.ui.analysis.clipHighlightsOn = highlights;
+    state_.ui.analysis.clipShadowsOn = shadows;
+    state_.ui.analysis.clipHighlightsOn = highlights;
     computeHistogram();
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // J: both on, or both off if either is currently on.
   void toggleClipping() {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    const bool on = !(state.ui.analysis.clipShadowsOn ||
-                      state.ui.analysis.clipHighlightsOn);
+    const bool on = !(state_.ui.analysis.clipShadowsOn ||
+                      state_.ui.analysis.clipHighlightsOn);
     setClipping(on, on);
   }
 
   // Shift+J: switch between classic red/blue and per-channel colors. If no
   // overlay is on yet, turn both on so the key always shows something.
   void toggleChannelClipping() {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    UiState::Analysis &a = state.ui.analysis;
+    UiState::Analysis &a = state_.ui.analysis;
     a.clipPerChannel = !a.clipPerChannel;
     if (!a.clipShadowsOn && !a.clipHighlightsOn)
       a.clipShadowsOn = a.clipHighlightsOn = true;
     computeHistogram(); // rebuild the overlay with the new coloring
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // A click on the pinned canvas (outside the clipping corners): Histogram ->
@@ -289,11 +293,11 @@ public:
   // picture for the new view and bumps histVersion, so the canvas repaints; its
   // height follows scopeKind (see where the canvas is built).
   void cycleScope() {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    state.ui.analysis.scopeKind = scopes::nextKind(state.ui.analysis.scopeKind);
+    state_.ui.analysis.scopeKind = scopes::nextKind(state_.ui.analysis.scopeKind);
     computeHistogram();
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // A left click on the pinned canvas at (lx, ly). The top corners toggle the
@@ -301,13 +305,13 @@ public:
   // the view. Does nothing without a picture. (The click's menu closing and
   // stopPropagation stay in the view.)
   void clickHistogram(float lx, float ly) {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    const UiState::Analysis &a = state.ui.analysis;
+    const UiState::Analysis &a = state_.ui.analysis;
     if (ly <= kHistTriHitPx && lx <= kHistTriHitPx)
       setClipping(!a.clipShadowsOn, a.clipHighlightsOn);
-    else if (ly <= kHistTriHitPx && state.ui.hist.canvasW > 0.0f && // painted
-             lx >= state.ui.hist.canvasW - kHistTriHitPx)
+    else if (ly <= kHistTriHitPx && state_.ui.hist.canvasW > 0.0f && // painted
+             lx >= state_.ui.hist.canvasW - kHistTriHitPx)
       setClipping(a.clipShadowsOn, !a.clipHighlightsOn);
     else
       cycleScope();
@@ -318,8 +322,8 @@ public:
   // then (see View::onPointerMove: a change marks the canvas dirty).
 
   bool hoverClear() {
-    const bool was = state.ui.analysis.hoverValid;
-    state.ui.analysis.hoverValid = false;
+    const bool was = state_.ui.analysis.hoverValid;
+    state_.ui.analysis.hoverValid = false;
     return was;
   }
 
@@ -327,24 +331,24 @@ public:
   // left half of Split), else the edited image / mid-drag preview. (lx, ly) is
   // the pointer in canvas pixels.
   bool hoverSample(float lx, float ly) {
-    if (state.editor.dragging)
+    if (state_.editor.dragging)
       return false; // a drag is running: leave the readout alone
-    const float docW = state.editor.docWidth(), docH = state.editor.docHeight();
-    if (!state.editor.image || docW <= 0.0f || docH <= 0.0f ||
-        state.editor.zoom <= 0.0f)
+    const float docW = state_.editor.docWidth(), docH = state_.editor.docHeight();
+    if (!state_.editor.image || docW <= 0.0f || docH <= 0.0f ||
+        state_.editor.zoom <= 0.0f)
       return hoverClear();
-    const float dx = lx / state.editor.zoom, dy = ly / state.editor.zoom;
+    const float dx = lx / state_.editor.zoom, dy = ly / state_.editor.zoom;
     if (dx < 0.0f || dy < 0.0f || dx >= docW || dy >= docH)
       return hoverClear();
     const bool before =
-        state.editor.compare == CompareMode::Before ||
-        (state.editor.compare == CompareMode::Split &&
-         dx < docW * state.editor.splitPos);
+        state_.editor.compare == CompareMode::Before ||
+        (state_.editor.compare == CompareMode::Split &&
+         dx < docW * state_.editor.splitPos);
     // The pixel under the pointer as bytes: the shown picture is 8-bit; the
     // "Before" side is `source` (16-bit), read at the nearest byte.
     uint8_t px[4];
-    if (before && state.editor.source) {
-      const Image16 &src = *state.editor.source;
+    if (before && state_.editor.source) {
+      const Image16 &src = *state_.editor.source;
       if (src.width <= 0 || src.height <= 0)
         return hoverClear();
       const int ix = std::clamp(static_cast<int>(dx / docW * src.width), 0,
@@ -356,8 +360,8 @@ public:
       for (int c = 0; c < 4; ++c)
         px[c] = narrow16(q[c]);
     } else {
-      const CanvasImage *img = showPreview() ? state.editor.previewImage.get()
-                                             : state.editor.image.get();
+      const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.previewImage.get()
+                                             : state_.editor.image.get();
       if (!img || img->width <= 0 || img->height <= 0)
         return hoverClear();
       const int ix = std::clamp(static_cast<int>(dx / docW * img->width), 0,
@@ -371,7 +375,7 @@ public:
     }
     if (px[3] == 0)
       return hoverClear(); // straighten's empty corner
-    UiState::Analysis &a = state.ui.analysis;
+    UiState::Analysis &a = state_.ui.analysis;
     const bool changed = !a.hoverValid || a.hoverR != px[0] ||
                          a.hoverG != px[1] || a.hoverB != px[2];
     a.hoverValid = true;
@@ -382,6 +386,9 @@ public:
   }
 
 private:
+  State &state_;
+  Workers &workers_;
+
   static void filterNameField(const std::shared_ptr<TextInputState> &field,
                               const std::string &typed, size_t maxLen) {
     std::string s;

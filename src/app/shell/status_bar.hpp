@@ -8,6 +8,7 @@
 #include "liteui.hpp" // View, Text, Size, EdgeInsets, Align, Justify,
                       // FlexDirection, TextWrap, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kStatusBarH, kZoomStep
 #include "app/constants/theme.hpp" // kColorStatusBarBg, kColorStatusError, kColorStatusHover,
                                    // kColorWhite
@@ -16,7 +17,7 @@
 #include "app/runtime/saved_edits.hpp"  // pictureLabel
 
 // Status bar: image info on the left, zoom controls on the right.
-inline View buildStatusBar() {
+inline View buildStatusBar(App &app) {
   View statusBar;
   statusBar.style.width = Size::full();
   statusBar.style.height = Size::pixel(kStatusBarH);
@@ -28,24 +29,24 @@ inline View buildStatusBar() {
   statusBar.style.padding = EdgeInsets{0, 10, 0, 12};
 
   Text statusLeft;
-  statusLeft.label = std::function<std::string()>([] {
-    std::string s = state.editor.image
-                        ? pictureLabel(state.editor.imagePath) + "  —  " +
-                              std::to_string(state.editor.image->width) + " x " +
-                              std::to_string(state.editor.image->height) + " px"
+  statusLeft.label = std::function<std::string()>([&app] {
+    std::string s = app.state.editor.image
+                        ? pictureLabel(app.state.editor.imagePath) + "  —  " +
+                              std::to_string(app.state.editor.image->width) + " x " +
+                              std::to_string(app.state.editor.image->height) + " px"
                         : std::string("No image open");
-    if (state.editor.image && state.editor.compare == CompareMode::Before)
+    if (app.state.editor.image && app.state.editor.compare == CompareMode::Before)
       s += "     •     Before (press \\ to return)";
-    else if (state.editor.image && state.editor.compare == CompareMode::Split)
+    else if (app.state.editor.image && app.state.editor.compare == CompareMode::Split)
       s += "     •     Before | After (Y to close, drag to move the line)";
-    if (!state.ui.statusMsg.empty())
-      s += "     •     " + state.ui.statusMsg;
+    if (!app.state.ui.statusMsg.empty())
+      s += "     •     " + app.state.ui.statusMsg;
     return s;
   });
   statusLeft.fontSize = 12.0f;
   statusLeft.wrap = TextWrap::NoWrap; // one line, even with a long message
   statusLeft.color = std::function<Color()>(
-      [] { return state.ui.statusIsError ? kColorStatusError : kColorWhite; });
+      [&app] { return app.state.ui.statusIsError ? kColorStatusError : kColorWhite; });
   statusBar.addChild(std::move(statusLeft));
 
   // Right side of the status bar: zoom controls.
@@ -86,19 +87,19 @@ inline View buildStatusBar() {
   rgbSwatch.style.height = Size::pixel(12);
   rgbSwatch.style.flexShrink = 0;
   rgbSwatch.style.borderRadius = 2.0f;
-  rgbSwatch.style.backgroundColor = std::function<Color()>([]() -> Color {
-    return state.ui.analysis.hoverValid
-               ? Color{state.ui.analysis.hoverR, state.ui.analysis.hoverG, state.ui.analysis.hoverB, 255}
+  rgbSwatch.style.backgroundColor = std::function<Color()>([&app]() -> Color {
+    return app.state.ui.analysis.hoverValid
+               ? Color{app.state.ui.analysis.hoverR, app.state.ui.analysis.hoverG, app.state.ui.analysis.hoverB, 255}
                : Color{0, 0, 0, 0};
   });
   rgbReadout.addChild(std::move(rgbSwatch));
 
   Text rgbText;
-  rgbText.label = std::function<std::string()>([] {
-    if (!state.ui.analysis.hoverValid)
+  rgbText.label = std::function<std::string()>([&app] {
+    if (!app.state.ui.analysis.hoverValid)
       return std::string();
-    return "R " + std::to_string(state.ui.analysis.hoverR) + "  G " +
-           std::to_string(state.ui.analysis.hoverG) + "  B " + std::to_string(state.ui.analysis.hoverB);
+    return "R " + std::to_string(app.state.ui.analysis.hoverR) + "  G " +
+           std::to_string(app.state.ui.analysis.hoverG) + "  B " + std::to_string(app.state.ui.analysis.hoverB);
   });
   rgbText.fontSize = 12.0f;
   rgbText.wrap = TextWrap::NoWrap;
@@ -107,13 +108,13 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(rgbReadout));
 
   zoomControls.addChild(
-      statusGlyphBtn("-", [] {
-        controller.editor.setZoom(state.editor.zoomDev / kZoomStep);
+      statusGlyphBtn("-", [&app] {
+        app.controller.editor.setZoom(app.state.editor.zoomDev / kZoomStep);
       }));
 
   Text zoomLabel;
-  zoomLabel.label = [] {
-    return std::to_string(static_cast<int>(state.editor.zoomDev * 100.0f + 0.5f)) +
+  zoomLabel.label = [&app] {
+    return std::to_string(static_cast<int>(app.state.editor.zoomDev * 100.0f + 0.5f)) +
            "%";
   };
   zoomLabel.fontSize = 12.0f;
@@ -122,8 +123,8 @@ inline View buildStatusBar() {
   zoomControls.addChild(std::move(zoomLabel));
 
   zoomControls.addChild(
-      statusGlyphBtn("+", [] {
-        controller.editor.setZoom(state.editor.zoomDev * kZoomStep);
+      statusGlyphBtn("+", [&app] {
+        app.controller.editor.setZoom(app.state.editor.zoomDev * kZoomStep);
       }));
 
   View zoomResetSpacer;
@@ -136,7 +137,7 @@ inline View buildStatusBar() {
   zoomResetBtn.style.hoverColor = kColorStatusHover;
   zoomResetBtn.style.borderRadius = 3.0f;
   zoomResetBtn.style.padding = EdgeInsets{2, 6, 2, 6};
-  zoomResetBtn.onClick = [] { controller.editor.setZoom(1.0f); };
+  zoomResetBtn.onClick = [&app] { app.controller.editor.setZoom(1.0f); };
   {
     Text t;
     t.label = std::string("100%");

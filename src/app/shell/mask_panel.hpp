@@ -8,6 +8,7 @@
 #include "liteui.hpp" // View, Text, Size, Display, Overflow, FlexDirection,
                       // EdgeInsets, FontWeight, Cursor
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kDividerW, kMaskPanelPad
 #include "app/constants/theme.hpp" // kColorDivider, kColorDividerHover, kColorPanelBg,
                                    // kColorTextMuted
@@ -21,8 +22,8 @@
 // ---- Right-hand panel: the selected mask's controls ----
 // Only on the Masks pane with a mask selected, so every other pane keeps
 // the full canvas width. Drag its divider to resize.
-inline void addMaskPanel(View &workspace, View maskEditor) {
-  const auto maskPanelShown = [] { return maskToolActive() && selMask() >= 0; };
+inline void addMaskPanel(App &app, View &workspace, View maskEditor) {
+  const auto maskPanelShown = [&app] { return maskToolActive(app.state) && selMask(app.state) >= 0; };
 
   View rDivider;
   rDivider.style.height = Size::full();
@@ -36,10 +37,10 @@ inline void addMaskPanel(View &workspace, View maskEditor) {
       });
   {
     // The panel sits to the right, so it grows as the divider moves LEFT.
-    auto resize = [](float localX, float) {
-      controller.ui.dragMaskPanelDivider(localX);
+    auto resize = [&app](float localX, float) {
+      app.controller.ui.dragMaskPanelDivider(localX);
     };
-    bindDrag(rDivider, resize, resize, nullptr, nullptr, Cursor::ResizeEW);
+    bindDrag(app, rDivider, resize, resize, nullptr, nullptr, Cursor::ResizeEW);
   }
   workspace.addChild(std::move(rDivider));
 
@@ -52,18 +53,18 @@ inline void addMaskPanel(View &workspace, View maskEditor) {
   maskPanel.style.overflowX = Overflow::Hidden;
   maskPanel.style.overflowY = Overflow::Visible;
   maskPanel.style.width =
-      std::function<Size()>([] { return Size::pixel(state.ui.maskPanelW); });
+      std::function<Size()>([&app] { return Size::pixel(app.state.ui.maskPanelW); });
   maskPanel.style.display =
       std::function<Display()>([maskPanelShown]() -> Display {
         return maskPanelShown() ? Display::Flex : Display::None;
       });
 
   Text maskPanelTitle;
-  maskPanelTitle.label = std::function<std::string()>([]() -> std::string {
-    const Mask *m = selectedMask();
+  maskPanelTitle.label = std::function<std::string()>([&app]() -> std::string {
+    const Mask *m = selectedMask(app.state);
     if (!m)
       return std::string();
-    return "MASK " + std::to_string(selMask() + 1) + "  " + maskLabel(*m);
+    return "MASK " + std::to_string(selMask(app.state) + 1) + "  " + maskLabel(*m);
   });
   maskPanelTitle.fontSize = 12.0f;
   maskPanelTitle.fontWeight = FontWeight::SemiBold;

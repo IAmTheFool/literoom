@@ -19,6 +19,9 @@
 #include "engine/render/scopes.hpp"      // scopes::Kind
 #include "app/constants/activity.hpp"        // kInfoActivity
 
+// Tabs of the Adjust pane.
+enum class AdjustTab : int { Tone, Color, Filters, Detail, Effects, Count };
+
 // ---------------- UI-only state ----------------
 // What the panes remember that is neither an edit nor part of the picture:
 // which tab is showing, which list row was clicked, the Copy Settings
@@ -44,12 +47,13 @@ struct MaskEffects {
 };
 
 struct UiState {
-  // ---- Shell (moved from the old EditorState) ----
+  // ---- Shell ----
   int activeActivity = kInfoActivity; // kNoActivity = sidebar closed
   float sidebarWidth = 220.0f;
   float maskPanelW = 300.0f; // right-hand mask panel (Masks pane only)
   int maskTab = 0;           // its tab: 0 Effect, 1 Shape, 2 Parts
   int maskFx = 0;            // Effect tab: 0 Basic, 1 Mix, 2 Grade, 3 Curve
+  AdjustTab adjustTab = AdjustTab::Tone; // Adjust pane: remembered while the app runs
   int openMenu = -1;         // -1 = no dropdown open, else its menu id
   bool maximized = false;    // mirrors our own toggle (no getter in LiteUI)
 

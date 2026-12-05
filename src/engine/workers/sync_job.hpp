@@ -1,6 +1,6 @@
 // engine/workers/sync_job.hpp - Sync Settings and batch rating: the background job.
 //
-// Moved out of app/sync.hpp. Image > Sync Settings to Selected copies the open
+// Image > Sync Settings to Selected copies the open
 // picture's look (sliders, curves, Color Mixer, Color Grading) onto the pictures
 // picked in the filmstrip (Ctrl+click, Shift+click). The other pictures are not
 // open, so there is no AdjustmentSet to edit: their sidecar files are rewritten
@@ -17,9 +17,9 @@
 // applyMetaPatch). That is a sidecarPatchMeta per picture instead of a
 // sidecarSyncLook, with the same rules and the same refusals.
 //
-// This part is pure (no `state`). The one SyncWorker lives in `Workers`
-// (app/runtime/workers.hpp); the UI-thread glue (syncBusy, collectSyncJob,
-// syncSettings) stays in app/sync.hpp.
+// This part is pure (no editor state). The one SyncWorker lives in `Workers`
+// (app/runtime/workers.hpp); the UI-thread glue (syncBusy in
+// app/runtime/sync_busy.hpp, syncSettings in EditorController) is in app/.
 //
 // Failure handling.
 //  * A sidecar that EXISTS but can't be opened (locked, no permission) is

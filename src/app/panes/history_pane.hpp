@@ -8,6 +8,7 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp" // kHistoryActivity
 #include "app/constants/theme.hpp"    // kColorTextMuted
 #include "app/state/state.hpp"
@@ -15,19 +16,19 @@
 #include "engine/edit/adjustment_set.hpp" // kMaxUndoSteps
 
 // -- "History" pane: every undo step, newest first. Click to jump.
-inline View buildHistoryPane() {
+inline View buildHistoryPane(App &app) {
   View historyPane;
   historyPane.style.width = Size::full();
   historyPane.style.direction = FlexDirection::Column;
   historyPane.style.gap = 2.0f;
-  historyPane.style.display = std::function<Display()>([] {
-    return state.ui.activeActivity == kHistoryActivity ? Display::Flex
+  historyPane.style.display = std::function<Display()>([&app] {
+    return app.state.ui.activeActivity == kHistoryActivity ? Display::Flex
                                                        : Display::None;
   });
 
   Text historyHint;
-  historyHint.label = std::function<std::string()>([]() -> std::string {
-    return state.editor.image
+  historyHint.label = std::function<std::string()>([&app]() -> std::string {
+    return app.state.editor.image
                ? "Click a step to go back to it. Dimmed steps are ahead of "
                  "you: a new edit discards them."
                : "Open an image to see its edit history.";
@@ -39,7 +40,7 @@ inline View buildHistoryPane() {
   historyPane.addChild(std::move(historyHint));
 
   for (size_t r = 0; r < kMaxUndoSteps + 1; ++r)
-    historyPane.addChild(buildHistoryRow(r));
+    historyPane.addChild(buildHistoryRow(app, r));
 
   return historyPane;
 }

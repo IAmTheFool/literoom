@@ -1,4 +1,5 @@
-// app/widgets/filmstrip.hpp: the filmstrip: layout, folder listing, filter bar items, paint
+// app/widgets/filmstrip.hpp: the filmstrip painter (layout numbers, folder listing and filter bar items are in
+// app/shared/film_list.hpp, which this header includes)
 #pragma once
 
 #include <algorithm>  // std::min, std::max, std::clamp
@@ -18,6 +19,7 @@
 #include "app/constants/theme.hpp" // kColorAccent, kColorActivityActive, kColorRootBg,
                                    // kColorTextDark, kColorTextFaint, kColorTextMuted, kColorTrack
 #include "engine/core/limits.hpp" // kFilmThumbH, kFilmThumbW
+#include "app/shared/film_list.hpp" // kFilm*, VcMap, filmListFolder, filmBarItems, starsText, ...
 #include "app/state/state.hpp"
 #include "engine/io/file_utils.hpp"     // baseName, fsPath, u8ToString, listImageFiles
 #include "engine/io/photo_meta.hpp"     // PhotoMeta, PhotoFlag, MetaFilter, kMaxRating, kLabelCount
@@ -32,110 +34,15 @@
 // in view, so a folder of thousands costs nothing extra. Thumbnails are made
 // by a background thread, nearest-to-the-open-picture first, and the open
 // picture's thumbnail is refreshed (edits included) when you leave it.
-inline constexpr float kFilmBarH = 26.0f;    // the filter bar on top of the cells
-inline constexpr float kFilmCellsH = 104.0f; // the row of thumbnails below it
-inline constexpr float kFilmH = kFilmBarH + kFilmCellsH;
-inline constexpr float kFilmCellW = 108.0f;
-inline constexpr size_t kFilmMaxFiles = 5000; // a bigger folder shows its first 5000
-
-// makeThumb / ThumbWorker / kFilmThumbW,H live in thumb_worker.hpp.
-// (the one ThumbWorker is workers().thumb, app/runtime/workers.hpp)
-
-// A folder's virtual copies, by lower-case picture name.
-using VcMap = std::map<std::string, std::vector<int>>; // see listVirtualCopies
-
-// Adds one entry. The name index is keyed by the path's own last part, so a
-// virtual copy ("photo.jpg|vc2") never collides with its picture.
-inline void filmPushEntry(FilmStrip &f, const std::string &path,
-                          const std::string &name, int copy) {
-  FilmEntry e;
-  e.path = path;
-  e.name = name;
-  e.copy = copy;
-  f.byName[filmLower(baseName(path))] = f.files.size();
-  f.files.push_back(std::move(e));
-}
-
-// A picture, then its virtual copies (`copies`: the folder's, by lower-case
-// name).
-inline void filmPushWithCopies(FilmStrip &f, const std::string &path,
-                               const std::string &name, const VcMap &copies) {
-  filmPushEntry(f, path, name, 0);
-  if (const auto it = copies.find(filmLower(name)); it != copies.end())
-    for (const int n : it->second)
-      filmPushEntry(f, vcPath(path, n), name, n);
-}
-
-// Lists the JPEG / PNG files of `folder` into a new strip (not yet shown).
-inline FilmStrip filmListFolder(const std::string &folder) {
-  FilmStrip f;
-  f.folder = folder;
-  const std::filesystem::path base = fsPath(folder);
-  const VcMap copies = listVirtualCopies(folder, kFilmMaxFiles);
-  for (auto &name : listImageFiles(folder, kFilmMaxFiles))
-    filmPushWithCopies(f, u8ToString(base / fsPath(name)), name, copies);
-  return f;
-}
-
 // The strip's logic (rebuild the view, scroll, open, select, filter, thumbnail
 // jobs, add / remove entries) is LibraryController (app/controller/
 // library_controller.hpp). This header keeps what the controller and the
 // painter share: the layout constants, the folder listing, the filter bar's
 // item list, and the painter.
 
-// ---- The filter bar (top of the strip) ----
-// Five stars ("at least N", click the lit one again to switch it off), Pick and
-// Reject, five color labels, and "Clear" while a filter is on. Painting and
-// clicking both read the same list, so they can't disagree.
-inline constexpr float kBarPad = 8.0f, kBarBtn = 22.0f, kBarGap = 14.0f;
-inline constexpr float kBarPickW = 38.0f, kBarRejectW = 52.0f, kBarClearW = 44.0f;
 inline constexpr std::array<Color, kLabelCount> kLabelColors = {
     Color{225, 70, 70}, Color{232, 196, 60}, Color{80, 185, 100},
     Color{70, 130, 230}, Color{165, 100, 215}};
-inline const char *const kLabelDisplay[kLabelCount] = {"Red", "Yellow", "Green",
-                                                       "Blue", "Purple"};
-
-struct FilmBarItem {
-  enum Kind { None, Star, Pick, Reject, Label, Clear };
-  Kind kind = None;
-  int n = 0; // the star count or the label number
-  float x = 0.0f, w = 0.0f;
-};
-
-inline std::vector<FilmBarItem> filmBarItems() {
-  std::vector<FilmBarItem> v;
-  float x = kBarPad;
-  auto add = [&](FilmBarItem::Kind k, int n, float w) {
-    FilmBarItem it;
-    it.kind = k;
-    it.n = n;
-    it.x = x;
-    it.w = w;
-    v.push_back(it);
-    x += w;
-  };
-  for (int s = 1; s <= kMaxRating; ++s)
-    add(FilmBarItem::Star, s, kBarBtn);
-  x += kBarGap;
-  add(FilmBarItem::Pick, 0, kBarPickW);
-  add(FilmBarItem::Reject, 0, kBarRejectW);
-  x += kBarGap;
-  for (int c = 1; c <= kLabelCount; ++c)
-    add(FilmBarItem::Label, c, kBarBtn);
-  if (state.library.film.filter.active()) {
-    x += kBarGap;
-    add(FilmBarItem::Clear, 0, kBarClearW);
-  }
-  return v;
-}
-
-inline std::string starsText(int n) {
-  std::string s;
-  for (int i = 0; i < n; ++i)
-    s += "\xE2\x98\x85"; // U+2605 BLACK STAR
-  return s;
-}
-
 // The texture paintFilmstrip draws for `e`: built from e.thumb the first time
 // and again whenever e.thumb is replaced (the worker delivers a thumbnail, or
 // the open picture's own is refreshed with its edits). Every thumbnail keeps
@@ -157,7 +64,7 @@ inline const std::shared_ptr<CanvasTexture> &filmThumbTexture(const FilmEntry &e
   return e.thumbTex;
 }
 
-inline void paintFilmstrip(CanvasContext &ctx) {
+inline void paintFilmstrip(State &state, CanvasContext &ctx) {
   // Only reads: the strip's width and the scroll clamp are set by
   // LibraryController::setFilmViewWidth, which the canvas calls just before.
   const FilmStrip &f = state.library.film;
@@ -174,7 +81,7 @@ inline void paintFilmstrip(CanvasContext &ctx) {
     ctx.setFont("", 12.0f);
     ctx.setTextBaseline(TextBaseline::Top);
     ctx.setTextAlign(TextAlign::Center);
-    for (const FilmBarItem &it : filmBarItems()) {
+    for (const FilmBarItem &it : filmBarItems(state)) {
       const float cx = it.x + it.w / 2.0f;
       bool on = false;
       switch (it.kind) {

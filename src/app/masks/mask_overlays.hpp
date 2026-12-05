@@ -12,9 +12,11 @@
 
 #include "liteui.hpp"             // CanvasImage, CanvasContext, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kBrushTintEdge, kCompTintEdge, kLumTintEdge, kMaskHandlePx
 #include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
+#include "app/shared/mask_sampling.hpp" // sameOwner, makeLumTintBase
 #include "app/controller/controller.hpp" // controller.mask: the cache* setters
 #include "app/masks/brush_tool.hpp"     // paintRadialTint, paintRadialOutline,
                                   // paintLinearTint, paintLinearOutline,
@@ -38,14 +40,14 @@
 // SAME BrushShape::prepare the renderer uses, so what is tinted is exactly what
 // gets adjusted. Cached until the strokes or the picture's size change (the
 // shape is compared, which is cheap next to rasterizing it).
-inline std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b,
+inline std::shared_ptr<CanvasImage> brushTintImage(App &app, const BrushShape &b,
                                                    bool invert) {
-  const float W = state.editor.docWidth(), H = state.editor.docHeight();
+  const float W = app.state.editor.docWidth(), H = app.state.editor.docHeight();
   const float sc =
       std::min(1.0f, static_cast<float>(kBrushTintEdge) / std::max(W, H));
   const int tw = std::max(1, static_cast<int>(std::lround(W * sc)));
   const int th = std::max(1, static_cast<int>(std::lround(H * sc)));
-  const MaskUi &u = state.editor.mask;
+  const MaskUi &u = app.state.editor.mask;
   if (u.tint && u.tint->width == tw && u.tint->height == th &&
       u.tintInvert == invert && u.tintShape == b)
     return u.tint;
@@ -61,27 +63,27 @@ inline std::shared_ptr<CanvasImage> brushTintImage(const BrushShape &b,
       if (invert)
         w = 1.0f - w;
       uint8_t *p = row + static_cast<size_t>(x) * 4;
-      p[0] = maskTint().r;
-      p[1] = maskTint().g;
-      p[2] = maskTint().b;
+      p[0] = maskTint(app.state).r;
+      p[1] = maskTint(app.state).g;
+      p[2] = maskTint(app.state).b;
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  controller.mask.cacheBrushTint(img, b, invert);
+  app.controller.mask.cacheBrushTint(img, b, invert);
   return img;
 }
 
-inline void paintBrushTint(CanvasContext &ctx, const BrushShape &b,
+inline void paintBrushTint(App &app, CanvasContext &ctx, const BrushShape &b,
                            bool invert) {
   if (b.strokes.empty() && !invert)
     return; // nothing painted yet
-  const auto img = brushTintImage(b, invert);
-  ctx.drawImage(*img, 0, 0, state.editor.docWidth(), state.editor.docHeight());
+  const auto img = brushTintImage(app, b, invert);
+  ctx.drawImage(*img, 0, 0, app.state.editor.docWidth(), app.state.editor.docHeight());
 }
 
 // The pin marks where a brush mask's first stroke began (all a brush has
 // for an "outline"); the selected one is drawn solid.
-inline void paintBrushPin(CanvasContext &ctx, const BrushShape &b,
+inline void paintBrushPin(State &state, CanvasContext &ctx, const BrushShape &b,
                           bool selected) {
   if (b.strokes.empty() || b.strokes.front().pts.empty())
     return;
@@ -101,7 +103,7 @@ inline void paintBrushPin(CanvasContext &ctx, const BrushShape &b,
 
 // The brush's footprint at the pointer while painting: the rim, and where the
 // feather begins.
-inline void paintBrushCursor(CanvasContext &ctx) {
+inline void paintBrushCursor(State &state, CanvasContext &ctx) {
   const MaskUi &u = state.editor.mask;
   const float px = 1.0f / state.editor.zoom;
   constexpr float kTwoPi = 6.28318530717959f;
@@ -127,49 +129,21 @@ inline void paintBrushCursor(CanvasContext &ctx) {
 }
 
 // ---- Luminosity overlay ----
-template <class Img>
-inline bool sameOwner(const std::weak_ptr<Img> &a,
-                      const std::shared_ptr<Img> &b) {
-  return !a.owner_before(b) && !b.owner_before(a);
-}
-
-// state.editor.source box-downsampled by an integer factor to at most
-// kLumTintEdge on its long side (the source itself when already that small).
-inline std::shared_ptr<Image16> lumTintBase() {
-  const std::shared_ptr<Image16> src = state.editor.source;
+// The downsampled picture the overlay is computed from. A painter may not write
+// state, so the memo goes through the mask controller (cacheLumBase); the
+// computation itself is makeLumTintBase (shared/mask_sampling.hpp, which the mask
+// controller includes too).
+inline std::shared_ptr<Image16> lumTintBase(App &app) {
+  const std::shared_ptr<Image16> src = app.state.editor.source;
   if (!src || src->width <= 0 || src->height <= 0)
     return nullptr;
-  const MaskUi &u = state.editor.mask;
+  const MaskUi &u = app.state.editor.mask;
   if (u.lumBase && sameOwner(u.lumBaseSrc, src))
     return u.lumBase;
-  const int longEdge = std::max(src->width, src->height);
-  const int k = std::max(1, (longEdge + kLumTintEdge - 1) / kLumTintEdge);
-  std::shared_ptr<Image16> base = src;
-  if (k > 1) {
-    const int w = src->width / k, h = src->height / k;
-    if (w <= 0 || h <= 0)
-      return nullptr;
-    auto out = std::make_shared<Image16>(w, h);
-    const uint64_t area = static_cast<uint64_t>(k) * k;
-    for (int y = 0; y < h; ++y)
-      for (int x = 0; x < w; ++x) {
-        uint64_t sum[4] = {0, 0, 0, 0};
-        for (int dy = 0; dy < k; ++dy) {
-          const uint16_t *row =
-              &src->pixels[(static_cast<size_t>(y * k + dy) * src->width +
-                            static_cast<size_t>(x * k)) *
-                           4];
-          for (int dx = 0; dx < k; ++dx)
-            for (int c = 0; c < 4; ++c)
-              sum[c] += row[dx * 4 + c];
-        }
-        uint16_t *o = &out->pixels[(static_cast<size_t>(y) * w + x) * 4];
-        for (int c = 0; c < 4; ++c)
-          o[c] = static_cast<uint16_t>((sum[c] + area / 2) / area);
-      }
-    base = std::move(out);
-  }
-  controller.mask.cacheLumBase(base, src);
+  std::shared_ptr<Image16> base = makeLumTintBase(src);
+  if (!base)
+    return nullptr;
+  app.controller.mask.cacheLumBase(base, src);
   return base;
 }
 
@@ -180,21 +154,21 @@ inline std::shared_ptr<Image16> lumTintBase() {
 // selects). Cached until the shape, the picture's pixels or the mask's place in
 // the list change.
 inline std::shared_ptr<CanvasImage>
-luminosityTintImage(const LuminosityShape &s, bool invert, int sel) {
-  const MaskUi &u = state.editor.mask;
+luminosityTintImage(App &app, const LuminosityShape &s, bool invert, int sel) {
+  const MaskUi &u = app.state.editor.mask;
   if (u.lumTint && u.lumSel == sel && u.lumInvert == invert &&
-      u.lumShape == s && sameOwner(u.lumKeyImage, state.editor.image) &&
-      sameOwner(u.lumKeyPreview, state.editor.previewImage))
+      u.lumShape == s && sameOwner(u.lumKeyImage, app.state.editor.image) &&
+      sameOwner(u.lumKeyPreview, app.state.editor.previewImage))
     return u.lumTint;
-  const MaskSet &ms = state.editor.adjust.masks();
-  const auto base = lumTintBase();
+  const MaskSet &ms = app.state.editor.adjust.masks();
+  const auto base = lumTintBase(app);
   if (!base || sel < 0 || sel >= static_cast<int>(ms.size()))
     return nullptr;
-  RenderParams rp = state.editor.adjust.buildRenderParams();
+  RenderParams rp = app.state.editor.adjust.buildRenderParams();
   rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
-                             state.editor.adjust.geoFrame());
+                             app.state.editor.adjust.geoFrame());
   const auto pre = renderToDisplay(*base, rp);
   const int tw = pre->width, th = pre->height;
   const LuminosityEval ev = s.prepare(tw, th);
@@ -209,20 +183,20 @@ luminosityTintImage(const LuminosityShape &s, bool invert, int sel) {
       if (invert)
         w = 1.0f - w;
       uint8_t *p = row + static_cast<size_t>(x) * 4;
-      p[0] = maskTint().r;
-      p[1] = maskTint().g;
-      p[2] = maskTint().b;
+      p[0] = maskTint(app.state).r;
+      p[1] = maskTint(app.state).g;
+      p[2] = maskTint(app.state).b;
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  controller.mask.cacheLumTint(img, s, invert, sel);
+  app.controller.mask.cacheLumTint(img, s, invert, sel);
   return img;
 }
 
-inline void paintLuminosityTint(CanvasContext &ctx, const LuminosityShape &s,
+inline void paintLuminosityTint(App &app, CanvasContext &ctx, const LuminosityShape &s,
                                 bool invert, int sel) {
-  if (const auto img = luminosityTintImage(s, invert, sel))
-    ctx.drawImage(*img, 0, 0, state.editor.docWidth(), state.editor.docHeight());
+  if (const auto img = luminosityTintImage(app, s, invert, sel))
+    ctx.drawImage(*img, 0, 0, app.state.editor.docWidth(), app.state.editor.docHeight());
 }
 
 // ---- Combined mask overlay ----
@@ -232,9 +206,9 @@ inline void paintLuminosityTint(CanvasContext &ctx, const LuminosityShape &s,
 // mask (see luminosityTintImage); otherwise the weights need no pixels and
 // the bitmap is sized from the document. Cached on the parts in their in-view
 // form, so a rotate / crop / edit all rebuild it.
-inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
-  const MaskUi &u = state.editor.mask;
-  const GeoFrame frame = state.editor.adjust.geoFrame();
+inline std::shared_ptr<CanvasImage> compositeTintImage(App &app, const Mask &m, int sel) {
+  const MaskUi &u = app.state.editor.mask;
+  const GeoFrame frame = app.state.editor.adjust.geoFrame();
   bool usesPix = false;
   std::vector<MaskPart> view;
   view.reserve(m.parts.size());
@@ -245,7 +219,7 @@ inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
   }
   int tw = 0, th = 0;
   if (!usesPix) {
-    const float W = state.editor.docWidth(), H = state.editor.docHeight();
+    const float W = app.state.editor.docWidth(), H = app.state.editor.docHeight();
     const float sc =
         std::min(1.0f, static_cast<float>(kCompTintEdge) / std::max(W, H));
     tw = std::max(1, static_cast<int>(std::lround(W * sc)));
@@ -253,18 +227,18 @@ inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
   }
   if (u.compTint && u.compSel == sel && u.compInvert == m.invert &&
       u.compUsesPix == usesPix && u.compParts == view &&
-      (usesPix ? (sameOwner(u.compKeyImage, state.editor.image) &&
-                  sameOwner(u.compKeyPreview, state.editor.previewImage))
+      (usesPix ? (sameOwner(u.compKeyImage, app.state.editor.image) &&
+                  sameOwner(u.compKeyPreview, app.state.editor.previewImage))
                : (u.compW == tw && u.compH == th)))
     return u.compTint;
 
   std::shared_ptr<CanvasImage> pre;
   if (usesPix) {
-    const MaskSet &ms = state.editor.adjust.masks();
-    const auto base = lumTintBase();
+    const MaskSet &ms = app.state.editor.adjust.masks();
+    const auto base = lumTintBase(app);
     if (!base || sel < 0 || sel >= static_cast<int>(ms.size()))
       return nullptr;
-    RenderParams rp = state.editor.adjust.buildRenderParams();
+    RenderParams rp = app.state.editor.adjust.buildRenderParams();
     rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                   // after the masks)
     rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel), frame);
@@ -289,30 +263,30 @@ inline std::shared_ptr<CanvasImage> compositeTintImage(const Mask &m, int sel) {
       if (m.invert)
         w = 1.0f - w;
       uint8_t *p = row + static_cast<size_t>(x) * 4;
-      p[0] = maskTint().r;
-      p[1] = maskTint().g;
-      p[2] = maskTint().b;
+      p[0] = maskTint(app.state).r;
+      p[1] = maskTint(app.state).g;
+      p[2] = maskTint(app.state).b;
       p[3] = static_cast<uint8_t>(std::lround(120.0f * w));
     }
   }
-  controller.mask.cacheCompTint(img, std::move(view), m.invert, usesPix, sel, tw,
+  app.controller.mask.cacheCompTint(img, std::move(view), m.invert, usesPix, sel, tw,
                                 th);
   return img;
 }
 
-inline void paintCompositeTint(CanvasContext &ctx, const Mask &m, int sel) {
-  if (const auto img = compositeTintImage(m, sel))
-    ctx.drawImage(*img, 0, 0, state.editor.docWidth(), state.editor.docHeight());
+inline void paintCompositeTint(App &app, CanvasContext &ctx, const Mask &m, int sel) {
+  if (const auto img = compositeTintImage(app, m, sel))
+    ctx.drawImage(*img, 0, 0, app.state.editor.docWidth(), app.state.editor.docHeight());
 }
 
-inline void paintSelectedObjectPrompts(CanvasContext &ctx) {
-  const MaskPart *part = selectedPart();
+inline void paintSelectedObjectPrompts(State &state, CanvasContext &ctx) {
+  const MaskPart *part = selectedPart(state);
   if (!part || !std::holds_alternative<ObjectShape>(part->shape))
     return;
   const auto &stored = std::get<ObjectShape>(part->shape);
   const auto &pend = state.editor.mask.objPending;
   const std::vector<ObjectPrompt> &src =
-      (pend.mask == selMask() && pend.part == selPart()) ? pend.prompts
+      (pend.mask == selMask(state) && pend.part == selPart(state)) ? pend.prompts
                                                          : stored.prompts;
   const GeoFrame f = state.editor.adjust.geoFrame();
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
@@ -333,31 +307,31 @@ inline void paintSelectedObjectPrompts(CanvasContext &ctx) {
 }
 
 // A part's outline / handles / pin (nothing for a luminosity range).
-inline void paintPartOutline(CanvasContext &ctx, const MaskPart &p,
+inline void paintPartOutline(State &state, CanvasContext &ctx, const MaskPart &p,
                              const GeoFrame &frame, bool selected) {
   if (const auto r = radialInView(p, frame))
-    paintRadialOutline(ctx, *r, selected);
+    paintRadialOutline(state, ctx, *r, selected);
   else if (const auto l = linearInView(p, frame))
-    paintLinearOutline(ctx, *l, selected);
+    paintLinearOutline(state, ctx, *l, selected);
   else if (const auto b = brushInView(p, frame))
-    paintBrushPin(ctx, *b, selected);
+    paintBrushPin(state, ctx, *b, selected);
   else if (const auto q = rectInView(p, frame))
-    paintRectOutline(ctx, *q, selected);
+    paintRectOutline(state, ctx, *q, selected);
   else if (const auto pg = polygonInView(p, frame))
-    paintPolygonOutline(ctx, *pg, selected);
+    paintPolygonOutline(state, ctx, *pg, selected);
 }
 
-inline void paintMaskOverlay(CanvasContext &ctx) {
-  const MaskSet &ms = state.editor.adjust.masks();
-  const int sel = selMask();
-  const int selP = selPart();
-  const GeoFrame frame = state.editor.adjust.geoFrame();
+inline void paintMaskOverlay(App &app, CanvasContext &ctx) {
+  const MaskSet &ms = app.state.editor.adjust.masks();
+  const int sel = selMask(app.state);
+  const int selP = selPart(app.state);
+  const GeoFrame frame = app.state.editor.adjust.geoFrame();
   // Unselected masks first (faint), the selected one on top.
   for (int i = 0; i < static_cast<int>(ms.size()); ++i) {
     if (i == sel)
       continue;
     for (const MaskPart &p : ms[static_cast<size_t>(i)].parts)
-      paintPartOutline(ctx, p, frame, false);
+      paintPartOutline(app.state, ctx, p, frame, false);
   }
   if (sel < 0)
     return;
@@ -367,52 +341,52 @@ inline void paintMaskOverlay(CanvasContext &ctx) {
   if (m.parts.size() > 1) {
     // Several parts: tint the combination, then the parts' own outlines
     // (the selected part's with its handles).
-    if (state.editor.maskShowTint)
-      paintCompositeTint(ctx, m, sel);
+    if (app.state.editor.maskShowTint)
+      paintCompositeTint(app, ctx, m, sel);
     for (int j = 0; j < static_cast<int>(m.parts.size()); ++j)
       if (j != selP)
-        paintPartOutline(ctx, m.parts[static_cast<size_t>(j)], frame, false);
-    paintPartOutline(ctx, m.parts[static_cast<size_t>(selP)], frame, true);
-    paintSelectedObjectPrompts(ctx);
-    if (state.editor.mask.drag == MaskUi::Drag::Paint && selectedIsBrush())
-      paintBrushCursor(ctx);
+        paintPartOutline(app.state, ctx, m.parts[static_cast<size_t>(j)], frame, false);
+    paintPartOutline(app.state, ctx, m.parts[static_cast<size_t>(selP)], frame, true);
+    paintSelectedObjectPrompts(app.state, ctx);
+    if (app.state.editor.mask.drag == MaskUi::Drag::Paint && selectedIsBrush(app.state))
+      paintBrushCursor(app.state, ctx);
     return;
   }
   const MaskPart &p = m.parts[0];
   if (const auto r = radialInView(p, frame)) {
-    if (state.editor.maskShowTint)
-      paintRadialTint(ctx, *r, m.invert);
-    paintRadialOutline(ctx, *r, true);
+    if (app.state.editor.maskShowTint)
+      paintRadialTint(app.state, ctx, *r, m.invert);
+    paintRadialOutline(app.state, ctx, *r, true);
   } else if (const auto l = linearInView(p, frame)) {
-    if (state.editor.maskShowTint)
-      paintLinearTint(ctx, *l, m.invert);
-    paintLinearOutline(ctx, *l, true);
+    if (app.state.editor.maskShowTint)
+      paintLinearTint(app.state, ctx, *l, m.invert);
+    paintLinearOutline(app.state, ctx, *l, true);
   } else if (const auto b = brushInView(p, frame)) {
-    if (state.editor.mask.brushTint)
-      paintBrushTint(ctx, *b, m.invert);
-    paintBrushPin(ctx, *b, true);
-    if (state.editor.mask.drag == MaskUi::Drag::Paint)
-      paintBrushCursor(ctx);
+    if (app.state.editor.mask.brushTint)
+      paintBrushTint(app, ctx, *b, m.invert);
+    paintBrushPin(app.state, ctx, *b, true);
+    if (app.state.editor.mask.drag == MaskUi::Drag::Paint)
+      paintBrushCursor(app.state, ctx);
   } else if (const auto lm = shapeInView<LuminosityShape>(p, frame)) {
     // No outline or handles: the tint is the whole overlay.
-    if (state.editor.maskShowTint)
-      paintLuminosityTint(ctx, *lm, m.invert, sel);
+    if (app.state.editor.maskShowTint)
+      paintLuminosityTint(app, ctx, *lm, m.invert, sel);
   } else if (std::holds_alternative<ObjectShape>(p.shape)) {
-    if (state.editor.maskShowTint)
-      paintCompositeTint(ctx, m, sel);
-    paintSelectedObjectPrompts(ctx);
+    if (app.state.editor.maskShowTint)
+      paintCompositeTint(app, ctx, m, sel);
+    paintSelectedObjectPrompts(app.state, ctx);
   } else if (std::holds_alternative<ColorRangeShape>(p.shape)) {
     // Not spatial: the tint (built from the picture before this mask) is
     // the whole overlay.
-    if (state.editor.maskShowTint)
-      paintCompositeTint(ctx, m, sel);
+    if (app.state.editor.maskShowTint)
+      paintCompositeTint(app, ctx, m, sel);
   } else if (const auto q = rectInView(p, frame)) {
-    if (state.editor.maskShowTint)
-      paintCompositeTint(ctx, m, sel);
-    paintRectOutline(ctx, *q, true);
+    if (app.state.editor.maskShowTint)
+      paintCompositeTint(app, ctx, m, sel);
+    paintRectOutline(app.state, ctx, *q, true);
   } else if (const auto pg = polygonInView(p, frame)) {
-    if (state.editor.maskShowTint)
-      paintCompositeTint(ctx, m, sel);
-    paintPolygonOutline(ctx, *pg, true);
+    if (app.state.editor.maskShowTint)
+      paintCompositeTint(app, ctx, m, sel);
+    paintPolygonOutline(app.state, ctx, *pg, true);
   }
 }

@@ -9,6 +9,7 @@
 #include "liteui.hpp" // View, Text, TextInput, Size, FlexDirection, Display,
                       // EdgeInsets, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp" // kPresetsActivity
 #include "app/constants/layout.hpp"   // kPresetRows
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
@@ -21,16 +22,16 @@
 // -- "Presets" pane: saved looks. Click one to apply it (one undo step);
 // type a name and Save to store the current look. The list is re-read from
 // disk each time the pane is opened.
-inline View buildPresetsPane() {
+inline View buildPresetsPane(App &app) {
   View presetsPane;
   presetsPane.style.width = Size::full();
   presetsPane.style.direction = FlexDirection::Column;
   presetsPane.style.gap = 6.0f;
-  presetsPane.style.display = std::function<Display()>([] {
+  presetsPane.style.display = std::function<Display()>([&app] {
     static bool wasShown = false;
-    const bool shown = state.ui.activeActivity == kPresetsActivity;
+    const bool shown = app.state.ui.activeActivity == kPresetsActivity;
     if (shown && !wasShown)
-      controller.look.refreshPresets();
+      app.controller.look.refreshPresets();
     wasShown = shown;
     return shown ? Display::Flex : Display::None;
   });
@@ -62,17 +63,17 @@ inline View buildPresetsPane() {
     ti.style.borderWidth = 1.0f;
     ti.style.borderRadius = 4.0f;
     ti.style.backgroundColor = kColorActivityBarBg;
-    ti.onChange = [](const std::string &s) { controller.ui.filterPresetName(s); };
-    ti.onSubmit = [](const std::string &) {
-      controller.look.saveCurrentPreset();
+    ti.onChange = [&app](const std::string &s) { app.controller.ui.filterPresetName(s); };
+    ti.onSubmit = [&app](const std::string &) {
+      app.controller.look.saveCurrentPreset();
     }; // Enter saves, like the button
-    controller.ui.bindPresetName(ti.state);
+    app.controller.ui.bindPresetName(ti.state);
     presetsPane.addChild(std::move(ti));
-    registerTextField(state.ui.names.preset, presetsPane.children.back());
+    registerTextField(app, app.state.ui.names.preset, presetsPane.children.back());
   }
   presetsPane.addChild(sidebarButton(
-      "Save current look", [] { controller.look.saveCurrentPreset(); }, {},
-      true, [] { return state.editor.original != nullptr; }));
+      "Save current look", [&app] { app.controller.look.saveCurrentPreset(); }, {},
+      true, [&app] { return app.state.editor.original != nullptr; }));
 
   Text presetsEmpty;
   presetsEmpty.label =
@@ -80,21 +81,21 @@ inline View buildPresetsPane() {
   presetsEmpty.fontSize = 12.0f;
   presetsEmpty.color = kColorTextMuted;
   presetsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
-  presetsEmpty.style.display = std::function<Display()>([] {
-    return state.ui.presets.list.empty() ? Display::Flex : Display::None;
+  presetsEmpty.style.display = std::function<Display()>([&app] {
+    return app.state.ui.presets.list.empty() ? Display::Flex : Display::None;
   });
   presetsPane.addChild(std::move(presetsEmpty));
 
   for (size_t i = 0; i < kPresetRows; ++i)
-    presetsPane.addChild(buildPresetRow(i));
+    presetsPane.addChild(buildPresetRow(app, i));
 
   presetsPane.addChild(sidebarButton(
-      "Delete selected preset", [] { controller.look.deleteSelectedPreset(); },
+      "Delete selected preset", [&app] { app.controller.look.deleteSelectedPreset(); },
       {}, false,
-      [] {
-        return state.ui.presets.sel >= 0 &&
-               static_cast<size_t>(state.ui.presets.sel) <
-                   state.ui.presets.list.size();
+      [&app] {
+        return app.state.ui.presets.sel >= 0 &&
+               static_cast<size_t>(app.state.ui.presets.sel) <
+                   app.state.ui.presets.list.size();
       }));
 
   Text presetsFolder;

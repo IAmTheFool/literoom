@@ -17,14 +17,14 @@
 #include "liteui.hpp" // KeyModifiers, openFolderPicker, openFilesPicker,
                       // CanvasImage
 
-#include "app/widgets/filmstrip.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
+#include "app/shared/film_list.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
                                // filmBarItems, FilmBarItem, VcMap,
                                // filmListFolder, filmPushWithCopies
 #include "app/runtime/saved_edits.hpp" // sidecarPath
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
-#include "app/state/state.hpp" // state
+#include "app/state/state.hpp" // State
 #include "app/runtime/sync_busy.hpp"   // syncBusy
-#include "app/runtime/workers.hpp"     // workers() (.thumb, .decode)
+#include "app/runtime/workers.hpp"     // Workers (.thumb, .decode)
 #include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
                                // fileExtLower, naturalLess
 #include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
@@ -37,6 +37,9 @@
 
 class LibraryController {
 public:
+  LibraryController(State &state, Workers &workers, UiController &ui)
+      : state_(state), workers_(workers), ui_(ui) {}
+
   // Who swaps a decoded picture into the editor. Set once at startup (see
   // controller.hpp).
   using AdoptHandler = std::function<void(DecodeWorker::Result &&)>;
@@ -163,13 +166,13 @@ public:
           want(mid - d);
       }
     }
-    workers().thumb.setQueue(std::move(todo));
+    workers_.thumb.setQueue(std::move(todo));
   }
 
   // Per frame: takes in the thumbnails the worker has made.
   void collectThumbJobs() {
     bool metaChanged = false;
-    for (auto &r : workers().thumb.collect()) {
+    for (auto &r : workers_.thumb.collect()) {
       FilmStrip &f = film();
       const auto it = f.byName.find(filmLower(baseName(r.path)));
       if (it == f.byName.end() || f.files[it->second].path != r.path)
@@ -179,7 +182,7 @@ public:
         const std::shared_ptr<const CanvasImage> raw = r.thumb;
         // The open picture's own thumbnail already shows its edits: keep that.
         if (!(static_cast<int>(it->second) == f.current &&
-              state.editor.adjust.version() != f.thumbVersion))
+              state_.editor.adjust.version() != f.thumbVersion))
           e.thumb = std::move(r.thumb);
         // The virtual copies right after it show the same picture until opened.
         if (e.copy == 0)
@@ -207,13 +210,13 @@ public:
 
   // File > Open Folder: lists the folder and opens its first picture.
   void openFolder() {
-    if (syncBusy())
+    if (syncBusy(workers_, ui_))
       return;
     auto dir = openFolderPicker("Open Folder");
     if (!dir)
       return; // user cancelled
     if (!adoptFolder(*dir)) {
-      UiController::setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
+      ui_.setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
       return;
     }
     queueThumbs();
@@ -223,7 +226,7 @@ public:
   // File > Open: one or several pictures; the strip becomes exactly what was
   // picked.
   void openImages() {
-    if (syncBusy())
+    if (syncBusy(workers_, ui_))
       return;
     auto paths = openFilesPicker(
         "Open Images",
@@ -241,7 +244,7 @@ public:
                                  }),
                   paths.end());
       if (paths.empty()) {
-        UiController::setStatus("No JPEG or PNG pictures selected", true);
+        ui_.setStatus("No JPEG or PNG pictures selected", true);
         return;
       }
       std::sort(paths.begin(), paths.end(),
@@ -261,7 +264,7 @@ public:
   void openIndex(int i) {
     FilmStrip &f = film();
     if (i < 0 || static_cast<size_t>(i) >= f.files.size() || i == f.target ||
-        state.editor.dragging || syncBusy())
+        state_.editor.dragging || syncBusy(workers_, ui_))
       return;
     f.target = i;
     if (f.filter.active())
@@ -269,23 +272,23 @@ public:
     f.invalidate();
     ensureVisible(i);
     const std::string &path = f.files[static_cast<size_t>(i)].path;
-    if (state.editor.original && !state.editor.imagePath.empty() &&
-        path != state.editor.imagePath &&
-        vcImageOf(path) == vcImageOf(state.editor.imagePath)) {
+    if (state_.editor.original && !state_.editor.imagePath.empty() &&
+        path != state_.editor.imagePath &&
+        vcImageOf(path) == vcImageOf(state_.editor.imagePath)) {
       // Another set of edits for the picture on screen: same file, same pixels,
       // so skip the decode and adopt them exactly as a finished decode would.
-      workers().decode.invalidate(); // a decode of some other file is no longer
+      workers_.decode.invalidate(); // a decode of some other file is no longer
                                      // wanted
       if (!adopt_)
         return;
       DecodeWorker::Result r;
       r.path = path; // (copied before the adopt handler can replace the strip)
-      r.image = state.editor.original; // pictures are replaced, never edited in place: shared, not copied
+      r.image = state_.editor.original; // pictures are replaced, never edited in place: shared, not copied
       adopt_(std::move(r)); // flushes the old copy's edits, loads this one's
       return;
     }
-    UiController::setStatus("Opening " + f.files[static_cast<size_t>(i)].name + "...", false);
-    workers().decode.submit(path);
+    ui_.setStatus("Opening " + f.files[static_cast<size_t>(i)].name + "...", false);
+    workers_.decode.submit(path);
     queueThumbs();
   }
 
@@ -392,7 +395,7 @@ public:
   // painter draws from, so painting and clicking can't disagree.
   void barClick(float x) {
     FilmStrip &f = film();
-    for (const FilmBarItem &it : filmBarItems()) {
+    for (const FilmBarItem &it : filmBarItems(state_)) {
       if (x < it.x || x >= it.x + it.w)
         continue;
       switch (it.kind) {
@@ -441,11 +444,11 @@ public:
     if (g.current >= 0) { // the open picture's rating etc. are the editor's own
                           // (loaded with its sidecar)
       FilmEntry &cur = g.files[static_cast<size_t>(g.current)];
-      cur.meta = state.editor.meta;
+      cur.meta = state_.editor.meta;
       cur.scanned = true;
     }
     rebuildView();
-    g.thumbVersion = state.editor.adjust.version();
+    g.thumbVersion = state_.editor.adjust.version();
     ensureVisible(g.current);
     queueThumbs();
     g.invalidate();
@@ -456,11 +459,11 @@ public:
   void leaveOpenPicture() {
     FilmStrip &f = film();
     if (f.current < 0 || static_cast<size_t>(f.current) >= f.files.size() ||
-        !state.editor.image ||
-        state.editor.adjust.version() == f.thumbVersion)
+        !state_.editor.image ||
+        state_.editor.adjust.version() == f.thumbVersion)
       return;
     FilmEntry &e = f.files[static_cast<size_t>(f.current)];
-    if (auto t = makeThumb(*state.editor.image)) {
+    if (auto t = makeThumb(*state_.editor.image)) {
       e.thumb = std::move(t);
       e.failed = false;
     }
@@ -558,11 +561,11 @@ public:
   // A new virtual copy of the open picture, starting from its current edits
   // (snapshots and the rating are not copied), opened at once.
   void createVirtualCopy() {
-    FilmStrip &f = state.library.film;
-    if (!state.editor.original || state.editor.imagePath.empty() || state.editor.dragging ||
-        syncBusy())
+    FilmStrip &f = state_.library.film;
+    if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
+        syncBusy(workers_, ui_))
       return;
-    const std::string real = vcImageOf(state.editor.imagePath);
+    const std::string real = vcImageOf(state_.editor.imagePath);
     std::vector<int> used;
     size_t last =
         f.files.size(); // the last cell of this picture (it and its copies)
@@ -573,12 +576,12 @@ public:
           used.push_back(f.files[i].copy);
       }
     if (last == f.files.size()) {
-      UiController::setStatus("This picture is not in the filmstrip", true);
+      ui_.setStatus("This picture is not in the filmstrip", true);
       return;
     }
     const int id = vcFreeId(used);
     if (id == 0) {
-      UiController::setStatus("A picture holds at most " + std::to_string(kMaxVirtualCopies) +
+      ui_.setStatus("A picture holds at most " + std::to_string(kMaxVirtualCopies) +
                     " virtual copies",
                 true);
       return;
@@ -587,11 +590,11 @@ public:
       flush_(); // the picture being copied keeps its latest edits too
     const std::string path = vcPath(real, id);
     const std::string text = sidecarFileText(
-        baseName(real), state.editor.original->width, state.editor.original->height,
-        state.editor.adjust.toJson(), PhotoMeta{});
+        baseName(real), state_.editor.original->width, state_.editor.original->height,
+        state_.editor.adjust.toJson(), PhotoMeta{});
     std::string err;
     if (!writeTextAtomic(sidecarPath(path), text, &err)) {
-      UiController::setStatus("Couldn't create the virtual copy: " + err, true);
+      ui_.setStatus("Couldn't create the virtual copy: " + err, true);
       return;
     }
     FilmEntry e;
@@ -600,44 +603,44 @@ public:
     e.copy = id;
     e.scanned = true; // default rating, flag and label: nothing to read
     e.edited = sidecarScan(text).edited;
-    if (state.editor.image)
-      e.thumb = makeThumb(*state.editor.image); // it starts out looking like the source
+    if (state_.editor.image)
+      e.thumb = makeThumb(*state_.editor.image); // it starts out looking like the source
     insertEntry(last + 1, std::move(e));
     openIndex(static_cast<int>(last) + 1);
-    UiController::setStatus("Created virtual copy " + std::to_string(id), false);
+    ui_.setStatus("Created virtual copy " + std::to_string(id), false);
   }
 
   // Deletes the open virtual copy's edits file (the picture and its other copies
   // are untouched) and goes back to the original. Asks to be chosen twice.
   void deleteVirtualCopy() {
-    FilmStrip &f = state.library.film;
-    if (!state.editor.original || state.editor.imagePath.empty() || state.editor.dragging ||
-        syncBusy())
+    FilmStrip &f = state_.library.film;
+    if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
+        syncBusy(workers_, ui_))
       return;
-    const int n = vcCopyOf(state.editor.imagePath);
+    const int n = vcCopyOf(state_.editor.imagePath);
     if (n == 0) {
-      UiController::setStatus("Only a virtual copy can be deleted: this is the original", true);
+      ui_.setStatus("Only a virtual copy can be deleted: this is the original", true);
       return;
     }
-    if (state.ui.vcDeleteArmed != state.editor.imagePath) {
-      state.ui.vcDeleteArmed = state.editor.imagePath;
-      UiController::setStatus("Choose Delete Virtual Copy again to delete copy " +
+    if (state_.ui.vcDeleteArmed != state_.editor.imagePath) {
+      state_.ui.vcDeleteArmed = state_.editor.imagePath;
+      ui_.setStatus("Choose Delete Virtual Copy again to delete copy " +
                     std::to_string(n) + " and its edits",
                 false);
       return;
     }
-    state.ui.vcDeleteArmed.clear();
-    const std::string path = state.editor.imagePath;
+    state_.ui.vcDeleteArmed.clear();
+    const std::string path = state_.editor.imagePath;
     std::error_code ec;
     std::filesystem::remove(sidecarPath(path), ec);
     if (ec) {
-      UiController::setStatus("Couldn't delete the virtual copy: " + ec.message(), true);
+      ui_.setStatus("Couldn't delete the virtual copy: " + ec.message(), true);
       return;
     }
     // Nothing of it may be written back when the editor moves on.
-    state.editor.sidecarSaved = state.editor.adjust.version();
-    state.editor.metaDirty = false;
-    state.editor.snapshotsDirty = false;
+    state_.editor.sidecarSaved = state_.editor.adjust.version();
+    state_.editor.metaDirty = false;
+    state_.editor.snapshotsDirty = false;
     const std::string real = vcImageOf(path);
     const auto it = f.byName.find(filmLower(baseName(path)));
     if (it != f.byName.end())
@@ -645,18 +648,21 @@ public:
     const auto master = f.byName.find(filmLower(baseName(real)));
     if (master != f.byName.end())
       openIndex(static_cast<int>(master->second));
-    UiController::setStatus("Deleted virtual copy " + std::to_string(n), false);
+    ui_.setStatus("Deleted virtual copy " + std::to_string(n), false);
   }
 
 private:
+  State &state_;
+  Workers &workers_;
+  UiController &ui_;
+
   AdoptHandler adopt_;
   FlushHandler flush_;
 
-  static FilmStrip &film() { return state.library.film; }
+  FilmStrip &film() const { return state_.library.film; }
 
   // `byName` maps a lower-case file name to its index; every insert or remove
-  // shifts indices, so it is rebuilt from scratch. (Both old functions had this
-  // loop.)
+  // shifts indices, so it is rebuilt from scratch.
   void rebuildNameIndex() {
     FilmStrip &f = film();
     f.byName.clear();

@@ -1,15 +1,16 @@
 // app/runtime/preview.hpp: is the drag preview standing in for the real picture?
 //
-// This was EditorState::showPreview(). It asks the render worker, so it lives
-// here and not in state/ (state must not depend on workers).
+// It asks the render worker, so it lives here and not in state/ (state must
+// not depend on workers).
 #pragma once
 
 #include "app/state/state.hpp"
-#include "app/runtime/workers.hpp" // workers()
+#include "app/runtime/workers.hpp" // Workers
 
 // True while `previewImage` stands in for `image`: during a drag, and after it
 // until the background full-resolution render lands.
-inline bool showPreview() {
+inline bool showPreview(const State &state, const Workers &workers) {
   return state.editor.previewImage &&
-         (state.editor.dragging || workers().render.outstanding());
+         (state.editor.dragging || workers.render.outstanding());
 }
+

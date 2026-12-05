@@ -1,4 +1,4 @@
-// app/masks/mask_shapes.hpp: radial, linear and rectangle mask geometry on the canvas
+// app/shared/mask_shapes.hpp: radial, linear and rectangle mask geometry on the canvas
 #pragma once
 
 #include <algorithm> // std::min, std::max
@@ -6,6 +6,7 @@
 
 #include "app/constants/layout.hpp" // kMaskHitPx
 #include "app/state/state.hpp"
+#include "engine/mask/mask_brush.hpp" // BrushShape, BrushPt
 #include "engine/mask/mask_geom.hpp"   // RadialShape, LinearShape, kMaskMinRadius
 #include "engine/mask/mask_rect.hpp"   // RectShape
 
@@ -18,7 +19,7 @@ struct MaskGeom {
   float S;      // the shorter document side (radius unit)
 };
 
-inline MaskGeom radialGeom(const RadialShape &r) {
+inline MaskGeom radialGeom(State &state, const RadialShape &r) {
   MaskGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -43,8 +44,8 @@ enum {
 
 // What is under (px, py)? Handles (only for the selected mask) win over the
 // body. The four handles sit on the rotated axes at the ellipse outline.
-inline int maskHit(const RadialShape &r, float px, float py, bool handles) {
-  const MaskGeom g = radialGeom(r);
+inline int maskHit(State &state, const RadialShape &r, float px, float py, bool handles) {
+  const MaskGeom g = radialGeom(state, r);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
@@ -78,7 +79,7 @@ struct LinGeom {
   float ey() const { return cy + uy * len; }
 };
 
-inline LinGeom linearGeom(const LinearShape &l) {
+inline LinGeom linearGeom(State &state, const LinearShape &l) {
   LinGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -93,8 +94,8 @@ inline LinGeom linearGeom(const LinearShape &l) {
 
 // Handles (selected mask only) sit where the axis crosses the two lines; the
 // body is the band between the lines.
-inline int linearHit(const LinearShape &l, float px, float py, bool handles) {
-  const LinGeom g = linearGeom(l);
+inline int linearHit(State &state, const LinearShape &l, float px, float py, bool handles) {
+  const LinGeom g = linearGeom(state, l);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     if (std::hypot(px - g.ex(), py - g.ey()) <= tol)
@@ -109,7 +110,7 @@ inline int linearHit(const LinearShape &l, float px, float py, bool handles) {
 // ---- Rectangle mask geometry on the canvas (document pixels) ----
 // Same layout as the radial mask: a center, half-sizes along the rotated axes,
 // and four handles on the axes (here at the middle of each side).
-inline MaskGeom rectGeom(const RectShape &r) {
+inline MaskGeom rectGeom(State &state, const RectShape &r) {
   MaskGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -124,8 +125,8 @@ inline MaskGeom rectGeom(const RectShape &r) {
 }
 
 // Handles (selected part only) win over the body, which is the rectangle.
-inline int rectHit(const RectShape &r, float px, float py, bool handles) {
-  const MaskGeom g = rectGeom(r);
+inline int rectHit(State &state, const RectShape &r, float px, float py, bool handles) {
+  const MaskGeom g = rectGeom(state, r);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
@@ -146,3 +147,13 @@ inline int rectHit(const RectShape &r, float px, float py, bool handles) {
                                                         : kMaskHitNone;
 }
 
+// A brush mask has no body to grab; its "pin" (where its first stroke began)
+// is what an unselected brush is picked by.
+inline bool brushPinHit(State &state, const BrushShape &b, float px, float py) {
+  if (b.strokes.empty() || b.strokes.front().pts.empty())
+    return false;
+  const BrushPt &p = b.strokes.front().pts.front();
+  const float tol = kMaskHitPx / state.editor.zoom;
+  return std::hypot(px - p.x * state.editor.docWidth(),
+                    py - p.y * state.editor.docHeight()) <= tol;
+}

@@ -18,19 +18,19 @@
 //                        (mask_controller.hpp)
 //
 // Controllers hold no picture data of their own (that is `state`); the only
-// thing they keep is the export run record. The one dependency between them is
-// that the editor tells the library when the open picture changes, so
-// `editor` is built with a reference to `library`, `exporter` and `look` with
-// one to `editor`, and `mask` with `editor` and `ui`. The other direction (the
-// library asking the editor to do something) is a handler set in the
-// constructor below: adopt a picture that needs no decode, and save the open
-// picture's pending edits (a new virtual copy starts from them). Member order
-// below matters: `library` is declared (and so constructed) first.
+// thing they keep is the export run record. Each one is handed the `State` and
+// `Workers` it works on (and the UiController it reports through) by its
+// constructor and reaches nothing by global name. The links between them:
+// `ui` is built first and every other controller reports through it (status
+// line, selection drops); `editor` is built with `library`; `exporter`, `look`
+// and `mask` with `editor`. The other direction (the library asking the editor
+// to do something) is a handler set in the constructor below: adopt a picture
+// that needs no decode, and save the open picture's pending edits (a new
+// virtual copy starts from them). Member order below matters.
 //
-// UiController's status line (setStatus / clearStatus) and its selection drops
-// (dropCurveSelections, resetForNewPicture, ...) are static: they only touch
-// `state.ui`, so the other controllers and the runtime helpers call them
-// directly (UiController::setStatus(...)) without holding a UiController.
+// Nothing a controller reaches is global: the read-only helpers it calls
+// (app/shared/: mask_select selectors, mask_shapes, curve_geom, ...) take the
+// `State &` it holds. The App (app/app.hpp) owns the Controller, the State and the Workers.
 //
 // main() installs pumpFrame() as the window's poll handler (ui.setPollHandler),
 // so it runs once per poll, before any canvas: it runs the object segmentation
@@ -53,6 +53,9 @@
 #include "app/controller/look_controller.hpp"
 #include "app/controller/mask_controller.hpp"
 #include "app/controller/ui_controller.hpp"
+#include "app/runtime/workers.hpp" // Workers
+#include "app/state/state.hpp"      // State
+#include "app/state/ui_runtime.hpp" // UiRuntime, DamagePoll
 
 #include <functional> // std::function
 #include <memory>     // std::shared_ptr, std::weak_ptr
@@ -60,17 +63,26 @@
 #include <vector>
 
 struct Controller {
-  LibraryController library;
-  EditorController editor{library};
+  // `ui` comes first: every other controller reports through it (status line,
+  // selection drops). `library` is built before `editor`, which is built before
+  // the three that ask it to settle the picture.
   UiController ui;
-  ExportController exporter{editor};
-  LookController look{editor};
-  MaskController mask{editor, ui};
+  LibraryController library;
+  EditorController editor;
+  ExportController exporter;
+  LookController look;
+  MaskController mask;
 
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one) and to save the open picture's edits before a
   // virtual copy is made from them; these are the only links in that direction.
-  Controller() {
+  Controller(State &state, Workers &workers)
+      : ui(state, workers),
+        library(state, workers, ui),
+        editor(state, workers, library, ui),
+        exporter(state, workers, editor, ui),
+        look(state, workers, editor, ui),
+        mask(state, workers, editor, ui) {
     library.setAdoptHandler([this](DecodeWorker::Result &&r) {
       editor.adoptDecoded(std::move(r));
     });
@@ -80,55 +92,3 @@ struct Controller {
   Controller &operator=(const Controller &) = delete;
 };
 
-inline Controller controller;
-
-// Canvases whose repaint is decided by comparing state, not by a push from the
-// code that changed it (the histogram, the curve editors, the LUT thumbnails,
-// the grade wheels). pollDamage() hands back the CanvasDamage to give the
-// canvas (View::canvasDamage); pumpFrame() then calls `changed` once per frame
-// and invalidateAll()s that damage when it returns true. `changed` has the
-// contract of the old canvasDirtySource: true once per change. The registry
-// only keeps a weak reference, so a canvas that is destroyed (a rebuilt row)
-// drops out on its own. UI thread only.
-struct DamagePoll {
-  std::weak_ptr<CanvasDamage> damage;
-  std::function<bool()> changed;
-};
-inline std::vector<DamagePoll> &damagePolls() {
-  static std::vector<DamagePoll> polls;
-  return polls;
-}
-inline std::shared_ptr<CanvasDamage> pollDamage(std::function<bool()> changed) {
-  auto d = std::make_shared<CanvasDamage>();
-  damagePolls().push_back({d, std::move(changed)});
-  return d;
-}
-inline void pollCanvasDamage() {
-  auto &polls = damagePolls();
-  for (size_t i = 0; i < polls.size();) {
-    const std::shared_ptr<CanvasDamage> d = polls[i].damage.lock();
-    if (!d) {
-      polls[i] = std::move(polls.back());
-      polls.pop_back();
-      continue;
-    }
-    if (polls[i].changed())
-      d->invalidateAll();
-    ++i;
-  }
-}
-
-// The once-per-frame poll: collects every finished background job (render,
-// geometry, decode, segmentation, sync, LUT previews, export), saves a finished
-// change, and runs the deferred recompute of a slider drag. Idempotent, so a
-// stray extra call (a test, a canvas) is harmless.
-inline void pumpFrame() {
-  controller.mask.clampSelection();    // selMask() / selPart() clamp on read; this
-                                       // writes the clamped values back
-  controller.mask.collectSegmentJob(); // before the pump, so its edit is
-                                       // rendered in this same frame
-  controller.editor.pump();
-  controller.look.pollLutPreviews();
-  controller.exporter.collectExportJob();
-  pollCanvasDamage(); // last: reads what the steps above changed
-}

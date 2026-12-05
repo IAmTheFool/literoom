@@ -1,12 +1,12 @@
 // engine/workers/decode_job.hpp - opening a file: the background decode job.
 //
-// Moved out of app/decode.hpp (which is now gone). Decoding a big PNG/JPEG takes
+// Decoding a big PNG/JPEG takes
 // long enough to freeze the window, so it runs on its own thread. Same contract
 // as the render and geometry workers: submit() supersedes any earlier request,
 // the finished result is parked until the UI thread collect()s it, and the
 // notify callback wakes the sleeping event loop. Until the result lands the
 // previously open image stays fully usable; nothing about the editor state
-// changes until adoptDecoded() (app/widgets/filmstrip.hpp) swaps the new file in. The
+// changes until EditorController::adoptDecoded() swaps the new file in. The
 // one DecodeWorker lives in `Workers` (app/runtime/workers.hpp).
 //
 // A decode already running can't be interrupted (the image libraries have no

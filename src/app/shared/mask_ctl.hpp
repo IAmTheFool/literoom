@@ -1,14 +1,43 @@
-// app/masks/mask_ctl.hpp: the mask controls' undo ids and sizes
+// app/shared/mask_ctl.hpp: the mask controls' undo ids and sizes
 //
 // The "control" part of the undo key a mask edit folds under (see
-// MaskController::maskEdit). The ids that the canvas gestures use are in
-// masks.hpp (kMaskCtlMove ...); the Effect tab's are here. Controller-free, so
-// both the mask widgets and MaskController include it.
+// MaskController::maskEdit): the ids of the canvas gestures (kMaskCtlMove ...)
+// and of the shape sliders, then the Effect tab's. Controller-free, so both the
+// mask widgets and MaskController include it.
 #pragma once
 
-#include "app/masks/masks.hpp"       // kMaskCtl* (canvas ids), kMaskCtlStride
 #include "engine/color/color_mix.hpp" // kMixChanCount, kMixBandCount
 #include "engine/core/adjustments.hpp" // AdjId (the static_assert below counts AdjId::Count)
+
+// The Masks pane (activity 7) edits `state.editor.adjust.masks()`. Sliders go through
+// buildSliderRow like everywhere else; the shape can also be dragged on the
+// canvas (press inside = move, press a square handle = resize).
+// Undo key of a mask edit: (mask * kMaxMaskParts + part) * kMaskCtlStride +
+// control. Every control id of one mask must be different and below
+// kMaskCtlStride, or two controls would fold into one undo step (a
+// static_assert below checks it).
+inline constexpr int kMaskCtlStride = 1000;
+inline constexpr int kMaskCtlMove = 90; // undo-coalescing control ids (see maskEdit)
+inline constexpr int kMaskCtlResizeX = 91;
+inline constexpr int kMaskCtlResizeY = 92;
+inline constexpr int kMaskCtlLinEnd = 93;
+inline constexpr int kMaskCtlLinStart = 94;
+inline constexpr int kMaskCtlBrush = 95; // one stroke = one undo step
+inline constexpr int kMaskCtlLumLo = 96;
+inline constexpr int kMaskCtlLumHi = 97;
+inline constexpr int kMaskCtlPolyVertex =
+    98; // a vertex placed / dragged = one undo step
+inline constexpr int kMaskCtlPolyMove = 99;  // dragging the whole polygon
+inline constexpr int kMaskCtlPolyLasso = 87; // one freehand lasso = one undo step
+inline constexpr int kMaskCtlRange = 84;
+inline constexpr int kMaskCtlFeather = 1;
+inline constexpr int kMaskCtlAngle = 2;
+inline constexpr int kMaskCtlWidth = 3;
+inline constexpr int kMaskCtlHeight = 4;
+inline constexpr int kMaskCtlLength = 5;
+inline constexpr int kMaskCtlAdj =
+    100; // + AdjId (100..100+Count-1, clear of every id below)
+inline constexpr int kMaskCtlName = 86;
 
 // ---------------- Mask effects: Amount, Color Mix, Grading, Curve ----------
 // The Effect tab of the right-hand mask panel. Everything here edits the

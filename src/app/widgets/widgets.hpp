@@ -16,6 +16,7 @@
     // FlexDirection, Display, Dynamic, PointerEvent, KeyEvent,
     // MouseButton, Cursor, TextInputState, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kTitlebarH
 #include "app/constants/theme.hpp" // kColorAccent, kColorAccentHover, kColorActivityBarBg,
                                    // kColorActivityHover, kColorDividerHover, kColorDropdownBg,
@@ -24,6 +25,7 @@
                                    // kColorTextMuted, kColorTransparent, kColorWhite, kThumbEdge,
                                    // kThumbFill, kTrackEdge, kTrackFill
 #include "app/state/state.hpp"
+#include "app/state/ui_runtime.hpp" // UiRuntime: the name-field registry
 #include "app/controller/controller.hpp" // controller.editor (beginDrag / endDrag),
                                          // controller.ui (menus)
 #include "engine/core/adjustments.hpp"  // AdjustmentSpec, AdjId
@@ -53,22 +55,18 @@ inline void swallowPress(View &v) {
 // even when the shortcut itself stands down (see notTyping). The name fields
 // are registered here so those shortcuts can hand the key to the field instead;
 // it runs the very onKeyDown the TextInput was built with (same shared state).
-struct TextFieldKeys {
-  std::shared_ptr<TextInputState> state;
-  std::function<void(KeyEvent)> onKeyDown;
-};
-inline std::vector<TextFieldKeys> gTextFields;
+// (TextFieldKeys and the registry, `app.runtime.textFields`, are in app/state/ui_runtime.hpp.)
 
 // Call right after `parent.addChild(std::move(textInput))`, with that input's
 // state and the view it flattened into (parent.children.back()).
-inline void registerTextField(const std::shared_ptr<TextInputState> &st,
+inline void registerTextField(App &app, const std::shared_ptr<TextInputState> &st,
                               const View &flattened) {
-  gTextFields.push_back({st, flattened.onKeyDown});
+  app.runtime.textFields.push_back({st, flattened.onKeyDown});
 }
 
 // True if a registered field has focus and took the key.
-inline bool forwardKeyToTextField(const KeyEvent &e) {
-  for (const TextFieldKeys &f : gTextFields)
+inline bool forwardKeyToTextField(App &app, const KeyEvent &e) {
+  for (const TextFieldKeys &f : app.runtime.textFields)
     if (f.state && f.state->focused && f.onKeyDown) {
       f.onKeyDown(e);
       return true;
@@ -87,17 +85,17 @@ inline bool forwardKeyToTextField(const KeyEvent &e) {
 // on the same view, and only the first drives the drag; the others are ignored
 // until it ends. For the mouse the owner is always pointer 1, so nothing
 // changes.
-inline void bindDrag(View &v, std::function<void(float, float)> press,
+inline void bindDrag(App &app, View &v, std::function<void(float, float)> press,
                      std::function<void(float, float)> drag,
                      std::function<void()> end,
                      std::function<void(float, float)> rightPress = nullptr,
                      Cursor hover = Cursor::Inherit,
                      Cursor dragging = Cursor::Inherit) {
   auto owner = std::make_shared<std::optional<uint32_t>>();
-  v.onPointerDown = [owner, press, rightPress](PointerEvent &e) {
+  v.onPointerDown = [owner, press, rightPress, &app](PointerEvent &e) {
     e.stopPropagation(); // this view owns the press (no ancestor handlers)
     if (e.button == MouseButton::Left) {
-      controller.ui.closeMenus(); // ...so the workspace's close-the-menu handler
+      app.controller.ui.closeMenus(); // ...so the workspace's close-the-menu handler
                                   // won't see it
       if (*owner)
         return; // another pointer is already dragging this view
@@ -153,9 +151,9 @@ struct MenuItem {
 
 // A titlebar menu button ("File", "View", ...) that opens a dropdown of
 // MenuItems below it when clicked. Only one menu is open at a time
-// (EditorState::openMenu); picking an item runs its action and closes the
+// (UiState::openMenu); picking an item runs its action and closes the
 // menu.
-inline View menuButton(const std::string &label, int id,
+inline View menuButton(App &app, const std::string &label, int id,
                        std::vector<MenuItem> items) {
   View btn;
   btn.style.height = Size::full();
@@ -163,10 +161,10 @@ inline View menuButton(const std::string &label, int id,
   btn.style.justifyContent = Justify::Center;
   btn.style.alignItems = Align::Center;
   btn.style.hoverColor = kColorMenuHover;
-  btn.style.backgroundColor = std::function<Color()>([id] {
-    return state.ui.openMenu == id ? kColorMenuHover : kColorTransparent;
+  btn.style.backgroundColor = std::function<Color()>([id, &app] {
+    return app.state.ui.openMenu == id ? kColorMenuHover : kColorTransparent;
   });
-  btn.onClick = [id] { controller.ui.toggleMenu(id); };
+  btn.onClick = [id, &app] { app.controller.ui.toggleMenu(id); };
   swallowPress(
       btn); // also covers the dropdown rows (they are btn's descendants)
 
@@ -189,7 +187,7 @@ inline View menuButton(const std::string &label, int id,
   dropdown.style.padding = EdgeInsets::all(4.0f);
   dropdown.style.zIndex = 100;
   dropdown.style.display = std::function<Display()>(
-      [id] { return state.ui.openMenu == id ? Display::Flex : Display::None; });
+      [id, &app] { return app.state.ui.openMenu == id ? Display::Flex : Display::None; });
 
   for (auto &item : items) {
     View row;
@@ -201,9 +199,9 @@ inline View menuButton(const std::string &label, int id,
     row.style.borderRadius = 3.0f;
     row.style.hoverColor = kColorDropdownRowHover;
     std::function<void()> action = item.action;
-    row.onClick = [action] {
+    row.onClick = [action, &app] {
       action();
-      controller.ui.closeMenus();
+      app.controller.ui.closeMenus();
     };
 
     Text t;
@@ -347,7 +345,7 @@ struct SliderSpec {
 // than binding a raw float& the way a standalone slider widget would —
 // that's what lets AdjustmentSet coalesce a whole drag into one undo step
 // instead of one per frame.
-inline View buildSliderRow(const SliderSpec &spec) {
+inline View buildSliderRow(App &app, const SliderSpec &spec) {
   const float kTrackW = spec.trackW;
   constexpr float kTrackH = 4.0f;
   constexpr float kThumb = 16.0f;
@@ -426,26 +424,26 @@ inline View buildSliderRow(const SliderSpec &spec) {
   thumb.style.borderRadius = kThumb / 2.0f;
 
   auto thumbPress = [grabX](float lx, float) { *grabX = lx; };
-  auto thumbDrag = [grabX, s, thumbXFor, lo, hi, kMaxThumbX](float lx, float) {
-    if (!state.editor.original)
+  auto thumbDrag = [grabX, s, thumbXFor, lo, hi, kMaxThumbX, &app](float lx, float) {
+    if (!app.state.editor.original)
       return; // no image loaded yet — nothing to adjust
     float newThumbX =
         std::clamp(thumbXFor(s.get()) + (lx - *grabX), 0.0f, kMaxThumbX);
     s.set(lo + (newThumbX / kMaxThumbX) * (hi - lo));
     // Repaint only, or preview path + a recompute before the next frame (see
     // EditorController::pump); either way it touches no pixels itself.
-    controller.editor.sliderMoved(s.affectsPixels, s.isAngle);
+    app.controller.editor.sliderMoved(s.affectsPixels, s.isAngle);
   };
   // Drag finished: leave preview mode and request one full-resolution
   // recompute (deferred to the next poll like any other
   // adjustment change — endPress polls right after this fires, so it lands
   // in the same frame the mouse is released).
-  auto thumbEnd = [s] {
+  auto thumbEnd = [s, &app] {
     if (s.onEnd)
       s.onEnd();
-    controller.editor.endDrag(); // no-op unless a drag was running
+    app.controller.editor.endDrag(); // no-op unless a drag was running
   };
-  bindDrag(thumb, thumbPress, thumbDrag, thumbEnd, nullptr, Cursor::Grab,
+  bindDrag(app, thumb, thumbPress, thumbDrag, thumbEnd, nullptr, Cursor::Grab,
            Cursor::Grabbing);
   track.addChild(std::move(thumb));
 
@@ -455,16 +453,16 @@ inline View buildSliderRow(const SliderSpec &spec) {
 
 // One Adjust-pane slider for one AdjustmentSpec: adding a new adjustment to
 // kAdjustmentSpecs needs no new UI code at all.
-inline View buildAdjustmentSlider(const AdjustmentSpec &spec) {
+inline View buildAdjustmentSlider(App &app, const AdjustmentSpec &spec) {
   const AdjId id = spec.id;
   SliderSpec s;
   s.name = spec.label;
   s.lo = spec.min;
   s.hi = spec.max;
-  s.get = [id] { return state.editor.adjust.get(id); };
-  s.set = [id](float v) { controller.editor.setAdjustment(id, v); };
+  s.get = [id, &app] { return app.state.editor.adjust.get(id); };
+  s.set = [id, &app](float v) { app.controller.editor.setAdjustment(id, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  return buildSliderRow(s);
+  return buildSliderRow(app, s);
 }

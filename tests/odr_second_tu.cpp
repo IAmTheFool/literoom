@@ -33,19 +33,13 @@
 #include <variant>
 #include <vector>
 
+#include "app/app.hpp"
 #include "app/app_all.hpp"
 
 #include "odr_probe.hpp"
 
 OdrProbe odrProbeSecondTu() {
-  return OdrProbe{&state,
-                  &workers(),
-                  &state.lut,
-                  &controller,
-                  &kCropAspects,
-                  reinterpret_cast<void (*)()>(&UiController::setStatus),
-                  reinterpret_cast<void (*)()>(&currentLutStatus),
-                  &state.ui,
-                  &gAdjustTab,
-                  &gTextFields};
+  return OdrProbe{&kCropAspects,
+                  reinterpret_cast<void (*)()>(&syncBusy),
+                  reinterpret_cast<void (*)()>(&currentLutStatus)};
 }

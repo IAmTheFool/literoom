@@ -1,4 +1,5 @@
-// app/masks/brush_tool.hpp: brush painting, mask press / drag, mask overlay painting
+// app/masks/brush_tool.hpp: mask outline and tint painters (hit tests are in app/shared/mask_shapes.hpp,
+// the colour sampling in app/shared/mask_sampling.hpp)
 #pragma once
 
 #include <algorithm> // std::min, std::max, std::clamp
@@ -18,9 +19,10 @@
 #include "app/constants/layout.hpp" // kMaskHandlePx, kMaskHitPx
 #include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
-#include "app/masks/polygon_tool.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
-#include "app/masks/mask_shapes.hpp" // MaskGeom, LinGeom, radialGeom, rectGeom, linearGeom,
+#include "app/shared/polygon_tool.hpp" // polygonBegin, polygonDragTo, polygonBodyHit, polyDocPts
+#include "app/shared/mask_shapes.hpp" // MaskGeom, LinGeom, radialGeom, rectGeom, linearGeom,
                                // maskHit, linearHit, rectHit, kMaskHit*
+#include "app/shared/mask_sampling.hpp" // sameOwner, makeLumTintBase
 #include "app/masks/masks.hpp" // brushInView, radialInView, linearInView, rectInView,
     // polygonInView, edit*InView, maskToolActive, maskTintColor
 #include "engine/core/geometry.hpp"      // GeoFrame
@@ -40,63 +42,13 @@
 // closed by maskEndDrag). Points are recorded in document pixels of the
 // picture on screen and stored through the GeoFrame.
 
-// A brush mask has no body to grab; its "pin" (where its first stroke began)
-// is what an unselected brush is picked by.
-inline bool brushPinHit(const BrushShape &b, float px, float py) {
-  if (b.strokes.empty() || b.strokes.front().pts.empty())
-    return false;
-  const BrushPt &p = b.strokes.front().pts.front();
-  const float tol = kMaskHitPx / state.editor.zoom;
-  return std::hypot(px - p.x * state.editor.docWidth(),
-                    py - p.y * state.editor.docHeight()) <= tol;
-}
-
-// Defined in app/masks/mask_overlays.hpp. That header includes this one, so the
-// function is declared here instead of including it (which would be a cycle).
-inline std::shared_ptr<Image16> lumTintBase();
-
-// Color of the picture at (fx, fy) (fractions of the picture on screen) as
-// it stands just BEFORE mask `sel`: the same pixels ColorRangeEval sees.
-inline std::optional<std::array<float, 3>> samplePreMaskColor(int sel, float fx,
-                                                              float fy) {
-  const MaskSet &ms = state.editor.adjust.masks();
-  const auto base = lumTintBase();
-  if (!base || sel < 0 || sel >= static_cast<int>(ms.size()))
-    return std::nullopt;
-  RenderParams rp = state.editor.adjust.buildRenderParams();
-  rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
-                // after the masks)
-  rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
-                             state.editor.adjust.geoFrame());
-  const auto pre = renderToDisplay(*base, rp);
-  const int x =
-      std::clamp(static_cast<int>(fx * pre->width), 0, pre->width - 1);
-  const int y =
-      std::clamp(static_cast<int>(fy * pre->height), 0, pre->height - 1);
-  // Average a 5x5 patch so one noisy pixel doesn't pick the color.
-  float sum[3] = {0, 0, 0};
-  int n = 0;
-  for (int dy = -2; dy <= 2; ++dy)
-    for (int dx = -2; dx <= 2; ++dx) {
-      const int xx = std::clamp(x + dx, 0, pre->width - 1);
-      const int yy = std::clamp(y + dy, 0, pre->height - 1);
-      const uint8_t *p =
-          &pre->pixels[(static_cast<size_t>(yy) * pre->width + xx) * 4];
-      for (int c = 0; c < 3; ++c)
-        sum[c] += p[c];
-      ++n;
-    }
-  return std::array<float, 3>{sum[0] / (255.0f * n), sum[1] / (255.0f * n),
-                              sum[2] / (255.0f * n)};
-}
-
 // Red tint showing the mask's weight (1 = solid, 0 = clear) over the picture.
-inline void paintRadialTint(CanvasContext &ctx, const RadialShape &r,
+inline void paintRadialTint(State &state, CanvasContext &ctx, const RadialShape &r,
                             bool invert) {
-  const MaskGeom g = radialGeom(r);
+  const MaskGeom g = radialGeom(state, r);
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float inner = r.innerFrac();
-  const Color on = maskTintColor(120), off = maskTintColor(0);
+  const Color on = maskTintColor(state, 120), off = maskTintColor(state, 0);
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, W, H);
@@ -117,9 +69,9 @@ inline void paintRadialTint(CanvasContext &ctx, const RadialShape &r,
 
 // Outline of one radial mask; the selected one also gets its feather ring
 // and handles.
-inline void paintRadialOutline(CanvasContext &ctx, const RadialShape &r,
+inline void paintRadialOutline(State &state, CanvasContext &ctx, const RadialShape &r,
                                bool selected) {
-  const MaskGeom g = radialGeom(r);
+  const MaskGeom g = radialGeom(state, r);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
 
@@ -172,9 +124,9 @@ inline void paintRadialOutline(CanvasContext &ctx, const RadialShape &r,
 
 // Outline of one rectangle mask; the selected one also gets its feather
 // rectangle, handles (middle of each side) and a ring at the center.
-inline void paintRectOutline(CanvasContext &ctx, const RectShape &r,
+inline void paintRectOutline(State &state, CanvasContext &ctx, const RectShape &r,
                              bool selected) {
-  const MaskGeom g = rectGeom(r);
+  const MaskGeom g = rectGeom(state, r);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   // The rectangle `k` times the half-sizes, as a closed path.
@@ -236,11 +188,11 @@ inline void paintRectOutline(CanvasContext &ctx, const RectShape &r,
 // Outline of one polygon mask. The outline is closed once it has three
 // points; the selected one also shows a square handle on every vertex (the
 // first one filled, so the start of a lasso is easy to see).
-inline void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view,
+inline void paintPolygonOutline(State &state, CanvasContext &ctx, const PolygonShape &view,
                                 bool selected) {
   if (view.pts.empty())
     return;
-  const std::vector<PolyPt> dp = polyDocPts(view);
+  const std::vector<PolyPt> dp = polyDocPts(state, view);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   const auto path = [&] {
     ctx.beginPath();
@@ -275,15 +227,15 @@ inline void paintPolygonOutline(CanvasContext &ctx, const PolygonShape &view,
 // Red tint of a linear mask: a gradient along the axis from the weight-1 line
 // to the weight-0 line, with stops sampled from the same smoothstep the
 // renderer uses (the gradient itself is piecewise linear).
-inline void paintLinearTint(CanvasContext &ctx, const LinearShape &l,
+inline void paintLinearTint(State &state, CanvasContext &ctx, const LinearShape &l,
                             bool invert) {
-  const LinGeom g = linearGeom(l);
+  const LinGeom g = linearGeom(state, l);
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
-  const auto alphaAt = [invert](float t) -> Color {
+  const auto alphaAt = [invert, &state](float t) -> Color {
     float w = 1.0f - t * t * (3.0f - 2.0f * t);
     if (invert)
       w = 1.0f - w;
-    return maskTintColor(static_cast<uint8_t>(std::lround(120.0f * w)));
+    return maskTintColor(state, static_cast<uint8_t>(std::lround(120.0f * w)));
   };
   CanvasGradient grad = CanvasGradient::linear(g.sx(), g.sy(), g.ex(), g.ey());
   constexpr int kStops = 8;
@@ -299,9 +251,9 @@ inline void paintLinearTint(CanvasContext &ctx, const LinearShape &l,
 
 // Outline of one linear mask: the two lines of the ramp; the selected one
 // also gets the center line, the axis with an arrowhead, and its handles.
-inline void paintLinearOutline(CanvasContext &ctx, const LinearShape &l,
+inline void paintLinearOutline(State &state, CanvasContext &ctx, const LinearShape &l,
                                bool selected) {
-  const LinGeom g = linearGeom(l);
+  const LinGeom g = linearGeom(state, l);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   const float W = state.editor.docWidth(), H = state.editor.docHeight();

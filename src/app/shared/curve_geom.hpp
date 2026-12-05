@@ -1,4 +1,4 @@
-// app/widgets/curve_geom.hpp: where the tone curve's points are on the canvas
+// app/shared/curve_geom.hpp: where the tone curve's points are on the canvas
 //
 // The mapping between canvas-local screen px and curve units, and the hit
 // test. Shared by the painter (curve_editor.hpp) and the pointer logic
@@ -45,6 +45,6 @@ inline int curveHit(const CurvePoints &pts, float lx, float ly) {
   return hit;
 }
 
-inline const CurvePoints &curveActiveCurve() {
+inline const CurvePoints &curveActiveCurve(State &state) {
   return state.editor.adjust.curve(state.ui.curve.channel);
 }

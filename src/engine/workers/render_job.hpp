@@ -2,12 +2,12 @@
 // pass, run off the UI thread so releasing a slider on a 24-megapixel photo
 // doesn't freeze the window.
 //
-// Moved out of app/render_worker.hpp. This part is pure: no `state`, no LiteUI
+// This part is pure: no editor state, no LiteUI
 // calls. Its only inputs are an immutable source image and a RenderParams copy;
 // its only output is the result LatestWorker parks. Because nothing here
 // defines an object, any file may include it; the one RenderWorker lives in
 // `Workers` (app/runtime/workers.hpp). The UI-thread glue (adoptFullRender,
-// collectFullRender, ...) stays in app/render_update.hpp.
+// collectFullRender, ...) is EditorController.
 //
 // Stale work is handled by LatestWorker's generation number: the running render
 // polls it (see renderToDisplay) and abandons itself within a few milliseconds of

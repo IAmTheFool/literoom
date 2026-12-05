@@ -43,4 +43,11 @@ struct LutState {
   LutBuilt built;
   uint64_t cacheEpoch = 1; // bumped when the LUT cache is emptied (see
                            // currentLutStatus)
+
+  // currentLutStatus()'s memo: the edit version and cache epoch the answer was
+  // looked up for, and the answer. (Function statics before: one memo per
+  // program, whatever State it was asked about.)
+  uint64_t statusForVersion = 0;
+  uint64_t statusForEpoch = 0;
+  LutStatus statusCached = LutStatus::None;
 };

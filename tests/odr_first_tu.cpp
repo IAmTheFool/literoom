@@ -38,21 +38,15 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
+#include "app/app.hpp"
 #include "app/app_all.hpp"
 
 #include "odr_probe.hpp"
 
 static OdrProbe odrProbeFirstTu() {
-  return OdrProbe{&state,
-                  &workers(),
-                  &state.lut,
-                  &controller,
-                  &kCropAspects,
-                  reinterpret_cast<void (*)()>(&UiController::setStatus),
-                  reinterpret_cast<void (*)()>(&currentLutStatus),
-                  &state.ui,
-                  &gAdjustTab,
-                  &gTextFields};
+  return OdrProbe{&kCropAspects,
+                  reinterpret_cast<void (*)()>(&syncBusy),
+                  reinterpret_cast<void (*)()>(&currentLutStatus)};
 }
 
 int main() {
@@ -65,16 +59,9 @@ int main() {
     if (!same)
       ++bad;
   };
-  check("editor state", a.state == b.state);
-  check("Workers", a.workers == b.workers);
-  check("LUT state", a.luts == b.luts);
-  check("controller", a.controller == b.controller);
   check("crop aspects table", a.cropAspects == b.cropAspects);
-  check("UiController::setStatus", a.setStatusFn == b.setStatusFn);
+  check("syncBusy()", a.syncBusyFn == b.syncBusyFn);
   check("currentLutStatus()", a.lutStatusFn == b.lutStatusFn);
-  check("UI state", a.uiState == b.uiState);
-  check("Adjust tab (gAdjustTab)", a.adjustTab == b.adjustTab);
-  check("text-field list", a.textFields == b.textFields);
 
   if (bad != 0) {
     std::fprintf(stderr,

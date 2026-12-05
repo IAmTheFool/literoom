@@ -11,6 +11,7 @@
 #include "liteui.hpp" // View, Text, Image, ObjectFit, Size, Display, Justify, Align,
                       // FlexDirection, liteui_image::probeFile
 
+#include "app/app.hpp" // App
 #include "app/constants/theme.hpp"       // kColorViewportBg, kColorTextFaint
 #include "app/controller/controller.hpp" // controller (library)
 #include "app/state/state.hpp"
@@ -41,7 +42,7 @@ inline std::optional<std::string> findLogoPath() {
 
 // Shown instead of the workspace and status bar while no image is open:
 // logo, "No image selected" and the Open File / Open Folder buttons.
-inline View buildNoImagePlaceholder() {
+inline View buildNoImagePlaceholder(App &app) {
   View placeholder;
   placeholder.style.width = Size::full();
   placeholder.style.flexGrow = 1;
@@ -51,7 +52,7 @@ inline View buildNoImagePlaceholder() {
   placeholder.style.direction = FlexDirection::Column;
   placeholder.style.gap = 14.0f;
   placeholder.style.display = std::function<Display()>(
-      [] { return state.editor.image ? Display::None : Display::Flex; });
+      [&app] { return app.state.editor.image ? Display::None : Display::Flex; });
 
   // Logo. Skipped if the file is missing or its header cannot be read.
   if (const std::optional<std::string> logoPath = findLogoPath()) {
@@ -85,9 +86,9 @@ inline View buildNoImagePlaceholder() {
     return b;
   };
   openButtons.addChild(
-      openButton("Open File", [] { controller.library.openImages(); }, true));
+      openButton("Open File", [&app] { app.controller.library.openImages(); }, true));
   openButtons.addChild(openButton(
-      "Open Folder", [] { controller.library.openFolder(); }, false));
+      "Open Folder", [&app] { app.controller.library.openFolder(); }, false));
   placeholder.addChild(std::move(openButtons));
 
   return placeholder;

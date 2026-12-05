@@ -1,11 +1,9 @@
-// app/app_all.hpp - every app header the editor's main() uses, in the order
-// main.cpp used to include them.
+// app/app_all.hpp - every app header the editor's main() uses.
 //
-// Why this file exists: the golden render test, the LUT pane test and both
-// translation units of the ODR test used to #include "main.cpp" with `main`
-// renamed by a macro (and a hand-kept list of standard headers pulled in first
-// so the macro could not touch them). They include this header instead: the
-// same app headers, no main(), no macro.
+// Why this file exists: main.cpp holds only main(), so the tests that need the
+// whole app (the golden render test, the LUT pane test, both translation units
+// of the ODR test) include this header to get the same app headers without a
+// main().
 //
 // The LiteUI implementation is NOT defined here. Whoever includes this header
 // and wants the implementation compiled in defines LITEUI_IMPLEMENTATION before
@@ -15,11 +13,12 @@
 
 #include "liteui.hpp"
 
+#include "app/app.hpp"                    // App: owns state, workers, controller
 #include "app/canvas/canvas_view.hpp"     // ViewGeo, paintViewBars
 #include "app/controller/controller.hpp"  // controller, pumpFrame()
 #include "app/runtime/saved_edits.hpp"    // sidecarPath, pictureLabel
 #include "app/runtime/startup_checks.hpp" // verifyAdjustmentSpecs
-#include "app/runtime/workers.hpp"        // workers(), WorkersShutdownGuard
+#include "app/runtime/workers.hpp"        // Workers
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // applyClickCursors
 

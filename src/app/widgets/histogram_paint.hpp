@@ -1,9 +1,8 @@
 // app/widgets/histogram_paint.hpp: the histogram and scope painters
 //
-// Painting only. The logic that used to live here is UiController (histogram,
-// scopes, clipping: computeHistogram, setClipping, toggleClipping,
-// toggleChannelClipping, cycleScope, recomputeIfStale) and EditorController
-// (autoTone, and pump(), which replaced flushPendingAdjust).
+// Painting only. The logic is UiController (histogram, scopes, clipping:
+// computeHistogram, setClipping, toggleClipping, toggleChannelClipping,
+// cycleScope, recomputeIfStale) and EditorController (autoTone, pump()).
 #pragma once
 
 #include <algorithm>
@@ -16,6 +15,7 @@
 #include "engine/render/histogram.hpp" // histogram::clipChannelColor
 #include "engine/render/scopes.hpp"    // scopes::
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kHistTriPx
 #include "app/constants/theme.hpp" // kColorWhite
 #include "app/controller/controller.hpp" // controller.ui.setHistCanvasWidth
@@ -24,7 +24,7 @@
 // Luma as gray bars, R/G/B as thin colored outlines on top. Bar heights use
 // sqrt scaling and are normalized to the tallest bin among 1..254, so a pile
 // of clipped pixels in bin 0/255 doesn't flatten the rest of the graph.
-inline void paintHistogramBars(CanvasContext &ctx, float W, float H) {
+inline void paintHistogramBars(State &state, CanvasContext &ctx, float W, float H) {
   uint32_t peak = 1;
   for (int i = 1; i < 255; ++i)
     peak = std::max(
@@ -65,7 +65,7 @@ inline void paintHistogramBars(CanvasContext &ctx, float W, float H) {
 // The two clipping triangles in the top corners of the pinned canvas. They
 // stay in every view (histogram, waveform, vectorscope): clipping is a
 // property of the picture, not of the way it is plotted.
-inline void paintClipTriangles(CanvasContext &ctx, float W) {
+inline void paintClipTriangles(State &state, CanvasContext &ctx, float W) {
   // Clipping triangles. Dark: nothing clipped. Otherwise colored by which
   // channels clip (white = all three). White outline: that overlay is on.
   auto triangle = [&](bool left, uint8_t mask, bool overlayOn) {
@@ -98,7 +98,7 @@ inline void paintClipTriangles(CanvasContext &ctx, float W) {
 // Waveform or vectorscope: the picture scopes::render made, stretched over the
 // canvas (the waveform fills it, the vectorscope is a centered square), plus a
 // faint graticule and the view's name in the bottom-left corner.
-inline void paintScope(CanvasContext &ctx, float W, float H) {
+inline void paintScope(State &state, CanvasContext &ctx, float W, float H) {
   const bool wave = state.ui.analysis.scopeKind == scopes::Kind::Waveform;
   float x0 = 0.0f, y0 = 0.0f, w = W, h = H;
   if (!wave) {
@@ -146,14 +146,14 @@ inline void paintScope(CanvasContext &ctx, float W, float H) {
 
 // The pinned canvas: the histogram, or the waveform / vectorscope picked with
 // a click (UiController::cycleScope), always with the clipping triangles on top.
-inline void paintHistogram(CanvasContext &ctx) {
+inline void paintHistogram(App &app, CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
-  controller.ui.setHistCanvasWidth(W);
+  app.controller.ui.setHistCanvasWidth(W);
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
-  if (state.ui.analysis.scopeKind == scopes::Kind::Histogram)
-    paintHistogramBars(ctx, W, H);
+  if (app.state.ui.analysis.scopeKind == scopes::Kind::Histogram)
+    paintHistogramBars(app.state, ctx, W, H);
   else
-    paintScope(ctx, W, H);
-  paintClipTriangles(ctx, W);
+    paintScope(app.state, ctx, W, H);
+  paintClipTriangles(app.state, ctx, W);
 }

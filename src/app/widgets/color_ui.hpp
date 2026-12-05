@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "liteui.hpp"               // View, Color, Size, Text, CanvasImage, CanvasContext, ...
+#include "app/app.hpp" // App
 #include "app/constants/theme.hpp" // kColorTextMuted, mixBandColor
 #include "app/state/state.hpp"
 #include "app/controller/controller.hpp" // controller.look (editGrade, endGradeDrag)
@@ -23,19 +24,19 @@
 
 // One Color Mixer slider (a band's Hue, Saturation or Luminance), tinted in
 // the band's own color. Same undo/preview behavior as every Adjust slider.
-inline View buildMixSlider(MixChan chan, size_t band) {
+inline View buildMixSlider(App &app, MixChan chan, size_t band) {
   SliderSpec s;
   s.name = mixBandName(band);
   s.lo = static_cast<float>(kMixMin);
   s.hi = static_cast<float>(kMixMax);
-  s.get = [chan, band] { return state.editor.adjust.mix(chan, band); };
-  s.set = [chan, band](float v) { controller.look.setMix(chan, band, v); };
+  s.get = [chan, band, &app] { return app.state.editor.adjust.mix(chan, band); };
+  s.set = [chan, band, &app](float v) { app.controller.look.setMix(chan, band, v); };
   s.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
   s.hasAccent = true;
   s.accent = mixBandColor(band);
-  return buildSliderRow(s);
+  return buildSliderRow(app, s);
 }
 
 // ---------------- Color Grading UI ----------------
@@ -106,7 +107,7 @@ inline const CanvasImage &gradeWheelImage(int d, float brightness) {
 }
 
 // A slider bound to one field (hue / sat / lum) of one wheel.
-inline View buildGradeWheelSlider(const std::string &name, int range,
+inline View buildGradeWheelSlider(App &app, const std::string &name, int range,
                                   float GradeWheel::*field, float lo, float hi,
                                   int keyBase, float trackW, bool isSigned) {
   SliderSpec s;
@@ -114,23 +115,23 @@ inline View buildGradeWheelSlider(const std::string &name, int range,
   s.lo = lo;
   s.hi = hi;
   s.trackW = trackW;
-  s.get = [range, field] { return state.editor.adjust.grade().wheel[range].*field; };
-  s.set = [range, field, keyBase](float v) {
-    controller.look.editGrade([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
+  s.get = [range, field, &app] { return app.state.editor.adjust.grade().wheel[range].*field; };
+  s.set = [range, field, keyBase, &app](float v) {
+    app.controller.look.editGrade([&](ColorGrade &g) { g.wheel[range].*field = std::round(v); },
               keyBase + range);
-    controller.ui.setGradeActive(range);
+    app.controller.ui.setGradeActive(range);
   };
   s.format = [isSigned](float v) {
     const int i = static_cast<int>(std::lround(v));
     return isSigned && i > 0 ? "+" + std::to_string(i) : std::to_string(i);
   };
-  s.onEnd = [] { controller.look.endGradeEdit(); };
-  return buildSliderRow(s);
+  s.onEnd = [&app] { app.controller.look.endGradeEdit(); };
+  return buildSliderRow(app, s);
 }
 
 // One hue/saturation wheel: click or drag sets hue (angle) + saturation
 // (radius); right-click resets both.
-inline View buildGradeWheel(int range, int diameter, float pad) {
+inline View buildGradeWheel(App &app, int range, int diameter, float pad) {
   const float size = static_cast<float>(diameter) + 2.0f * pad;
   View c;
   c.isCanvas = true;
@@ -138,13 +139,13 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
   c.style.height = Size::pixel(size);
   c.style.flexShrink = 0;
 
-  auto apply = [range, diameter, size](float lx, float ly, bool drag) {
-    if (!state.editor.original)
+  auto apply = [range, diameter, size, &app](float lx, float ly, bool drag) {
+    if (!app.state.editor.original)
       return; // no image loaded yet — nothing to grade
     const float R = diameter / 2.0f, cx = size / 2.0f, cy = size / 2.0f;
     const float dx = lx - cx, dy = ly - cy;
     const float dist = std::sqrt(dx * dx + dy * dy);
-    controller.look.editGrade(
+    app.controller.look.editGrade(
         [&](ColorGrade &g) {
           GradeWheel &w = g.wheel[range];
           w.sat = std::round(std::clamp(dist / R, 0.0f, 1.0f) * 100.0f);
@@ -156,33 +157,33 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
           }
         },
         range);
-    controller.ui.setGradeActive(range);
+    app.controller.ui.setGradeActive(range);
     if (drag)
-      controller.editor.beginDrag(false); // switches recompute+paint to the
+      app.controller.editor.beginDrag(false); // switches recompute+paint to the
                                           // preview path
-    controller.editor.adjustChanged();
+    app.controller.editor.adjustChanged();
   };
-  bindDrag(
+  bindDrag(app, 
       c, [apply](float lx, float ly) { apply(lx, ly, false); },
       [apply](float lx, float ly) { apply(lx, ly, true); },
-      [] { controller.look.endGradeDrag(); }, nullptr, Cursor::Crosshair);
+      [&app] { app.controller.look.endGradeDrag(); }, nullptr, Cursor::Crosshair);
   c.onContextMenu =
-      [range](PointerEvent &e) { // reset hue + sat, keep luminance
+      [range, &app](PointerEvent &e) { // reset hue + sat, keep luminance
         e.stopPropagation();
-        if (!state.editor.original)
+        if (!app.state.editor.original)
           return;
-        controller.look.editGrade(
+        app.controller.look.editGrade(
             [&](ColorGrade &g) {
               g.wheel[range].hue = 0.0f;
               g.wheel[range].sat = 0.0f;
             },
             -1);
-        controller.ui.setGradeActive(range);
-        controller.editor.adjustChanged();
+        app.controller.ui.setGradeActive(range);
+        app.controller.editor.adjustChanged();
       };
 
-  c.onPaint = [range, diameter](CanvasContext &ctx) {
-    const GradeWheel &w = state.editor.adjust.grade().wheel[range];
+  c.onPaint = [range, diameter, &app](CanvasContext &ctx) {
+    const GradeWheel &w = app.state.editor.adjust.grade().wheel[range];
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const float R = diameter / 2.0f;
 
@@ -237,8 +238,8 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
 
   // Repaint only when this wheel changed (drag, undo/redo, reset, new image).
   auto last = std::make_shared<size_t>(~size_t{0});
-  c.canvasDamage = pollDamage([range, last]() -> bool {
-    const GradeWheel &w = state.editor.adjust.grade().wheel[range];
+  c.canvasDamage = pollDamage(app, [range, last, &app]() -> bool {
+    const GradeWheel &w = app.state.editor.adjust.grade().wheel[range];
     size_t h = gradeHash(w.hue);
     h = gradeMix(h, gradeHash(w.sat));
     h = gradeMix(h, w.visible ? 1u : 0u);
@@ -251,24 +252,24 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
 }
 
 // Eye icon: toggles that wheel's preview (one undo step).
-inline View buildGradeEye(int range) {
+inline View buildGradeEye(App &app, int range) {
   View c;
   c.isCanvas = true;
   c.style.width = Size::pixel(22);
   c.style.height = Size::pixel(14);
   c.style.flexShrink = 0;
-  c.onClick = [range] {
-    if (!state.editor.original)
+  c.onClick = [range, &app] {
+    if (!app.state.editor.original)
       return;
-    controller.look.editGrade(
+    app.controller.look.editGrade(
         [&](ColorGrade &g) {
           g.wheel[range].visible = !g.wheel[range].visible;
         },
         -1);
-    controller.editor.adjustChanged();
+    app.controller.editor.adjustChanged();
   };
-  c.onPaint = [range](CanvasContext &ctx) {
-    const bool on = state.editor.adjust.grade().wheel[range].visible;
+  c.onPaint = [range, &app](CanvasContext &ctx) {
+    const bool on = app.state.editor.adjust.grade().wheel[range].visible;
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const Color col = on ? Color{190, 190, 190} : Color{118, 118, 118};
     ctx.setStrokeColor(col);
@@ -290,8 +291,8 @@ inline View buildGradeEye(int range) {
     }
   };
   auto last = std::make_shared<int>(-1);
-  c.canvasDamage = pollDamage([range, last]() -> bool {
-    const int now = state.editor.adjust.grade().wheel[range].visible ? 1 : 0;
+  c.canvasDamage = pollDamage(app, [range, last, &app]() -> bool {
+    const int now = app.state.editor.adjust.grade().wheel[range].visible ? 1 : 0;
     if (now == *last)
       return false;
     *last = now;
@@ -301,40 +302,40 @@ inline View buildGradeEye(int range) {
 }
 
 // wheel + eye row + luminance slider, as one column
-inline View buildGradeWheelBlock(int range, int diameter, float pad) {
+inline View buildGradeWheelBlock(App &app, int range, int diameter, float pad) {
   const float size = static_cast<float>(diameter) + 2.0f * pad;
   View col;
   col.style.direction = FlexDirection::Column;
   col.style.alignItems = Align::Center;
   col.style.gap = 2.0f;
-  col.addChild(buildGradeWheel(range, diameter, pad));
+  col.addChild(buildGradeWheel(app, range, diameter, pad));
 
   View eyeRow;
   eyeRow.style.direction = FlexDirection::Row;
   eyeRow.style.justifyContent = Justify::End;
   eyeRow.style.width = Size::pixel(static_cast<float>(diameter));
-  eyeRow.addChild(buildGradeEye(range));
+  eyeRow.addChild(buildGradeEye(app, range));
   col.addChild(std::move(eyeRow));
 
-  col.addChild(buildGradeWheelSlider("Lum", range, &GradeWheel::lum, -100, 100,
+  col.addChild(buildGradeWheelSlider(app, "Lum", range, &GradeWheel::lum, -100, 100,
                                      4, std::min(150.0f, size - 8.0f), true));
   return col;
 }
 
 // 3-way mode: big Midtones wheel on top, Shadows + Highlights below.
-inline View buildGradeThreeWay() {
+inline View buildGradeThreeWay(App &app) {
   View col;
   col.style.direction = FlexDirection::Column;
   col.style.alignItems = Align::Center;
   col.style.gap = 6.0f;
-  col.addChild(buildGradeWheelBlock(static_cast<int>(GradeRange::Midtones),
+  col.addChild(buildGradeWheelBlock(app, static_cast<int>(GradeRange::Midtones),
                                     kGradeMainWheel, 20.0f));
 
   View row;
   row.style.direction = FlexDirection::Row;
   row.style.justifyContent = Justify::Center;
   row.style.gap = 2.0f;
-  auto labeled = [](int range) {
+  auto labeled = [&app](int range) {
     View v;
     v.style.direction = FlexDirection::Column;
     v.style.alignItems = Align::Center;
@@ -343,7 +344,7 @@ inline View buildGradeThreeWay() {
     t.fontSize = 12.0f;
     t.color = kColorTextMuted;
     v.addChild(std::move(t));
-    v.addChild(buildGradeWheelBlock(range, kGradeSmallWheel, 14.0f));
+    v.addChild(buildGradeWheelBlock(app, range, kGradeSmallWheel, 14.0f));
     return v;
   };
   row.addChild(labeled(static_cast<int>(GradeRange::Shadows)));
@@ -353,17 +354,17 @@ inline View buildGradeThreeWay() {
 }
 
 // Single-range mode: one large wheel + Hue / Saturation / Luminance sliders.
-inline View buildGradeSingle(int range) {
+inline View buildGradeSingle(App &app, int range) {
   View col;
   col.style.direction = FlexDirection::Column;
   col.style.alignItems = Align::Center;
   col.style.gap = 8.0f;
-  col.addChild(buildGradeWheel(range, kGradeSingleWheel, 22.0f));
-  col.addChild(buildGradeWheelSlider("Hue", range, &GradeWheel::hue, 0, 359, 8,
+  col.addChild(buildGradeWheel(app, range, kGradeSingleWheel, 22.0f));
+  col.addChild(buildGradeWheelSlider(app, "Hue", range, &GradeWheel::hue, 0, 359, 8,
                                      150.0f, false));
-  col.addChild(buildGradeWheelSlider("Saturation", range, &GradeWheel::sat, 0,
+  col.addChild(buildGradeWheelSlider(app, "Saturation", range, &GradeWheel::sat, 0,
                                      100, 12, 150.0f, false));
-  col.addChild(buildGradeWheelSlider("Luminance", range, &GradeWheel::lum, -100,
+  col.addChild(buildGradeWheelSlider(app, "Luminance", range, &GradeWheel::lum, -100,
                                      100, 4, 150.0f, true));
   return col;
 }

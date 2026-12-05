@@ -7,6 +7,7 @@
 #include "liteui.hpp" // View, Size, EdgeInsets, Cursor, CanvasContext,
                       // PointerEvent, MouseButton
 
+#include "app/app.hpp" // App
 #include "app/widgets/histogram_paint.hpp" // paintHistogram
 #include "app/constants/activity.hpp" // kNeverSeenActivity
 #include "app/constants/layout.hpp" // kHistHeightPx, kScopeHeightPx
@@ -15,41 +16,41 @@
 // Histogram of the picture as currently shown (see UiController::computeHistogram).
 // Pinned above every pane, like Lightroom. A click cycles it through the
 // histogram, a waveform and a vectorscope (UiController::cycleScope).
-inline View buildHistogramView() {
+inline View buildHistogramView(App &app) {
   View histogram;
   histogram.isCanvas = true;
   histogram.style.width = Size::full();
-  histogram.style.height = std::function<Size()>([] {
-    return Size::pixel(state.ui.analysis.scopeKind == scopes::Kind::Histogram
+  histogram.style.height = std::function<Size()>([&app] {
+    return Size::pixel(app.state.ui.analysis.scopeKind == scopes::Kind::Histogram
                            ? kHistHeightPx
                            : kScopeHeightPx);
   });
   histogram.style.flexShrink = 0;
   histogram.style.margin = EdgeInsets{0, 0, 12, 0};
-  histogram.onPaint = [](CanvasContext &ctx) { paintHistogram(ctx); };
+  histogram.onPaint = [&app](CanvasContext &ctx) { paintHistogram(app, ctx); };
   histogram.style.cursor = Cursor::Pointer;
-  histogram.onPointerDown = [](PointerEvent &e) {
+  histogram.onPointerDown = [&app](PointerEvent &e) {
     if (e.button != MouseButton::Left)
       return;
     e.stopPropagation();
-    controller.ui.closeMenus();
+    app.controller.ui.closeMenus();
     // The top corners toggle the clipping overlays; anywhere else cycles the
     // view (histogram / waveform / vectorscope). No picture: nothing happens.
-    controller.ui.clickHistogram(e.x, e.y);
+    app.controller.ui.clickHistogram(e.x, e.y);
   };
-  histogram.canvasDamage = pollDamage([] {
+  histogram.canvasDamage = pollDamage(app, [&app] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
     // The poll handler has already pumped this frame; do the pending
     // recompute now.
-    controller.ui.recomputeIfStale();
+    app.controller.ui.recomputeIfStale();
     // Also repaint when the sidebar is switched or reopened, in case it
     // was hidden while the picture changed.
-    const bool tabChanged = state.ui.activeActivity != lastActivity;
-    lastActivity = state.ui.activeActivity;
-    if (state.ui.analysis.histVersion == lastPainted && !tabChanged)
+    const bool tabChanged = app.state.ui.activeActivity != lastActivity;
+    lastActivity = app.state.ui.activeActivity;
+    if (app.state.ui.analysis.histVersion == lastPainted && !tabChanged)
       return false;
-    lastPainted = state.ui.analysis.histVersion;
+    lastPainted = app.state.ui.analysis.histVersion;
     return true;
   });
 

@@ -1,4 +1,4 @@
-// app/masks/polygon_tool.hpp: polygon / lasso tool (canvas side)
+// app/shared/polygon_tool.hpp: polygon / lasso tool (canvas side)
 #pragma once
 
 #include <algorithm>  // std::clamp, std::min, std::max
@@ -10,7 +10,7 @@
 
 #include "app/constants/layout.hpp" // kMaskHitPx
 #include "app/state/state.hpp"
-#include "app/masks/masks.hpp"         // selMask, selPart, maskToolActive, selectedIsPolygon,
+#include "app/shared/mask_select.hpp" // selMask, selPart, maskToolActive, selectedIsPolygon,
                                  // maskEdit, maskEditDiscrete, editShapeInView,
                                  // polygonInView, kMaskCtlPolyVertex,
                                  // kMaskCtlPolyMove, kMaskCtlPolyLasso
@@ -37,7 +37,7 @@ inline float polyClampCoord(float v) {
   return std::clamp(v, kPolyClampLo, kPolyClampHi);
 }
 // The polygon's vertices in document pixels (what the pointer is measured in).
-inline std::vector<PolyPt> polyDocPts(const PolygonShape &view) {
+inline std::vector<PolyPt> polyDocPts(State &state, const PolygonShape &view) {
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   std::vector<PolyPt> out;
   out.reserve(view.pts.size());
@@ -46,7 +46,7 @@ inline std::vector<PolyPt> polyDocPts(const PolygonShape &view) {
   return out;
 }
 // The vertex under (px, py), the closest one within the grab tolerance, or -1.
-inline int polyVertexAt(const std::vector<PolyPt> &dp, float px, float py) {
+inline int polyVertexAt(State &state, const std::vector<PolyPt> &dp, float px, float py) {
   const float tol = kMaskHitPx / state.editor.zoom;
   int best = -1;
   float bestD = tol;
@@ -60,8 +60,8 @@ inline int polyVertexAt(const std::vector<PolyPt> &dp, float px, float py) {
   return best;
 }
 // What picks an UNSELECTED polygon: a vertex, or inside a closed outline.
-inline bool polygonBodyHit(const PolygonShape &view, float px, float py) {
-  const std::vector<PolyPt> dp = polyDocPts(view);
-  return polyVertexAt(dp, px, py) >= 0 || polyContains(dp, px, py);
+inline bool polygonBodyHit(State &state, const PolygonShape &view, float px, float py) {
+  const std::vector<PolyPt> dp = polyDocPts(state, view);
+  return polyVertexAt(state, dp, px, py) >= 0 || polyContains(dp, px, py);
 }
 

@@ -3,16 +3,15 @@
 // crop -> render), off the UI thread, so clicking Rotate or Straighten's nudge
 // buttons on a 24-megapixel image doesn't freeze the window.
 //
-// Moved out of app/geometry_worker.hpp. This part is pure (no `state`); the
-// UI-thread glue (geometryDirty, submitGeometryJob, adoptGeometryBundle, ...)
-// stays in app/geometry_worker.hpp. The one GeometryWorker lives in `Workers`
-// (app/runtime/workers.hpp).
+// This part is pure (no editor state); the UI-thread glue (collectGeometryJob,
+// adoptGeometryBundle, ...) is EditorController. The one GeometryWorker lives in
+// `Workers` (app/runtime/workers.hpp).
 //
 // Same thread model and cancellation contract as the render worker (a
 // generation number supersedes stale work; the running job polls it and
 // abandons within a few scanlines of being superseded). The one real
 // difference: the render worker only re-renders pixels for a source that
-// hasn't changed, so it can start from `state.source`. A geometry job might be
+// hasn't changed, so it can start from the editor's `source`. A geometry job might be
 // changing the source itself, so it always rebuilds the WHOLE pipeline from
 // `original` - even a job that only changed the crop redoes an unchanged
 // straighten. That wastes some work when the angle is non-zero and only the

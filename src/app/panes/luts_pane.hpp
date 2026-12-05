@@ -9,6 +9,7 @@
 
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display, EdgeInsets
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp"    // kLutsActivity
 #include "app/constants/pane_sizes.hpp"  // kLutRows
 #include "app/constants/theme.hpp"       // kColorTextDark, kColorTextMuted
@@ -26,16 +27,16 @@
 // previews the open picture under that LUT (made on a background worker; see
 // controller.look.pollLutPreviews). The list is re-read each time the pane is
 // opened.
-inline View buildLutsPane() {
+inline View buildLutsPane(App &app) {
   View lutsPane;
   lutsPane.style.width = Size::full();
   lutsPane.style.direction = FlexDirection::Column;
   lutsPane.style.gap = 6.0f;
-  lutsPane.style.display = std::function<Display()>([] {
+  lutsPane.style.display = std::function<Display()>([&app] {
     static bool wasShown = false;
-    const bool shown = state.ui.activeActivity == kLutsActivity;
+    const bool shown = app.state.ui.activeActivity == kLutsActivity;
     if (shown && !wasShown)
-      controller.look.refreshLuts();
+      app.controller.look.refreshLuts();
     wasShown = shown;
     return shown ? Display::Flex : Display::None;
   });
@@ -54,11 +55,11 @@ inline View buildLutsPane() {
   lutsPane.addChild(std::move(lutsHint));
 
   lutsPane.addChild(sidebarButton(
-      "Import LUT...", [] { controller.look.importLuts(); }, {}, true));
+      "Import LUT...", [&app] { app.controller.look.importLuts(); }, {}, true));
 
   Text lutsCurrent;
   lutsCurrent.label = std::function<std::string()>(
-      []() -> std::string { return lutCurrentText(); });
+      [&app]() -> std::string { return lutCurrentText(app.state); });
   lutsCurrent.fontSize = 13.0f;
   lutsCurrent.color = kColorTextDark;
   lutsCurrent.style.margin = EdgeInsets{6, 0, 0, 0};
@@ -69,24 +70,24 @@ inline View buildLutsPane() {
     s.name = "LUT Amount";
     s.lo = 0.0f;
     s.hi = 100.0f;
-    s.get = [] { return state.editor.adjust.get(AdjId::LutAmount); };
-    s.set = [](float v) { controller.look.setLutAmount(v); };
+    s.get = [&app] { return app.state.editor.adjust.get(AdjId::LutAmount); };
+    s.set = [&app](float v) { app.controller.look.setLutAmount(v); };
     s.format = [](float v) {
       return std::to_string(static_cast<int>(std::lround(v)));
     };
     View amountBox;
     amountBox.style.width = Size::full();
     amountBox.style.direction = FlexDirection::Column;
-    amountBox.style.display = std::function<Display()>([] {
-      return state.editor.adjust.lut().empty() ? Display::None : Display::Flex;
+    amountBox.style.display = std::function<Display()>([&app] {
+      return app.state.editor.adjust.lut().empty() ? Display::None : Display::Flex;
     });
-    amountBox.addChild(buildSliderRow(s));
+    amountBox.addChild(buildSliderRow(app, s));
     lutsPane.addChild(std::move(amountBox));
   }
   lutsPane.addChild(sidebarButton(
-      "Remove LUT", [] { controller.look.removeLut(); }, {}, false,
-      [] {
-        return !state.editor.adjust.lut().empty() && !state.editor.dragging;
+      "Remove LUT", [&app] { app.controller.look.removeLut(); }, {}, false,
+      [&app] {
+        return !app.state.editor.adjust.lut().empty() && !app.state.editor.dragging;
       }));
 
   Text lutsEmpty;
@@ -95,11 +96,11 @@ inline View buildLutsPane() {
   lutsEmpty.color = kColorTextMuted;
   lutsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
   lutsEmpty.style.display = std::function<Display()>(
-      [] { return state.lut.rows.empty() ? Display::Flex : Display::None; });
+      [&app] { return app.state.lut.rows.empty() ? Display::Flex : Display::None; });
   lutsPane.addChild(std::move(lutsEmpty));
 
   for (size_t i = 0; i < kLutRows; ++i)
-    lutsPane.addChild(buildLutRow(i));
+    lutsPane.addChild(buildLutRow(app, i));
 
   Text lutsFolder;
   lutsFolder.label = "LUT library: " + lutDir();

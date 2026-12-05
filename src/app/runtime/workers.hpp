@@ -1,19 +1,13 @@
 // app/runtime/workers.hpp - every background worker of the editor, owned in one place.
 //
-// Before this, each worker was a `static` object defined in its own app header.
-// A `static` in a header is one object PER translation unit: the day a second
-// .cpp included one of them it would have got its own copy, with its own thread,
-// its own queue and its own "busy" answer. It only worked because main.cpp
-// includes everything (one TU). Now there is exactly one Workers, created by
-// workers() below, and the job types and job functions (the part that is pure
-// and testable) live in engine/workers/*.hpp.
+// There is exactly one Workers per App (app/app.hpp), so each worker has one
+// thread, one queue and one "busy" answer however many files include this
+// header. The job types and job functions (the part that is pure and testable)
+// live in engine/workers/*.hpp; the UI-thread glue that collects their results
+// is in the controllers.
 //
-// Replaces: app/render_worker.hpp, app/decode.hpp, and the worker objects in
-// app/geometry_worker.hpp, app/segmentation.hpp, app/sync.hpp, app/export.hpp,
-// app/runtime/lut_queries.hpp and app/widgets/filmstrip.hpp (their UI-thread glue stays there).
-//
-// Included by main.cpp where app/render_worker.hpp used to be, i.e. before
-// EditorState, because EditorState::showPreview() asks the render worker.
+// State must not depend on workers, so anything that needs both (for example
+// showPreview, app/runtime/preview.hpp) lives in app/runtime/.
 #pragma once
 #include <functional>
 #include <string>
@@ -85,26 +79,5 @@ struct Workers {
   }
 };
 
-// The one Workers of the program (created on first use, thread-safe). `state` is
-// still a global too; if the editor ever needs several of either (tests, several
-// windows), both would move into an App that main() owns and passes down.
-inline Workers &workers() {
-  static Workers instance;
-  return instance;
-}
-
-// Declare one of these in main() right after the window and the notify wiring.
-// Its destructor joins every worker thread when main() is left (normally, or by
-// an exception), before the window that the notify callback captured is
-// destroyed: members are destroyed in reverse order of declaration, so a guard
-// declared after the window always goes first. No worker thread can then call
-// ui.wake() on a dead window, and nothing has to remember a shutdown call.
-struct WorkersShutdownGuard {
-  WorkersShutdownGuard() = default;
-  WorkersShutdownGuard(const WorkersShutdownGuard &) = delete;
-  WorkersShutdownGuard &operator=(const WorkersShutdownGuard &) = delete;
-  ~WorkersShutdownGuard() { workers().shutdown(); }
-};
 
 // The segmentation engine's label for the Object panel (any thread).
-inline std::string getSegInfo() { return workers().sam.info(); }

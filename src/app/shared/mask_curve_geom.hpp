@@ -1,4 +1,4 @@
-// app/masks/mask_curve_geom.hpp: where the mask tone curve's points are on the canvas
+// app/shared/mask_curve_geom.hpp: where the mask tone curve's points are on the canvas
 //
 // The mapping between canvas-local px and curve units, and the hit test, for
 // the Effect tab's curve (the size is kMaskCurveSizePx). Shared by the painter
@@ -9,8 +9,8 @@
 #include <cstddef>   // size_t
 
 #include "app/constants/layout.hpp" // kCurveHitPx, kCurvePadPx
-#include "app/masks/mask_ctl.hpp"    // kMaskCurveSizePx
-#include "app/masks/masks.hpp"       // selectedMask
+#include "app/shared/mask_ctl.hpp"    // kMaskCurveSizePx
+#include "app/shared/mask_select.hpp" // selectedMask
 #include "app/state/state.hpp"
 #include "engine/color/curves.hpp"    // CurvePoint, CurvePoints
 #include "engine/mask/mask.hpp"       // Mask
@@ -46,7 +46,7 @@ inline int mcHit(const CurvePoints &pts, float lx, float ly) {
   return hit;
 }
 // The curve being edited, copied (empty list if no mask is selected).
-inline CurvePoints maskCurveCopy() {
-  const Mask *m = selectedMask();
+inline CurvePoints maskCurveCopy(State &state) {
+  const Mask *m = selectedMask(state);
   return m ? m->curves[static_cast<size_t>(state.ui.maskPane.curveCh)] : CurvePoints{};
 }

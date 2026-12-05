@@ -128,7 +128,7 @@ struct MaskUi {
   bool lumInvert = false;
   int lumSel = -1;
   std::weak_ptr<CanvasImage> lumKeyImage, lumKeyPreview;
-  // Small stand-in for state.source the tint is computed on.
+  // Small stand-in for `source` the tint is computed on.
   std::shared_ptr<Image16> lumBase;
   std::weak_ptr<Image16> lumBaseSrc;
 

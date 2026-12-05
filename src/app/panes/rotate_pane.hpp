@@ -9,6 +9,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, EdgeInsets
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp" // kRotateActivity
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorActivityHover, kColorTextDark,
                                    // kColorTextMuted
@@ -19,19 +20,19 @@
 
 // -- "Rotate" pane: 90-degree turns, mirrors, and a reset. Lossless (pure
 // pixel moves) and each button press is one undo step.
-inline View buildRotatePane() {
+inline View buildRotatePane(App &app) {
   View rotatePane;
   rotatePane.style.width = Size::full();
   rotatePane.style.direction = FlexDirection::Column;
   rotatePane.style.gap = 6.0f;
-  rotatePane.style.display = std::function<Display()>([] {
-    return state.ui.activeActivity == kRotateActivity ? Display::Flex
+  rotatePane.style.display = std::function<Display()>([&app] {
+    return app.state.ui.activeActivity == kRotateActivity ? Display::Flex
                                                       : Display::None;
   });
 
   Text rotateHint;
-  rotateHint.label = std::function<std::string()>([]() -> std::string {
-    return state.editor.image
+  rotateHint.label = std::function<std::string()>([&app]() -> std::string {
+    return app.state.editor.image
                ? "Turn or flip the whole image, or straighten it with "
                  "the angle slider. Straightening clears any crop."
                : "Open an image to rotate it.";
@@ -42,23 +43,23 @@ inline View buildRotatePane() {
   rotateHint.style.width = Size::full();
   rotatePane.addChild(std::move(rotateHint));
 
-  const auto geoIdle = [] { return !controller.editor.geometryBusy(); };
+  const auto geoIdle = [&app] { return !app.controller.editor.geometryBusy(); };
   rotatePane.addChild(sidebarButton(
       "\u21BA  Rotate Left 90\u00B0",
-      [] { controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {}, false,
+      [&app] { app.controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {}, false,
       geoIdle));
   rotatePane.addChild(sidebarButton(
       "\u21BB  Rotate Right 90\u00B0",
-      [] { controller.editor.applyGeoOp(GeoOp::RotateCW); }, {}, false,
+      [&app] { app.controller.editor.applyGeoOp(GeoOp::RotateCW); }, {}, false,
       geoIdle));
   rotatePane.addChild(sidebarButton(
       "\u2194  Flip Horizontal",
-      [] { controller.editor.applyGeoOp(GeoOp::FlipH); }, {}, false, geoIdle));
+      [&app] { app.controller.editor.applyGeoOp(GeoOp::FlipH); }, {}, false, geoIdle));
   rotatePane.addChild(sidebarButton(
       "\u2195  Flip Vertical",
-      [] { controller.editor.applyGeoOp(GeoOp::FlipV); }, {}, false, geoIdle));
+      [&app] { app.controller.editor.applyGeoOp(GeoOp::FlipV); }, {}, false, geoIdle));
   rotatePane.addChild(sidebarButton(
-      "Reset Turns & Flips", [] { controller.editor.resetOrientation(); }, {},
+      "Reset Turns & Flips", [&app] { app.controller.editor.resetOrientation(); }, {},
       false, geoIdle));
 
   // ---- Straighten: arbitrary angle ----
@@ -74,19 +75,19 @@ inline View buildRotatePane() {
   angleSlider.name = "Angle";
   angleSlider.lo = -kAngleMax;
   angleSlider.hi = kAngleMax;
-  angleSlider.get = [] { return state.editor.adjust.angle(); };
-  angleSlider.set = [](float v) { controller.editor.setAngleFromSlider(v); };
+  angleSlider.get = [&app] { return app.state.editor.adjust.angle(); };
+  angleSlider.set = [&app](float v) { app.controller.editor.setAngleFromSlider(v); };
   angleSlider.format = [](float v) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.1f\u00B0", static_cast<double>(v));
     return std::string(buf);
   };
   angleSlider.isAngle = true;
-  rotatePane.addChild(buildSliderRow(angleSlider));
+  rotatePane.addChild(buildSliderRow(app, angleSlider));
 
   // Fine adjustment: the track is ~0.6 degrees per pixel, too coarse for
   // levelling a horizon, so step buttons sit right under it.
-  auto nudgeBtn = [](const std::string &label, float delta) {
+  auto nudgeBtn = [&app](const std::string &label, float delta) {
     View v;
     v.style.width = Size::pixel(36);
     v.style.height = Size::pixel(26);
@@ -96,7 +97,7 @@ inline View buildRotatePane() {
     v.style.alignItems = Align::Center;
     v.style.backgroundColor = kColorActivityBarBg;
     v.style.hoverColor = kColorActivityHover;
-    v.onClick = [delta] { controller.editor.nudgeAngle(delta); };
+    v.onClick = [delta, &app] { app.controller.editor.nudgeAngle(delta); };
     Text t;
     t.label = label;
     t.fontSize = 11.0f;
@@ -122,13 +123,13 @@ inline View buildRotatePane() {
   rotatePane.addChild(std::move(cornersTitle));
 
   rotatePane.addChild(sidebarButton(
-      "Auto-crop empty corners", [] { controller.editor.setCornerMode(false); },
-      [] { return !state.editor.adjust.expand(); }));
+      "Auto-crop empty corners", [&app] { app.controller.editor.setCornerMode(false); },
+      [&app] { return !app.state.editor.adjust.expand(); }));
   rotatePane.addChild(sidebarButton(
-      "Keep full canvas", [] { controller.editor.setCornerMode(true); },
-      [] { return state.editor.adjust.expand(); }));
+      "Keep full canvas", [&app] { app.controller.editor.setCornerMode(true); },
+      [&app] { return app.state.editor.adjust.expand(); }));
   rotatePane.addChild(sidebarButton(
-      "Reset Angle", [] { controller.editor.setAngleDiscrete(0.0f); }));
+      "Reset Angle", [&app] { app.controller.editor.setAngleDiscrete(0.0f); }));
 
   return rotatePane;
 }

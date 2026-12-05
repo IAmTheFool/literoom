@@ -5,7 +5,8 @@
 // apply, remove, import, the per-frame preview poll) is LookController
 // (controller.look).
 // It includes only UiController (for the status line), no controller that
-// depends on the editor, so EditorController can use it.
+// depends on the editor, so EditorController can use it. Every function takes
+// the State (and UiController) it works on: nothing here reaches a global.
 #pragma once
 
 #include <cstddef>
@@ -27,7 +28,7 @@
 
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"
-#include "app/runtime/workers.hpp"      // workers().lutPreview
+#include "app/runtime/workers.hpp"      // Workers (.lutPreview)
 
 // ---------------- 3D LUTs ----------------
 // The LUTs pane (see "LUTs" in main): the library's .cube files as a list, each
@@ -39,41 +40,41 @@
 
 // Empties the library's cache: a LUT file may have changed (an import, another
 // picture).
-inline void dropLutCache() {
+inline void dropLutCache(State &state) {
   clearLutCache();
   ++state.lut.cacheEpoch;
 }
 
 // Where the open picture's LUT stands in the library. Looked up again only when
 // the edit state or the cache changed (the pane's text asks every frame).
-inline LutStatus currentLutStatus() {
-  static uint64_t forVersion = 0, forEpoch = 0;
-  static LutStatus cached = LutStatus::None;
-  if (forVersion != state.editor.adjust.version() || forEpoch != state.lut.cacheEpoch) {
-    cached = state.editor.adjust.lutStatus();
-    forVersion = state.editor.adjust.version();
-    forEpoch = state.lut.cacheEpoch;
+inline LutStatus currentLutStatus(State &state) {
+  LutState &l = state.lut;
+  if (l.statusForVersion != state.editor.adjust.version() ||
+      l.statusForEpoch != l.cacheEpoch) {
+    l.statusCached = state.editor.adjust.lutStatus();
+    l.statusForVersion = state.editor.adjust.version();
+    l.statusForEpoch = l.cacheEpoch;
   }
-  return cached;
+  return l.statusCached;
 }
 
 // Says so in the status bar when the picture's LUT can't be used as it was
 // chosen: gone from the library, damaged, or a file that has changed since.
 // True if it said something.
-inline bool noteLutProblem() {
+inline bool noteLutProblem(State &state, UiController &ui) {
   const std::string name = "\"" + state.editor.adjust.lut().name + "\"";
-  switch (currentLutStatus()) {
+  switch (currentLutStatus(state)) {
   case LutStatus::Missing:
-    UiController::setStatus("LUT " + name +
+    ui.setStatus("LUT " + name +
                   " is not in the LUT library: the picture shows without it",
               true);
     return true;
   case LutStatus::Unreadable:
-    UiController::setStatus("LUT " + name + " can't be read: the picture shows without it",
+    ui.setStatus("LUT " + name + " can't be read: the picture shows without it",
               true);
     return true;
   case LutStatus::HashChanged:
-    UiController::setStatus("LUT " + name + " has changed since it was chosen", false);
+    ui.setStatus("LUT " + name + " has changed since it was chosen", false);
     return true;
   default:
     return false;
@@ -88,13 +89,13 @@ inline std::string lutReason(const std::string &error) {
 }
 
 // The previews match the picture and its edits as they are right now.
-inline bool lutPreviewsCurrent() {
+inline bool lutPreviewsCurrent(const State &state) {
   return state.lut.built.valid && state.lut.built.source == state.editor.source.get() &&
          state.lut.built.version == state.editor.adjust.version();
 }
 
 // The line under a row's name: the table size, or why the file can't be used.
-inline std::string lutRowDetail(size_t i) {
+inline std::string lutRowDetail(const State &state, size_t i) {
   if (i >= state.lut.rows.size())
     return std::string();
   const LutRow &r = state.lut.rows[i];
@@ -110,11 +111,11 @@ inline std::string lutRowDetail(size_t i) {
 }
 
 // What the pane says about the picture's own LUT.
-inline std::string lutCurrentText() {
+inline std::string lutCurrentText(State &state) {
   const LutRef &r = state.editor.adjust.lut();
   if (r.empty())
     return "No LUT on this picture";
-  switch (currentLutStatus()) {
+  switch (currentLutStatus(state)) {
   case LutStatus::Missing:
     return "LUT \"" + r.name + "\" is not in the library, so it has no effect";
   case LutStatus::Unreadable:

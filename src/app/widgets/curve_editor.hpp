@@ -12,7 +12,7 @@
 #include "app/constants/layout.hpp" // kCurvePadPx, kCurvePointPx
 #include "app/constants/theme.hpp" // kColorDividerHover, kColorWhite
 #include "app/state/state.hpp"
-#include "app/widgets/curve_geom.hpp"     // curvePlotPx, curveFromLocal, curveToLocal, curveHit,
+#include "app/shared/curve_geom.hpp"     // curvePlotPx, curveFromLocal, curveToLocal, curveHit,
                                   // curveActiveCurve
 #include "engine/color/curves.hpp"       // CurvePoint(s), CurveChannel, kCurveMaxPoints, kCurveChannelCount,
                                   // curveInsert/MovePoint/Remove, identityCurve, curveToLut
@@ -48,7 +48,7 @@ inline Color curveChannelColor(CurveChannel ch, uint8_t alpha) {
 }
 
 // The histogram that matches a curve: luma for the master, else that channel.
-inline const std::array<uint32_t, 256> &curveHistogram(CurveChannel ch) {
+inline const std::array<uint32_t, 256> &curveHistogram(State &state, CurveChannel ch) {
   switch (ch) {
   case CurveChannel::Red:
     return state.ui.analysis.histR;
@@ -64,13 +64,13 @@ inline const std::array<uint32_t, 256> &curveHistogram(CurveChannel ch) {
 // Dark plot with the edited channel's histogram faintly behind it, a quarter
 // grid, the identity diagonal, every non-straight curve (the others dimmed in
 // their own color), and the edited curve's control points.
-inline void paintCurve(CanvasContext &ctx) {
+inline void paintCurve(State &state, CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
   const float pad = kCurvePadPx, plot = curvePlotPx();
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
 
-  const auto &hist = curveHistogram(state.ui.curve.channel);
+  const auto &hist = curveHistogram(state, state.ui.curve.channel);
   uint32_t peak = 1;
   for (int i = 1; i < 255; ++i)
     peak = std::max(peak, hist[i]);
@@ -127,7 +127,7 @@ inline void paintCurve(CanvasContext &ctx) {
   }
   strokeCurve(state.ui.curve.channel, 255, 1.75f);
 
-  const CurvePoints &pts = curveActiveCurve();
+  const CurvePoints &pts = curveActiveCurve(state);
   ctx.setLineWidth(1.0f);
   for (size_t i = 0; i < pts.size(); ++i) {
     float lx, ly;

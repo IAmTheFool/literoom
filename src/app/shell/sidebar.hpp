@@ -9,6 +9,7 @@
 #include "liteui.hpp" // View, Text, Size, Overflow, FlexDirection, EdgeInsets,
                       // FontWeight
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp" // Activity, kNoActivity
 #include "app/constants/theme.hpp" // kColorPanelBg, kColorTextMuted
 #include "app/state/state.hpp"
@@ -30,7 +31,7 @@
 // ---- Sidebar (width driven by activeActivity: 0 when closed) ----
 // Shell: owns width/background/padding and holds the pinned header
 // (title + histogram). It does NOT scroll.
-inline View buildSidebar(const std::vector<Activity> &activities,
+inline View buildSidebar(App &app, const std::vector<Activity> &activities,
                          View &maskEditor) {
   View sidebarShell;
   sidebarShell.style.height = Size::full();
@@ -40,8 +41,8 @@ inline View buildSidebar(const std::vector<Activity> &activities,
   sidebarShell.style.padding = EdgeInsets::all(12.0f);
   sidebarShell.style.overflowX = Overflow::Hidden;
   sidebarShell.style.overflowY = Overflow::Visible;
-  sidebarShell.style.width = std::function<Size()>([] {
-    return Size::pixel(state.ui.activeActivity != kNoActivity ? state.ui.sidebarWidth
+  sidebarShell.style.width = std::function<Size()>([&app] {
+    return Size::pixel(app.state.ui.activeActivity != kNoActivity ? app.state.ui.sidebarWidth
                                                            : 0.0f);
   });
 
@@ -56,9 +57,9 @@ inline View buildSidebar(const std::vector<Activity> &activities,
 
   Text sidebarTitle;
   sidebarTitle.label =
-      std::function<std::string()>([activities]() -> std::string {
+      std::function<std::string()>([activities, &app]() -> std::string {
         for (const auto &a : activities)
-          if (a.id == state.ui.activeActivity)
+          if (a.id == app.state.ui.activeActivity)
             return a.title;
         return "";
       });
@@ -69,23 +70,23 @@ inline View buildSidebar(const std::vector<Activity> &activities,
   sidebarTitle.style.flexShrink = 0;
   sidebarShell.addChild(std::move(sidebarTitle));
 
-  sidebarShell.addChild(buildHistogramView());
+  sidebarShell.addChild(buildHistogramView(app));
 
-  sidebar.addChild(buildInfoPane());
-  sidebar.addChild(buildHistoryPane());
-  sidebar.addChild(buildSnapshotsPane());
-  sidebar.addChild(buildAdjustPane());
-  sidebar.addChild(buildPresetsPane());
-  sidebar.addChild(buildLutsPane());
-  sidebar.addChild(buildCurvePane());
-  sidebar.addChild(buildMixPane());
-  sidebar.addChild(buildGradePane());
-  MaskPaneViews masks = buildMaskPanes();
+  sidebar.addChild(buildInfoPane(app));
+  sidebar.addChild(buildHistoryPane(app));
+  sidebar.addChild(buildSnapshotsPane(app));
+  sidebar.addChild(buildAdjustPane(app));
+  sidebar.addChild(buildPresetsPane(app));
+  sidebar.addChild(buildLutsPane(app));
+  sidebar.addChild(buildCurvePane(app));
+  sidebar.addChild(buildMixPane(app));
+  sidebar.addChild(buildGradePane(app));
+  MaskPaneViews masks = buildMaskPanes(app);
   sidebar.addChild(std::move(masks.pane));
   maskEditor = std::move(masks.editor);
-  sidebar.addChild(buildCropPane());
-  sidebar.addChild(buildRotatePane());
-  sidebar.addChild(buildExportPane());
+  sidebar.addChild(buildCropPane(app));
+  sidebar.addChild(buildRotatePane(app));
+  sidebar.addChild(buildExportPane(app));
 
   sidebarShell.addChild(std::move(sidebar));
 

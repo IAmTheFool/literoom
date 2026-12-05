@@ -10,6 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Display,
                       // EdgeInsets, FontWeight
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp"    // kCropActivity
 #include "app/constants/theme.hpp"       // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
@@ -20,19 +21,19 @@
 // Apply/Reset/Remove buttons. The selection itself is drawn and dragged
 // directly on the canvas (paintCropOverlay / EditorController::cropPress /
 // cropDrag).
-inline View buildCropPane() {
+inline View buildCropPane(App &app) {
   View cropPane;
   cropPane.style.width = Size::full();
   cropPane.style.direction = FlexDirection::Column;
   cropPane.style.gap = 6.0f;
-  cropPane.style.display = std::function<Display()>([] {
-    return state.ui.activeActivity == kCropActivity ? Display::Flex
+  cropPane.style.display = std::function<Display()>([&app] {
+    return app.state.ui.activeActivity == kCropActivity ? Display::Flex
                                                     : Display::None;
   });
 
   Text cropHint;
-  cropHint.label = std::function<std::string()>([]() -> std::string {
-    return state.editor.image
+  cropHint.label = std::function<std::string()>([&app]() -> std::string {
+    return app.state.editor.image
                ? "Drag on the image to choose an area. Drag the handles to "
                  "resize, or the inside to move."
                : "Open an image to crop it.";
@@ -52,17 +53,17 @@ inline View buildCropPane() {
 
   for (size_t i = 0; i < kCropAspects.size(); ++i)
     cropPane.addChild(sidebarButton(
-        kCropAspects[i].label, [i] { controller.editor.setCropAspect(i); },
-        [i] { return state.editor.crop.aspectIdx == i; }));
+        kCropAspects[i].label, [i, &app] { app.controller.editor.setCropAspect(i); },
+        [i, &app] { return app.state.editor.crop.aspectIdx == i; }));
 
   Text cropInfo;
-  cropInfo.label = std::function<std::string()>([]() -> std::string {
-    if (!state.editor.image)
+  cropInfo.label = std::function<std::string()>([&app]() -> std::string {
+    if (!app.state.editor.image)
       return std::string();
     const int w = static_cast<int>(
-        std::lround(state.editor.crop.r - state.editor.crop.l));
+        std::lround(app.state.editor.crop.r - app.state.editor.crop.l));
     const int h = static_cast<int>(
-        std::lround(state.editor.crop.b - state.editor.crop.t));
+        std::lround(app.state.editor.crop.b - app.state.editor.crop.t));
     return "Selection: " + std::to_string(w) + " x " + std::to_string(h) +
            " px";
   });
@@ -72,15 +73,15 @@ inline View buildCropPane() {
   cropPane.addChild(std::move(cropInfo));
 
   cropPane.addChild(sidebarButton(
-      "Apply Crop", [] { controller.editor.applyCrop(); }, {}, true,
-      [] { return !controller.editor.geometryBusy(); }));
-  cropPane.addChild(sidebarButton("Reset Selection", [] {
-    controller.editor.resetCropSelection();
-    controller.editor.repaint();
+      "Apply Crop", [&app] { app.controller.editor.applyCrop(); }, {}, true,
+      [&app] { return !app.controller.editor.geometryBusy(); }));
+  cropPane.addChild(sidebarButton("Reset Selection", [&app] {
+    app.controller.editor.resetCropSelection();
+    app.controller.editor.repaint();
   }));
   cropPane.addChild(sidebarButton(
-      "Remove Crop", [] { controller.editor.removeCrop(); }, {}, false,
-      [] { return !controller.editor.geometryBusy(); }));
+      "Remove Crop", [&app] { app.controller.editor.removeCrop(); }, {}, false,
+      [&app] { return !app.controller.editor.geometryBusy(); }));
 
   return cropPane;
 }

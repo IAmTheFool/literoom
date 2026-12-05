@@ -1,7 +1,7 @@
 // latest_worker.hpp - one background thread that runs "latest wins" jobs.
 //
-// Replaces the hand-written RenderWorker / GeometryWorker / DecodeWorker /
-// SegmentWorker, which all implemented the same protocol:
+// The RenderWorker / GeometryWorker / DecodeWorker / SegmentWorker are all this
+// one class; they share the same protocol:
 //   * every submit() and invalidate() bumps a generation number;
 //   * only the newest request can win - a newer submit replaces a job that is
 //     still waiting, and a running job polls the number (Cancel) to abandon

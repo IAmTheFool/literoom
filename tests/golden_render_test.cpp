@@ -1414,7 +1414,7 @@ namespace golden
   // drive it through `state`: the picture on screen, the overlay switches, the
   // mid-drag preview. They fingerprint the four histograms, the clip bits and
   // the overlay picture, i.e. everything histogram.hpp produces.
-  static std::string histogramText()
+  static std::string histogramText(State &state)
   {
     std::string t;
     auto row = [&t](const char *tag, const std::array<uint32_t, 256> &a)
@@ -1433,9 +1433,9 @@ namespace golden
     return t;
   }
 
-  static void histogramRecord(const std::string &name)
+  static void histogramRecord(State &state, const std::string &name)
   {
-    putText(name + "/counts", histogramText());
+    putText(name + "/counts", histogramText(state));
     if (state.ui.analysis.clipOverlay)
       putImage(name + "/overlay", *state.ui.analysis.clipOverlay);
     else
@@ -1443,17 +1443,17 @@ namespace golden
   }
 
   // flags: bit 0 shadows, bit 1 highlights, bit 2 per-channel
-  static void histogramShot(const std::string &name, const CanvasImage &img, int flags)
+  static void histogramShot(App &app, const std::string &name, const CanvasImage &img, int flags)
   {
-    state.editor.image = std::make_shared<CanvasImage>(img);
-    state.editor.previewImage.reset();
-    state.editor.dragging = false;
-    state.ui.analysis.clipShadowsOn = (flags & 1) != 0;
-    state.ui.analysis.clipHighlightsOn = (flags & 2) != 0;
-    state.ui.analysis.clipPerChannel = (flags & 4) != 0;
-    state.ui.analysis.histStale = true;
-    controller.ui.computeHistogram();
-    histogramRecord(name);
+    app.state.editor.image = std::make_shared<CanvasImage>(img);
+    app.state.editor.previewImage.reset();
+    app.state.editor.dragging = false;
+    app.state.ui.analysis.clipShadowsOn = (flags & 1) != 0;
+    app.state.ui.analysis.clipHighlightsOn = (flags & 2) != 0;
+    app.state.ui.analysis.clipPerChannel = (flags & 4) != 0;
+    app.state.ui.analysis.histStale = true;
+    app.controller.ui.computeHistogram();
+    histogramRecord(app.state, name);
   }
 
   // Every combination of clipped channels (columns 0..7 = channel set 0..7):
@@ -1489,15 +1489,15 @@ namespace golden
     return p;
   }
 
-  static void histogramScenarios(const CanvasImage &img)
+  static void histogramScenarios(App &app, const CanvasImage &img)
   {
     const char *flagNames[] = {"off", "shadows", "highlights", "both", "perchannel_off", "perchannel_shadows",
                                "perchannel_highlights", "perchannel_both"};
     const int flagSets[] = {0, 1, 2, 3, 4, 5, 6, 7};
     for (int i = 0; i < 8; ++i)
     {
-      histogramShot(std::string("histogram/scene_") + flagNames[i], img, flagSets[i]);
-      histogramShot(std::string("histogram/patterns_") + flagNames[i], clipPatterns(), flagSets[i]);
+      histogramShot(app, std::string("histogram/scene_") + flagNames[i], img, flagSets[i]);
+      histogramShot(app, std::string("histogram/patterns_") + flagNames[i], clipPatterns(), flagSets[i]);
     }
 
     // Larger than the 300000-sample budget: strided counting (stride 2). A
@@ -1510,45 +1510,45 @@ namespace golden
       q[1] = 0;
       q[2] = 128; // (1,1), (41,41), ...: odd coordinates, off the stride-2 grid
     }
-    histogramShot("histogram/big_both", big, 3);
-    histogramShot("histogram/big_perchannel", big, 7);
+    histogramShot(app, "histogram/big_both", big, 3);
+    histogramShot(app, "histogram/big_perchannel", big, 7);
 
     // 768000 pixels: sqrt(768000 / 300000) = 1.6 truncates to stride 1.
-    histogramShot("histogram/stride1_both", makeScene(1024, 750, 6), 3);
+    histogramShot(app, "histogram/stride1_both", makeScene(1024, 750, 6), 3);
 
     // Wider than the 2048-pixel overlay cap: block reduction (2x2) as well.
     const CanvasImage wide = makeScene(2600, 600, 8);
-    histogramShot("histogram/wide_both", wide, 3);
-    histogramShot("histogram/wide_perchannel", wide, 7);
+    histogramShot(app, "histogram/wide_both", wide, 3);
+    histogramShot(app, "histogram/wide_perchannel", wide, 7);
 
     // Nothing to count.
-    histogramShot("histogram/empty_image", CanvasImage(), 3);
-    state.editor.image.reset();
-    state.ui.analysis.histStale = true;
-    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
-    controller.ui.computeHistogram();
-    histogramRecord("histogram/no_image");
+    histogramShot(app, "histogram/empty_image", CanvasImage(), 3);
+    app.state.editor.image.reset();
+    app.state.ui.analysis.histStale = true;
+    app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = true;
+    app.controller.ui.computeHistogram();
+    histogramRecord(app.state, "histogram/no_image");
 
     // While a drag is in progress the preview stands in for the picture.
-    state.editor.image = std::make_shared<CanvasImage>(img);
-    state.editor.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
-    state.editor.dragging = true;
-    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = true;
-    state.ui.analysis.clipPerChannel = false;
-    state.ui.analysis.histStale = true;
-    controller.ui.computeHistogram();
-    histogramRecord("histogram/preview_dragging");
+    app.state.editor.image = std::make_shared<CanvasImage>(img);
+    app.state.editor.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
+    app.state.editor.dragging = true;
+    app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = true;
+    app.state.ui.analysis.clipPerChannel = false;
+    app.state.ui.analysis.histStale = true;
+    app.controller.ui.computeHistogram();
+    histogramRecord(app.state, "histogram/preview_dragging");
 
     // Leave the shared state as the other scenarios expect it.
-    state.editor.image.reset();
-    state.editor.previewImage.reset();
-    state.editor.dragging = false;
-    state.ui.analysis.clipShadowsOn = state.ui.analysis.clipHighlightsOn = state.ui.analysis.clipPerChannel = false;
-    state.ui.analysis.clipOverlay.reset();
-    state.ui.analysis.histStale = true;
+    app.state.editor.image.reset();
+    app.state.editor.previewImage.reset();
+    app.state.editor.dragging = false;
+    app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = app.state.ui.analysis.clipPerChannel = false;
+    app.state.ui.analysis.clipOverlay.reset();
+    app.state.ui.analysis.histStale = true;
   }
 
-  static void runAll()
+  static void runAll(App &app)
   {
     const int W = 200, H = 150; // 150 rows = two render blocks (128 + 22)
     const CanvasImage img = makeScene(W, H);
@@ -1564,7 +1564,7 @@ namespace golden
     history(img, W, H);
     helpers();
     resampling(img);
-    histogramScenarios(img);
+    histogramScenarios(app, img);
 
     // A second, odd-sized picture: radii, blocks and maps that don't divide evenly.
     const int W2 = 97, H2 = 71;
@@ -1619,6 +1619,7 @@ namespace golden
 int main(int argc, char **argv)
 {
   using namespace golden;
+  App app; // owns the state, controller and workers the scenarios are handed
   bool record = false;
   std::string goldenFile, dumpDir;
   for (int i = 1; i < argc; ++i)
@@ -1638,7 +1639,7 @@ int main(int argc, char **argv)
   }
   gKeepImages = !dumpDir.empty();
 
-  runAll();
+  runAll(app);
 
   if (gKeepImages)
   {

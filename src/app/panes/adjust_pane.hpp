@@ -10,6 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // TextWrap, Display, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/activity.hpp" // kAdjustActivity
 #include "app/constants/theme.hpp" // kColorActivityActive, kColorActivityHover, kColorTextDark,
                                    // kColorTextMuted, kColorTransparent
@@ -18,12 +19,8 @@
 #include "app/widgets/widgets.hpp"        // sidebarButton, buildAdjustmentSlider
 #include "engine/core/adjustments.hpp"   // AdjustmentSpec, kAdjustmentSpecs, AdjId
 
-// Tabs of the Adjust pane.
-enum class AdjustTab : int { Tone, Color, Filters, Detail, Effects, Count };
-
 inline constexpr const char *kAdjustTabNames[] = {"Tone", "Color", "Filters",
                                                   "Detail", "Effects"};
-inline AdjustTab gAdjustTab = AdjustTab::Tone; // remembered while the app runs
 
 // Which tab a spec belongs to. Filters are Color-stage entries that start at
 // AdjId::Greyscale, so the caller tells us whether that point was reached.
@@ -40,7 +37,7 @@ inline AdjustTab adjustTabFor(const AdjustmentSpec &spec, bool pastGreyscale) {
   }
 }
 
-inline View buildAdjustTabBar() {
+inline View buildAdjustTabBar(State &state) {
   View bar;
   bar.style.width = Size::full();
   bar.style.direction = FlexDirection::Row;
@@ -56,17 +53,17 @@ inline View buildAdjustTabBar() {
     btn.style.justifyContent = Justify::Center;
     btn.style.alignItems = Align::Center;
     btn.style.hoverColor = kColorActivityHover;
-    btn.style.backgroundColor = std::function<Color()>([tab] {
-      return gAdjustTab == tab ? kColorActivityActive : kColorTransparent;
+    btn.style.backgroundColor = std::function<Color()>([tab, &state] {
+      return state.ui.adjustTab == tab ? kColorActivityActive : kColorTransparent;
     });
-    btn.onClick = [tab] { gAdjustTab = tab; };
+    btn.onClick = [tab, &state] { state.ui.adjustTab = tab; };
 
     Text t;
     t.label = std::string(kAdjustTabNames[i]);
     t.fontSize = 11.0f;
     t.wrap = TextWrap::NoWrap;
     t.color = std::function<Color()>(
-        [tab] { return gAdjustTab == tab ? kColorTextDark : kColorTextMuted; });
+        [tab, &state] { return state.ui.adjustTab == tab ? kColorTextDark : kColorTextMuted; });
     btn.addChild(std::move(t));
 
     bar.addChild(std::move(btn));
@@ -77,17 +74,17 @@ inline View buildAdjustTabBar() {
 // -- "Adjust" pane: a tab bar, then one slider column per tab. Adding a new
 // adjustment later is still a one-line addition to kAdjustmentSpecs; it lands
 // in the tab that adjustTabFor() picks.
-inline View buildAdjustPane() {
+inline View buildAdjustPane(App &app) {
   View adjustPane;
   adjustPane.style.width = Size::full();
   adjustPane.style.direction = FlexDirection::Column;
   adjustPane.style.gap = 12.0f;
-  adjustPane.style.display = std::function<Display()>([] {
-    return state.ui.activeActivity == kAdjustActivity ? Display::Flex
+  adjustPane.style.display = std::function<Display()>([&app] {
+    return app.state.ui.activeActivity == kAdjustActivity ? Display::Flex
                                                    : Display::None;
   });
 
-  adjustPane.addChild(buildAdjustTabBar());
+  adjustPane.addChild(buildAdjustTabBar(app.state));
 
   // One column per tab, each shown only while its tab is selected.
   std::array<View, static_cast<size_t>(AdjustTab::Count)> pages;
@@ -97,7 +94,7 @@ inline View buildAdjustPane() {
     pages[i].style.direction = FlexDirection::Column;
     pages[i].style.gap = 16.0f;
     pages[i].style.display = std::function<Display()>(
-        [tab] { return gAdjustTab == tab ? Display::Flex : Display::None; });
+        [tab, &app] { return app.state.ui.adjustTab == tab ? Display::Flex : Display::None; });
   }
   auto page = [&](AdjustTab t) -> View & {
     return pages[static_cast<size_t>(t)];
@@ -105,8 +102,8 @@ inline View buildAdjustPane() {
 
   page(AdjustTab::Tone)
       .addChild(sidebarButton(
-          "Auto Tone (A)", [] { controller.editor.autoTone(); }, {}, false,
-          [] { return state.editor.source != nullptr && !state.editor.dragging; }));
+          "Auto Tone (A)", [&app] { app.controller.editor.autoTone(); }, {}, false,
+          [&app] { return app.state.editor.source != nullptr && !app.state.editor.dragging; }));
 
   bool pastGreyscale = false;
   for (const auto &spec : kAdjustmentSpecs) {
@@ -123,10 +120,10 @@ inline View buildAdjustPane() {
     if (spec.id == AdjId::Temperature)
       dst.addChild(sidebarButton(
           "Pick White Balance (W)",
-          [] { controller.editor.toggleWbPicker(); },
-          [] { return controller.editor.wbPickerActive(); }, false,
-          [] { return state.editor.image != nullptr && !state.editor.dragging; }));
-    dst.addChild(buildAdjustmentSlider(spec));
+          [&app] { app.controller.editor.toggleWbPicker(); },
+          [&app] { return app.controller.editor.wbPickerActive(); }, false,
+          [&app] { return app.state.editor.image != nullptr && !app.state.editor.dragging; }));
+    dst.addChild(buildAdjustmentSlider(app, spec));
   }
 
   for (auto &p : pages)

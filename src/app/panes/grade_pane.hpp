@@ -10,6 +10,7 @@
 #include "liteui.hpp" // View, Text, Size, FlexDirection, Justify, Align,
                       // FontWeight, Display, Color
 
+#include "app/app.hpp" // App
 #include "app/widgets/color_ui.hpp"  // buildGradeThreeWay, buildGradeSingle,
                              // gradeRangeName, kGradeTabW
 #include "app/controller/controller.hpp" // controller.ui, controller.look
@@ -22,13 +23,13 @@
 
 // -- "Color Grade" pane: 3-way / single-range color wheels (Shadows,
 // Midtones, Highlights, Global) plus shared Blending and Balance sliders.
-inline View buildGradePane() {
+inline View buildGradePane(App &app) {
   View gradePane;
   gradePane.style.width = Size::full();
   gradePane.style.direction = FlexDirection::Column;
   gradePane.style.gap = 10.0f;
-  gradePane.style.display = std::function<Display()>([] {
-    return state.ui.activeActivity == kColorGradingActivity ? Display::Flex
+  gradePane.style.display = std::function<Display()>([&app] {
+    return app.state.ui.activeActivity == kColorGradingActivity ? Display::Flex
                                                          : Display::None;
   });
 
@@ -47,21 +48,21 @@ inline View buildGradePane() {
     tab.style.justifyContent = Justify::Center;
     tab.style.alignItems = Align::Center;
     tab.style.hoverColor = kColorActivityHover;
-    tab.style.backgroundColor = std::function<Color()>([m]() -> Color {
-      return state.ui.grade.mode == m ? kColorDropdownRowHover
+    tab.style.backgroundColor = std::function<Color()>([m, &app]() -> Color {
+      return app.state.ui.grade.mode == m ? kColorDropdownRowHover
                                      : kColorActivityBarBg;
     });
     tab.style.borderWidth = std::function<float()>(
-        [m] { return state.ui.grade.mode == m ? 1.0f : 0.0f; });
+        [m, &app] { return app.state.ui.grade.mode == m ? 1.0f : 0.0f; });
     tab.style.borderColor = kColorDividerHover;
-    tab.onClick = [m] { controller.ui.setGradeMode(m); };
+    tab.onClick = [m, &app] { app.controller.ui.setGradeMode(m); };
 
     Text tabText;
-    tabText.label = std::function<std::string()>([m]() -> std::string {
+    tabText.label = std::function<std::string()>([m, &app]() -> std::string {
       static const char *const names[5] = {"3-Way", "Shad", "Mid", "High",
                                            "Glob"};
       std::string name = names[m];
-      if (m > 0 && !state.editor.adjust.grade().wheel[m - 1].neutral())
+      if (m > 0 && !app.state.editor.adjust.grade().wheel[m - 1].neutral())
         name += "\u2022";
       return name;
     });
@@ -75,10 +76,10 @@ inline View buildGradePane() {
 
   // H:13 S:72 L:+1 for the wheel touched last
   Text gradeReadout;
-  gradeReadout.label = std::function<std::string()>([]() -> std::string {
+  gradeReadout.label = std::function<std::string()>([&app]() -> std::string {
     const int r =
-        state.ui.grade.mode > 0 ? state.ui.grade.mode - 1 : state.ui.grade.active;
-    const GradeWheel &w = state.editor.adjust.grade().wheel[r];
+        app.state.ui.grade.mode > 0 ? app.state.ui.grade.mode - 1 : app.state.ui.grade.active;
+    const GradeWheel &w = app.state.editor.adjust.grade().wheel[r];
     char buf[64];
     std::snprintf(buf, sizeof buf, "%s   H:%d S:%d L:%+d", gradeRangeName(r),
                   static_cast<int>(std::lround(w.hue)),
@@ -91,47 +92,47 @@ inline View buildGradePane() {
   gradePane.addChild(std::move(gradeReadout));
 
   // One body per mode; only the selected one is displayed.
-  auto modeBody = [](int m, View body) {
-    body.style.display = std::function<Display()>([m] {
-      return state.ui.grade.mode == m ? Display::Flex : Display::None;
+  auto modeBody = [&app](int m, View body) {
+    body.style.display = std::function<Display()>([m, &app] {
+      return app.state.ui.grade.mode == m ? Display::Flex : Display::None;
     });
     return body;
   };
-  gradePane.addChild(modeBody(0, buildGradeThreeWay()));
+  gradePane.addChild(modeBody(0, buildGradeThreeWay(app)));
   for (int m = 1; m <= 4; ++m)
-    gradePane.addChild(modeBody(m, buildGradeSingle(m - 1)));
+    gradePane.addChild(modeBody(m, buildGradeSingle(app, m - 1)));
 
   // Blending / Balance, shared by every mode.
   SliderSpec blending;
   blending.name = "Blending";
   blending.lo = 0;
   blending.hi = 100;
-  blending.get = [] { return state.editor.adjust.grade().blending; };
-  blending.set = [](float v) {
-    controller.look.editGrade([&](ColorGrade &g) { g.blending = std::round(v); }, 16);
+  blending.get = [&app] { return app.state.editor.adjust.grade().blending; };
+  blending.set = [&app](float v) {
+    app.controller.look.editGrade([&](ColorGrade &g) { g.blending = std::round(v); }, 16);
   };
   blending.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
-  blending.onEnd = [] { controller.look.endGradeEdit(); };
-  gradePane.addChild(buildSliderRow(blending));
+  blending.onEnd = [&app] { app.controller.look.endGradeEdit(); };
+  gradePane.addChild(buildSliderRow(app, blending));
 
   SliderSpec balance = blending;
   balance.name = "Balance";
   balance.lo = -100;
   balance.hi = 100;
-  balance.get = [] { return state.editor.adjust.grade().balance; };
-  balance.set = [](float v) {
-    controller.look.editGrade([&](ColorGrade &g) { g.balance = std::round(v); }, 17);
+  balance.get = [&app] { return app.state.editor.adjust.grade().balance; };
+  balance.set = [&app](float v) {
+    app.controller.look.editGrade([&](ColorGrade &g) { g.balance = std::round(v); }, 17);
   };
   balance.format = [](float v) {
     const int i = static_cast<int>(std::lround(v));
     return i > 0 ? "+" + std::to_string(i) : std::to_string(i);
   };
-  gradePane.addChild(buildSliderRow(balance));
+  gradePane.addChild(buildSliderRow(app, balance));
 
   gradePane.addChild(sidebarButton("Reset Color Grading",
-                                    [] { controller.look.resetColorGrade(); }));
+                                    [&app] { app.controller.look.resetColorGrade(); }));
 
   return gradePane;
 }

@@ -7,12 +7,13 @@
 
 #include "liteui.hpp"             // View, Size, Cursor, CanvasContext, Color
 
+#include "app/app.hpp" // App
 #include "app/constants/layout.hpp" // kCurvePadPx, kCurvePointPx
 #include "app/constants/theme.hpp" // kColorDividerHover, kColorWhite
 #include "app/widgets/curve_editor.hpp"   // curveChannelColor
 #include "app/state/state.hpp"
 #include "app/masks/mask_effects.hpp"   // kMaskCurveSizePx, kMaskCtlCurve
-#include "app/masks/mask_curve_geom.hpp" // mcPlotPx, mcFromLocal, mcToLocal, mcHit,
+#include "app/shared/mask_curve_geom.hpp" // mcPlotPx, mcFromLocal, mcToLocal, mcHit,
                                   // maskCurveCopy
 #include "app/masks/masks.hpp"          // selMask, selectedMask
 #include "app/controller/controller.hpp" // controller.mask (curve press / drag)
@@ -22,7 +23,7 @@
                                   // curveRemove, curveToLut, identityCurve
 #include "engine/mask/mask.hpp"          // Mask (.curves)
 
-inline void paintMaskCurve(CanvasContext &ctx) {
+inline void paintMaskCurve(State &state, CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
   const float pad = kCurvePadPx, plot = mcPlotPx();
   ctx.setFillColor(Color{34, 34, 38, 255});
@@ -45,7 +46,7 @@ inline void paintMaskCurve(CanvasContext &ctx) {
   ctx.lineTo(pad + plot, pad);
   ctx.stroke();
 
-  const Mask *m = selectedMask();
+  const Mask *m = selectedMask(state);
   if (!m)
     return;
   auto strokeCurve = [&](CurveChannel ch, uint8_t alpha, float width) {
@@ -86,23 +87,23 @@ inline void paintMaskCurve(CanvasContext &ctx) {
   }
 }
 
-inline View buildMaskCurveCanvas() {
+inline View buildMaskCurveCanvas(App &app) {
   View c;
   c.isCanvas = true;
   c.style.width = Size::pixel(kMaskCurveSizePx);
   c.style.height = Size::pixel(kMaskCurveSizePx);
   c.style.flexShrink = 0;
-  c.onPaint = [](CanvasContext &ctx) { paintMaskCurve(ctx); };
-  c.canvasDamage = pollDamage([] {
+  c.onPaint = [&app](CanvasContext &ctx) { paintMaskCurve(app.state, ctx); };
+  c.canvasDamage = pollDamage(app, [&app] {
     // Repaint on any edit (the version moves with every change, undo and
     // redo too), a different mask / tab, or a UI-only change (channel,
     // selected point).
     static uint64_t lastVer = ~0ull;
     static int lastSel = -2, lastTabs = -2;
-    const uint64_t ver = state.editor.adjust.version();
-    const int sel = selMask();
-    const int tabs = state.ui.maskTab * 10 + state.ui.maskFx;
-    const bool ui = controller.ui.consumeMaskCurveUiDirty();
+    const uint64_t ver = app.state.editor.adjust.version();
+    const int sel = selMask(app.state);
+    const int tabs = app.state.ui.maskTab * 10 + app.state.ui.maskFx;
+    const bool ui = app.controller.ui.consumeMaskCurveUiDirty();
     if (ver == lastVer && sel == lastSel && tabs == lastTabs && !ui)
       return false;
     lastVer = ver;
@@ -110,10 +111,10 @@ inline View buildMaskCurveCanvas() {
     lastTabs = tabs;
     return true;
   });
-  bindDrag(
-      c, [](float lx, float ly) { controller.mask.maskCurvePress(lx, ly); },
-      [](float lx, float ly) { controller.mask.maskCurveDrag(lx, ly); }, [] { controller.mask.maskCurveEnd(); },
-      [](float lx, float ly) { controller.mask.maskCurveRightPress(lx, ly); },
+  bindDrag(app, 
+      c, [&app](float lx, float ly) { app.controller.mask.maskCurvePress(lx, ly); },
+      [&app](float lx, float ly) { app.controller.mask.maskCurveDrag(lx, ly); }, [&app] { app.controller.mask.maskCurveEnd(); },
+      [&app](float lx, float ly) { app.controller.mask.maskCurveRightPress(lx, ly); },
       Cursor::Crosshair);
   return c;
 }

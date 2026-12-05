@@ -13,6 +13,7 @@
 #include <utility>    // std::move
 #include <vector>     // std::vector<Activity>
 
+#include "app/app.hpp"
 #include "app/app_all.hpp"
 #include "app/constants/activity.hpp" // Activity, kAdjustActivity, kColorGradingActivity,
     // kColorMixActivity, kCropActivity, kCurveActivity,
@@ -24,27 +25,30 @@
 int main() {
   verifyAdjustmentSpecs();
   LiteUI ui("Literoom", -1, -1, /*hideTitlebar=*/true);
+  // Owns the state, the workers and the controller. Declared AFTER the window
+  // so it is destroyed BEFORE it: the worker threads are joined (a decode
+  // still running is waited out) before the window their notify callback
+  // captured goes away.
+  App app;
   // Zoom is in device pixels (100% = one image pixel per physical pixel), so
   // the display scale must be known before the first layout and follow the
   // window between monitors. The handler runs before LiteUI relayouts and
   // repaints.
-  controller.editor.setDpr(ui.contentScale());
+  app.controller.editor.setDpr(ui.contentScale());
   ui.setScaleChangedHandler(
-      [&ui] { controller.editor.setDpr(ui.contentScale()); });
+      [&ui, &app] { app.controller.editor.setDpr(ui.contentScale()); });
   // A finished background job wakes the (otherwise sleeping) event loop.
-  workers().setNotify([&ui] { ui.wake(); });
+  app.workers.setNotify([&ui] { ui.wake(); });
   // Once per poll (after every event, interval tick and wake), before any
   // canvas is polled: collect finished jobs and run the deferred recompute.
   // What this invalidates is drained in the same pass. Repaint requests from
   // other threads need no wiring: LiteUI wakes itself for a canvas's damage.
-  ui.setPollHandler([] {
-    pumpFrame();
-    controller.library.collectThumbJobs();
+  ui.setPollHandler([&app] {
+    pumpFrame(app);
+    app.controller.library.collectThumbJobs();
   });
-  // Joins every worker thread when main() is left, before `ui` is destroyed.
-  const WorkersShutdownGuard workersGuard;
 
-  installShortcuts(ui);
+  installShortcuts(app, ui);
 
   const std::vector<Activity> activities = {
       {kInfoActivity, "Info", "I"},
@@ -69,10 +73,10 @@ int main() {
   root.style.backgroundColor = kColorRootBg;
 
   // The titlebar hides its menus itself while no image is open.
-  root.addChild(buildTitlebar(ui));
+  root.addChild(buildTitlebar(app, ui));
 
   // No image: the placeholder fills everything under the titlebar.
-  root.addChild(buildNoImagePlaceholder());
+  root.addChild(buildNoImagePlaceholder(app));
 
   // Workspace: activity bar, sidebar, divider, canvas viewport.
   // Only shown while an image is open.
@@ -82,36 +86,35 @@ int main() {
   workspace.style.width = Size::full();
   workspace.style.flexGrow = 1;
   workspace.style.display = std::function<Display()>(
-      [] { return state.editor.image ? Display::Flex : Display::None; });
+      [&app] { return app.state.editor.image ? Display::Flex : Display::None; });
   // Clicking anywhere in the workspace that isn't itself a button
   // (e.g. the canvas, or blank sidebar space) closes an open menu too.
-  workspace.onPointerDown = [](PointerEvent &e) {
+  workspace.onPointerDown = [&app](PointerEvent &e) {
     if (e.button == MouseButton::Left)
-      controller.ui.closeMenus();
+      app.controller.ui.closeMenus();
   };
 
-  workspace.addChild(buildActivityBar(activities));
+  workspace.addChild(buildActivityBar(app, activities));
 
   // The selected mask's editor is built together with the Masks pane (in the
   // sidebar) but lives in the right-hand panel, added below.
   View maskEditor;
-  workspace.addChild(buildSidebar(activities, maskEditor));
-  workspace.addChild(buildSidebarDivider());
-  workspace.addChild(buildCenterColumn());
-  addMaskPanel(workspace, std::move(maskEditor));
+  workspace.addChild(buildSidebar(app, activities, maskEditor));
+  workspace.addChild(buildSidebarDivider(app));
+  workspace.addChild(buildCenterColumn(app));
+  addMaskPanel(app, workspace, std::move(maskEditor));
 
   root.addChild(std::move(workspace));
 
-  View statusBar = buildStatusBar();
+  View statusBar = buildStatusBar(app);
   statusBar.style.display = std::function<Display()>(
-      [] { return state.editor.image ? Display::Flex : Display::None; });
+      [&app] { return app.state.editor.image ? Display::Flex : Display::None; });
   root.addChild(std::move(statusBar));
 
   applyClickCursors(root);
   ui.setRoot(std::move(root));
   ui.run();
-  controller.editor.flushSidecar(); // edits made since the last autosave
-  // workersGuard joins the worker threads as main() returns, before `ui` is
-  // destroyed (a decode still running is waited out).
+  app.controller.editor.flushSidecar(); // edits made since the last autosave
+  // `app` is destroyed as main() returns, before `ui`: see above.
   return 0;
 }

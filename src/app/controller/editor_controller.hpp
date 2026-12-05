@@ -20,17 +20,17 @@
 
 #include "app/constants/activity.hpp" // kAdjustActivity, kCropActivity
 #include "app/constants/layout.hpp" // kCropHitPx, kCropMinPx
-#include "app/canvas/canvas_view.hpp"      // ViewGeo, ViewThumb, viewThumb, kViewPad,
+#include "app/shared/view_geo.hpp"          // ViewGeo, ViewThumb, viewThumb, kViewPad,
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
-#include "app/widgets/filmstrip.hpp"        // starsText, kLabelDisplay
+#include "app/shared/film_list.hpp"          // starsText, kLabelDisplay
 #include "app/runtime/lut_queries.hpp"         // dropLutCache, noteLutProblem,
                                     // backUpIgnoredSidecar
 #include "app/runtime/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
-#include "app/state/state.hpp"      // state
+#include "app/state/state.hpp"      // State
 #include "app/runtime/sync_busy.hpp"        // syncBusy
-#include "app/runtime/workers.hpp"          // workers()
+#include "app/runtime/workers.hpp"          // Workers
 #include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
 #include "engine/core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
 #include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,
@@ -64,13 +64,15 @@
 
 class EditorController {
 public:
-  explicit EditorController(LibraryController &library) : library_(library) {}
+  EditorController(State &state, Workers &workers, LibraryController &library,
+                   UiController &ui)
+      : state_(state), workers_(workers), library_(library), ui_(ui) {}
 
   // ---------------- Queries ----------------
 
-  bool hasPicture() const { return state.editor.original != nullptr; }
-  bool canUndo() const { return state.editor.adjust.canUndo(); }
-  bool canRedo() const { return state.editor.adjust.canRedo(); }
+  bool hasPicture() const { return state_.editor.original != nullptr; }
+  bool canUndo() const { return state_.editor.adjust.canUndo(); }
+  bool canRedo() const { return state_.editor.adjust.canRedo(); }
 
   // True when the committed orientation / angle / corner mode / crop has not
   // been built into oriented / rotated / source yet. Mirrors syncSource's own
@@ -79,8 +81,8 @@ public:
   // invariant that one implies the other, means a bug elsewhere costs one
   // wasted resubmit instead of adopting a stale in-flight job.
   bool geometryDirty() const {
-    const EditorState &e = state.editor;
-    if (workers().geometry.outstanding())
+    const EditorState &e = state_.editor;
+    if (workers_.geometry.outstanding())
       return true;
     if (!e.oriented || !e.rotated)
       return true;
@@ -102,7 +104,7 @@ public:
   // measures against them (a second rotate, Apply Crop, the white-balance
   // picker) would compute from stale sizes. Those are ignored while this is
   // true; their buttons are dimmed to match.
-  bool geometryBusy() const { return workers().geometry.outstanding(); }
+  bool geometryBusy() const { return workers_.geometry.outstanding(); }
 
   // ---------------- Opening a picture ----------------
 
@@ -110,9 +112,9 @@ public:
   // the picture already open (same pixels, no decode). On a failed decode the
   // picture still open is left untouched and the status says what happened.
   void adoptDecoded(DecodeWorker::Result &&r) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!r.image) {
-      UiController::setStatus("Couldn't open " + pictureLabel(r.path) + ": " +
+      ui_.setStatus("Couldn't open " + pictureLabel(r.path) + ": " +
                     (r.error.empty() ? std::string("unsupported or damaged image")
                                      : r.error),
                 true);
@@ -121,16 +123,16 @@ public:
       return;
     }
     e.wbPicking = false;           // a new picture: the picker must be armed again
-    UiController::resetForNewPicture(); // selections of the previous picture
-    UiController::clearStatus();
+    ui_.resetForNewPicture(); // selections of the previous picture
+    ui_.clearStatus();
     flushSidecar();                // the picture being replaced keeps its latest edits
     library_.leaveOpenPicture();   // ...and its filmstrip thumbnail shows them
 
     // Anything still in flight belongs to the previous picture; its result
     // must never be adopted over the new one.
-    workers().render.invalidate();
-    workers().geometry.invalidate();
-    workers().segment.invalidate();
+    workers_.render.invalidate();
+    workers_.geometry.invalidate();
+    workers_.segment.invalidate();
     e.mask.objPending = {};
     ++e.imageSerial;
 
@@ -157,7 +159,7 @@ public:
 
   // Non-blocking; polled once per frame from pump().
   void collectDecodeJob() {
-    if (auto r = workers().decode.collect())
+    if (auto r = workers_.decode.collect())
       adoptDecoded(std::move(*r));
   }
 
@@ -178,7 +180,7 @@ public:
     collectSyncJob();     // a finished Sync Settings / batch rating, if any
     autosaveSidecar();    // a finished change, once the mouse is released
 
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.adjustDirty)
       return;
     e.adjustDirty = false;
@@ -195,21 +197,21 @@ public:
   // A drag starts (or continues) on the preview path. A full-resolution render
   // still in flight would be for values the drag is about to change, so drop it.
   void beginDrag(bool isAngle) {
-    if (!state.editor.dragging)
-      workers().render.invalidate();
-    state.editor.dragging = true; // recompute + paint switch to the preview path
-    state.editor.dragIsAngle = isAngle;
+    if (!state_.editor.dragging)
+      workers_.render.invalidate();
+    state_.editor.dragging = true; // recompute + paint switch to the preview path
+    state_.editor.dragIsAngle = isAngle;
   }
 
   // The drag ended: leave the preview path and ask for one full-resolution
   // render (deferred to the next pump(), like any other adjustment change).
   // The caller ends its own edit first (adjust.endCurveEdit() etc.).
   void endDrag() {
-    if (!state.editor.dragging)
+    if (!state_.editor.dragging)
       return;
-    state.editor.dragging = false;
-    state.editor.dragIsAngle = false;
-    state.editor.adjustDirty = true;
+    state_.editor.dragging = false;
+    state_.editor.dragIsAngle = false;
+    state_.editor.adjustDirty = true;
   }
 
   // ---------------- Slider edits ----------------
@@ -217,7 +219,7 @@ public:
   // The Adjust pane's slider setter: records `v` as the new value of `id`
   // (one undo step per drag; see AdjustmentSet::set). Only records it: the
   // recompute is asked for by sliderMoved() and done by pump().
-  void setAdjustment(AdjId id, float v) { state.editor.adjust.set(id, v); }
+  void setAdjustment(AdjId id, float v) { state_.editor.adjust.set(id, v); }
 
   // A slider thumb moved (after its setter ran). A slider that only changes a
   // tool setting (`affectsPixels` false: brush size...) just repaints, since an
@@ -226,24 +228,24 @@ public:
   // so it stays fast however often the drag fires.
   void sliderMoved(bool affectsPixels, bool isAngle) {
     if (!affectsPixels) {
-      state.editor.invalidate();
+      state_.editor.invalidate();
       return;
     }
     beginDrag(isAngle);
-    state.editor.adjustDirty = true;
+    state_.editor.adjustDirty = true;
   }
 
   // Asks for a repaint without a recompute (an overlay or handle moved).
-  void repaint() { state.editor.invalidate(); }
+  void repaint() { state_.editor.invalidate(); }
 
   // The edits changed outside a slider drag (a wheel, a toggle): asks for a
   // recompute through the normal, drag-safe path before the next frame paints.
-  void adjustChanged() { state.editor.adjustDirty = true; }
+  void adjustChanged() { state_.editor.adjustDirty = true; }
 
   // The canvas was laid out at w x h (every relayout, window resize included).
   void setViewSize(float w, float h) {
-    state.editor.view.w = w;
-    state.editor.view.h = h;
+    state_.editor.view.w = w;
+    state_.editor.view.h = h;
     viewGeo(); // keep the scroll offsets in range
   }
 
@@ -254,7 +256,7 @@ public:
   // dropBeforeView() runs. Only the Before / Split views need it, so a picture
   // that is never compared never pays for the copy.
   std::shared_ptr<CanvasImage> beforeImage() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.source)
       return nullptr;
     const bool same = !e.beforeViewOf.owner_before(e.source) &&
@@ -267,8 +269,8 @@ public:
   }
 
   void dropBeforeView() {
-    state.editor.beforeView.reset();
-    state.editor.beforeViewOf.reset();
+    state_.editor.beforeView.reset();
+    state_.editor.beforeViewOf.reset();
   }
 
   // ---------------- Pipeline: the shown picture ----------------
@@ -281,19 +283,19 @@ public:
   //  * Deferred (adjustment-only changes on a picture with a preview base):
   //    render the cheap preview now so the picture updates at once, and let the
   //    render worker produce the full-resolution `image` in the background.
-  //    The canvas keeps showing the preview (showPreview()) until it arrives.
+  //    The canvas keeps showing the preview (showPreview(state_, workers_)) until it arrives.
   //  * Synchronous (everything else): small pictures, where the pass is faster
   //    than the hand-off, and any change that alters the picture's geometry,
   //    because then source, image, the document size and the crop selection
   //    must all change together. Orient / straighten / crop of a LARGE picture
   //    go to the geometry worker instead of blocking here.
   void refreshImage() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original)
       return;
-    UiController::clearStatus(); // the image is about to change: an old message is stale
+    ui_.clearStatus(); // the image is about to change: an old message is stale
     e.colorNoticePending = false;
-    workers().render.invalidate(); // whatever was in flight is now out of date
+    workers_.render.invalidate(); // whatever was in flight is now out of date
 
     // submit() replaces whatever is in flight, so this is safe to call every
     // time (geometryDirty() already folds in "a job is running").
@@ -310,7 +312,7 @@ public:
                           e.image->height == e.source->height;
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
-      workers().render.submit(
+      workers_.render.submit(
           RenderJob{e.source, e.adjust.buildRenderParams()});
       return;
     }
@@ -325,7 +327,7 @@ public:
   // `image` (and so the document size, export and the info labels) is left
   // alone until the drag ends.
   void refreshPreview() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.previewBase)
       return;
     e.previewImage = renderAdjusted(e.adjust, *e.previewBase);
@@ -338,7 +340,7 @@ public:
   // size the full-resolution result will have (previewDocW / H). The
   // full-resolution turn runs once, when the drag ends.
   void refreshAnglePreview() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.orientedPreview || !e.oriented)
       return;
     const float a = e.adjust.angle();
@@ -355,20 +357,20 @@ public:
   // Non-blocking; polled once per frame from pump().
   void collectFullRender() {
     try {
-      if (auto r = workers().render.collect())
+      if (auto r = workers_.render.collect())
         adoptFullRender(std::move(*r));
     } catch (const std::exception &ex) {
-      UiController::setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
+      ui_.setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
     }
   }
 
   // Blocking: makes `image` current. For the few places that need the real
   // pixels NOW (export). Throws if the render was cancelled or failed.
   void finishFullRender() {
-    if (!workers().render.outstanding())
+    if (!workers_.render.outstanding())
       return;
 
-    auto result = workers().render.waitForLatest();
+    auto result = workers_.render.waitForLatest();
 
     switch (result.status) {
     case RenderWorker::WaitStatus::completed:
@@ -394,20 +396,20 @@ public:
   // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
 
   void submitGeometryJob() {
-    const EditorState &e = state.editor;
-    workers().geometry.submit(GeometryJob{
+    const EditorState &e = state_.editor;
+    workers_.geometry.submit(GeometryJob{
         e.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
         e.adjust.crop(), e.adjust.buildRenderParams()});
-    UiController::setStatus("Applying changes...", /*isError=*/false);
+    ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
   // Non-blocking; polled once per frame from pump().
   void collectGeometryJob() {
     try {
-      if (auto r = workers().geometry.collect())
+      if (auto r = workers_.geometry.collect())
         adoptGeometryBundle(std::move(*r));
     } catch (const std::exception &ex) {
-      UiController::setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
+      ui_.setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
     }
   }
 
@@ -415,10 +417,10 @@ public:
   // place that needs the real pixels NOW (export). Throws like
   // finishFullRender().
   void finishGeometryJob() {
-    if (!workers().geometry.outstanding())
+    if (!workers_.geometry.outstanding())
       return;
 
-    auto result = workers().geometry.waitForLatest();
+    auto result = workers_.geometry.waitForLatest();
 
     switch (result.status) {
     case GeometryWorker::WaitStatus::completed:
@@ -449,7 +451,7 @@ public:
   // Also re-seeds the crop selection, since the picture it is measured against
   // just changed size.
   void syncSource(bool force) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original)
       return;
     const CropRect crop = e.adjust.crop();
@@ -486,34 +488,34 @@ public:
   // ---------------- History ----------------
 
   void undo() {
-    if (!state.editor.adjust.canUndo())
+    if (!state_.editor.adjust.canUndo())
       return;
-    state.editor.adjust.undo();
-    UiController::dropCurveSelections(); // the curves may be different ones now
+    state_.editor.adjust.undo();
+    ui_.dropCurveSelections(); // the curves may be different ones now
     refreshImage();
   }
 
   void redo() {
-    if (!state.editor.adjust.canRedo())
+    if (!state_.editor.adjust.canRedo())
       return;
-    state.editor.adjust.redo();
-    UiController::dropCurveSelections();
+    state_.editor.adjust.redo();
+    ui_.dropCurveSelections();
     refreshImage();
   }
 
   // History panel: row r shows step (n - 1 - r), newest at the top and the
   // untouched picture at the bottom. n means "no such step".
   size_t historyStepForRow(size_t r) const {
-    const size_t n = state.editor.adjust.historySize();
+    const size_t n = state_.editor.adjust.historySize();
     return r < n ? n - 1 - r : n;
   }
 
   void jumpToHistory(size_t step) {
-    if (state.editor.dragging || step >= state.editor.adjust.historySize() ||
-        step == state.editor.adjust.historyIndex())
+    if (state_.editor.dragging || step >= state_.editor.adjust.historySize() ||
+        step == state_.editor.adjust.historyIndex())
       return;
-    state.editor.adjust.goToHistory(step);
-    UiController::dropCurveSelections();
+    state_.editor.adjust.goToHistory(step);
+    ui_.dropCurveSelections();
     refreshImage(); // same follow-up as undo() / redo()
   }
 
@@ -522,7 +524,7 @@ public:
   // One undo step. `rotated` is what crops are measured against, so its size is
   // the (W, H) geoStep needs.
   void applyGeoOp(GeoOp op) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original || !e.rotated || geometryBusy())
       return;
     Orient o = e.adjust.orient();
@@ -537,7 +539,7 @@ public:
   // Undoes every 90-degree turn and flip in one step (the crop follows, staying
   // on the same part of the picture; the straighten angle is kept).
   void resetOrientation() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original || !e.rotated || geometryBusy() ||
         e.adjust.orient().identity())
       return;
@@ -556,27 +558,27 @@ public:
   // Slider drag: one undo step per drag. Only records the value; the resample
   // is deferred to pump(), once per frame.
   void setAngleFromSlider(float deg) {
-    state.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/true);
+    state_.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/true);
   }
 
   // A discrete change (nudge button / reset): its own undo step, resampled at
   // full resolution on the next frame.
   void setAngleDiscrete(float deg) {
-    if (!state.editor.original)
+    if (!state_.editor.original)
       return;
-    state.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
-    state.editor.adjustDirty = true;
+    state_.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
+    state_.editor.adjustDirty = true;
   }
 
   void nudgeAngle(float delta) {
-    setAngleDiscrete(state.editor.adjust.angle() + delta);
+    setAngleDiscrete(state_.editor.adjust.angle() + delta);
   }
 
   void setCornerMode(bool expand) {
-    if (!state.editor.original)
+    if (!state_.editor.original)
       return;
-    state.editor.adjust.setExpand(expand);
-    state.editor.adjustDirty = true;
+    state_.editor.adjust.setExpand(expand);
+    state_.editor.adjustDirty = true;
   }
 
   // ---------------- Crop ----------------
@@ -584,13 +586,13 @@ public:
   // The Crop pane is open on a shown picture: the selection is visible and
   // editable.
   bool cropToolActive() const {
-    return state.ui.activeActivity == kCropActivity &&
-           state.editor.image != nullptr;
+    return state_.ui.activeActivity == kCropActivity &&
+           state_.editor.image != nullptr;
   }
 
   // Width / height ratio the selection is locked to, or 0 for free-form.
   float cropAspect() const {
-    const EditorState &e = state.editor;
+    const EditorState &e = state_.editor;
     const float ratio = kCropAspects[e.crop.aspectIdx].ratio;
     if (ratio >= 0.0f)
       return ratio;
@@ -601,14 +603,14 @@ public:
   }
 
   void setCropAspect(size_t idx) {
-    state.editor.crop.aspectIdx = idx;
+    state_.editor.crop.aspectIdx = idx;
     cropFitToAspect();
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // Selection = the whole picture being cropped (then fitted to the aspect lock).
   void resetCropSelection() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     CropUi &c = e.crop;
     c.l = 0.0f;
     c.t = 0.0f;
@@ -621,8 +623,8 @@ public:
   // Which part of the selection is under (px, py) (picture coordinates)?
   // Returns kEdge* bits for a handle, kEdgeMove for the interior, 0 for none.
   int cropHitTest(float px, float py) const {
-    const CropUi &c = state.editor.crop;
-    const float tol = kCropHitPx / state.editor.zoom;
+    const CropUi &c = state_.editor.crop;
+    const float tol = kCropHitPx / state_.editor.zoom;
     const bool inX = px >= c.l - tol && px <= c.r + tol;
     const bool inY = py >= c.t - tol && py <= c.b + tol;
     int m = 0;
@@ -648,11 +650,11 @@ public:
   // Canvas mouse handlers. (lx, ly) are canvas-local screen px; dividing by the
   // zoom gives picture pixels.
   void cropPress(float lx, float ly) {
-    state.ui.openMenu = -1; // the canvas swallows presses that used to fall
+    state_.ui.openMenu = -1; // the canvas swallows presses that used to fall
                             // through to the workspace's "close menu" handler
     if (!cropToolActive())
       return;
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     CropUi &c = e.crop;
     const float px = std::clamp(lx / e.zoom, 0.0f, e.docWidth());
     const float py = std::clamp(ly / e.zoom, 0.0f, e.docHeight());
@@ -674,7 +676,7 @@ public:
   }
 
   void cropDrag(float lx, float ly) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     CropUi &c = e.crop;
     if (!cropToolActive() || c.drag == CropUi::Drag::None)
       return;
@@ -703,11 +705,11 @@ public:
   }
 
   // The pointer was released (or the press cancelled).
-  void cropRelease() { state.editor.crop.drag = CropUi::Drag::None; }
+  void cropRelease() { state_.editor.crop.drag = CropUi::Drag::None; }
 
   // Commits the current selection as the crop (one undo step).
   void applyCrop() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.source || geometryBusy())
       return;
     const CropUi &c = e.crop;
@@ -730,9 +732,9 @@ public:
 
   // Drops the committed crop, restoring the full original (one undo step).
   void removeCrop() {
-    if (geometryBusy() || state.editor.adjust.crop().empty())
+    if (geometryBusy() || state_.editor.adjust.crop().empty())
       return;
-    state.editor.adjust.setCrop(CropRect{});
+    state_.editor.adjust.setCrop(CropRect{});
     refreshImage();
   }
 
@@ -742,30 +744,30 @@ public:
   // does not change size, so the comparison is pixel for pixel.
 
   void toggleBefore() {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    state.editor.compare = state.editor.compare == CompareMode::Before
+    state_.editor.compare = state_.editor.compare == CompareMode::Before
                                ? CompareMode::Off
                                : CompareMode::Before;
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   void toggleSplit() {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return;
-    state.editor.compare = state.editor.compare == CompareMode::Split
+    state_.editor.compare = state_.editor.compare == CompareMode::Split
                                ? CompareMode::Off
                                : CompareMode::Split;
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // Dragging in the canvas moves the split line.
   void splitFromX(float localX) {
-    const float w = state.editor.docWidth() * state.editor.zoom;
+    const float w = state_.editor.docWidth() * state_.editor.zoom;
     if (w <= 0.0f)
       return;
-    state.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-    state.editor.invalidate();
+    state_.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
+    state_.editor.invalidate();
   }
 
   // ---------------- View: zoom, scroll, scrollbars ----------------
@@ -776,10 +778,10 @@ public:
   // Geometry of the view; also keeps the scroll offsets inside their range (the
   // picture can change size under us: crop, rotate, a new zoom).
   ViewGeo viewGeo(bool clampScroll = true) {
-    View2D &v = state.editor.view;
+    View2D &v = state_.editor.view;
     ViewGeo g;
-    g.W = state.editor.docWidth() * state.editor.zoom;
-    g.H = state.editor.docHeight() * state.editor.zoom;
+    g.W = state_.editor.docWidth() * state_.editor.zoom;
+    g.H = state_.editor.docHeight() * state_.editor.zoom;
     g.cw = g.W + 2.0f * kViewPad;
     g.ch = g.H + 2.0f * kViewPad;
     g.hbar = g.cw > v.w + 0.5f;
@@ -798,9 +800,9 @@ public:
   // The picture's top-left corner in canvas coordinates, on a whole device pixel
   // so a 100% picture is drawn pixel-exact at any display scale.
   void viewOrigin(const ViewGeo &g, float &ox, float &oy) const {
-    const float d = state.editor.dpr;
-    ox = std::round((g.baseX - state.editor.view.scrollX) * d) / d;
-    oy = std::round((g.baseY - state.editor.view.scrollY) * d) / d;
+    const float d = state_.editor.dpr;
+    ox = std::round((g.baseX - state_.editor.view.scrollX) * d) / d;
+    oy = std::round((g.baseY - state_.editor.view.scrollY) * d) / d;
   }
 
   // Canvas coordinates -> picture-local coordinates (what the crop, mask, picker
@@ -815,7 +817,7 @@ public:
   // Changes the display scale and / or the device-pixel zoom, keeping the
   // picture point under canvas position (ax, ay) where it is.
   void changeView(float newDpr, float newZoomDev, float ax, float ay) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     View2D &v = e.view;
     const bool have = e.image && e.zoom > 0.0f;
     float ix = 0, iy = 0; // picture-pixel point under the anchor
@@ -836,27 +838,27 @@ public:
   }
 
   void zoomAbout(float zoomDev, float ax, float ay) {
-    changeView(state.editor.dpr, zoomDev, ax, ay);
+    changeView(state_.editor.dpr, zoomDev, ax, ay);
   }
 
   // Zooms about the middle of the canvas (menus, buttons, shortcuts).
   void setZoom(float zoomDev) {
-    zoomAbout(zoomDev, state.editor.view.w / 2.0f, state.editor.view.h / 2.0f);
+    zoomAbout(zoomDev, state_.editor.view.w / 2.0f, state_.editor.view.h / 2.0f);
   }
 
   // The display scale changed (first known at startup, or the window moved to
   // another monitor): keep the same device zoom, so 100% stays 100%.
   void setDpr(float dpr) {
-    changeView(dpr, state.editor.zoomDev, state.editor.view.w / 2.0f,
-               state.editor.view.h / 2.0f);
+    changeView(dpr, state_.editor.zoomDev, state_.editor.view.w / 2.0f,
+               state_.editor.view.h / 2.0f);
   }
 
   // A press at canvas position (x, y): starts a scrollbar drag, or pages the
   // view when it lands on a track. Returns true if it landed on a bar.
   bool viewBarPress(float x, float y) {
-    if (!state.editor.image)
+    if (!state_.editor.image)
       return false;
-    View2D &v = state.editor.view;
+    View2D &v = state_.editor.view;
     const ViewGeo g = viewGeo();
     const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
     const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
@@ -869,7 +871,7 @@ public:
       } else {
         v.scrollY += (y < t.pos ? -availH : availH);
         viewGeo();
-        state.editor.invalidate();
+        state_.editor.invalidate();
       }
       return true;
     }
@@ -882,7 +884,7 @@ public:
       } else {
         v.scrollX += (x < t.pos ? -availW : availW);
         viewGeo();
-        state.editor.invalidate();
+        state_.editor.invalidate();
       }
       return true;
     }
@@ -890,7 +892,7 @@ public:
   }
 
   void viewPanBegin(float x, float y) {
-    View2D &v = state.editor.view;
+    View2D &v = state_.editor.view;
     v.drag = ViewDrag::Pan;
     v.dragX = x;
     v.dragY = y;
@@ -899,8 +901,8 @@ public:
   }
 
   void viewDragTo(float x, float y) {
-    View2D &v = state.editor.view;
-    if (!state.editor.image || v.drag == ViewDrag::None)
+    View2D &v = state_.editor.view;
+    if (!state_.editor.image || v.drag == ViewDrag::None)
       return;
     const ViewGeo g = viewGeo();
     const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
@@ -928,11 +930,11 @@ public:
       break;
     }
     viewGeo(); // clamp
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // The pointer was released (or the press cancelled).
-  void viewDragEnd() { state.editor.view.drag = ViewDrag::None; }
+  void viewDragEnd() { state_.editor.view.drag = ViewDrag::None; }
 
   // ---------------- Auto Tone ----------------
   // The Adjust pane's Auto Tone button, the A key and Image > Auto Tone. The
@@ -943,31 +945,31 @@ public:
   // its histogram would change every time this ran. Reading `source` makes the
   // answer the same whatever the sliders say, so pressing it twice is a no-op.
   void autoTone() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (e.dragging || !e.source)
       return;
     if (geometryBusy()) {
-      UiController::setStatus("Wait for the changes to finish applying", true);
+      ui_.setStatus("Wait for the changes to finish applying", true);
       return;
     }
     const histogram::Counts c = histogram::compute(e.source.get());
     const AutoTone at = solveAutoTone(c.l);
     if (at.status == AutoToneStatus::NoPixels) {
-      UiController::setStatus("Auto Tone: nothing to measure in this picture", true);
+      ui_.setStatus("Auto Tone: nothing to measure in this picture", true);
       return;
     }
     if (at.status == AutoToneStatus::Flat) {
-      UiController::setStatus("Auto Tone: this picture has almost no tonal range to adjust",
+      ui_.setStatus("Auto Tone: this picture has almost no tonal range to adjust",
                 true);
       return;
     }
     if (!e.adjust.setAutoTone(at.exposure, at.contrast, at.whites, at.blacks)) {
-      UiController::setStatus("Auto Tone: the tone is already set for this picture", false);
+      ui_.setStatus("Auto Tone: the tone is already set for this picture", false);
       return;
     }
     e.adjustDirty = true; // re-render through the normal (drag-safe) path
     e.invalidate();
-    UiController::setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
+    ui_.setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
                   signedInt(at.contrast) + ", Whites " + signedInt(at.whites) +
                   ", Blacks " + signedInt(at.blacks) +
                   (at.status == AutoToneStatus::Limited
@@ -982,18 +984,17 @@ public:
   // under the click and reporting the result.
 
   // Half-width of the square patch averaged around the click: 2 = 5 x 5 pixels,
-  // so one noisy pixel cannot decide the result. (Same value as kWbPatchRadius in
-  // the old app/wb_picker.hpp, which this replaced.)
+  // so one noisy pixel cannot decide the result.
   static constexpr int kWbPatchRadius = 2;
 
   // True while the picker is armed and still makes sense. It only works in the
   // Adjust pane on a shown picture, outside Before / After; once any of those
   // stops being true it disarms itself, so it can never wake up later.
   bool wbPickerActive() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.wbPicking)
       return false;
-    if (state.ui.activeActivity != kAdjustActivity || !e.image ||
+    if (state_.ui.activeActivity != kAdjustActivity || !e.image ||
         e.compare != CompareMode::Off) {
       e.wbPicking = false;
       return false;
@@ -1002,24 +1003,24 @@ public:
   }
 
   void toggleWbPicker() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (e.dragging)
       return;
     if (e.wbPicking) {
       e.wbPicking = false;
-      UiController::clearStatus();
+      ui_.clearStatus();
       e.invalidate();
       return;
     }
     if (!e.image)
       return;
     if (e.compare != CompareMode::Off) {
-      UiController::setStatus("Leave Before / After to pick a white balance", true);
+      ui_.setStatus("Leave Before / After to pick a white balance", true);
       return;
     }
-    state.ui.activeActivity = kAdjustActivity; // the picker lives in Adjust
+    state_.ui.activeActivity = kAdjustActivity; // the picker lives in Adjust
     e.wbPicking = true;
-    UiController::setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
+    ui_.setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
               false);
     e.invalidate();
   }
@@ -1027,11 +1028,11 @@ public:
   // Esc: disarms the picker if it is armed. Unlike toggleWbPicker it never
   // arms it, so Esc can always be sent safely.
   void cancelWbPicker() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.wbPicking)
       return;
     e.wbPicking = false;
-    UiController::clearStatus();
+    ui_.clearStatus();
     e.invalidate();
   }
 
@@ -1040,7 +1041,7 @@ public:
   // white balance. False if the point is outside the picture or the patch has no
   // visible pixel (straighten's empty corners).
   bool wbSampleSpot(float lx, float ly, float out[3]) const {
-    const EditorState &e = state.editor;
+    const EditorState &e = state_.editor;
     const float docW = e.docWidth(), docH = e.docHeight();
     const Image16 *src = e.source.get();
     if (!src || src->width <= 0 || src->height <= 0 || docW <= 0.0f ||
@@ -1085,7 +1086,7 @@ public:
     if (!wbPickerActive())
       return false;
     if (geometryBusy()) {
-      UiController::setStatus("Wait for the changes to finish applying", true);
+      ui_.setStatus("Wait for the changes to finish applying", true);
       return true;
     }
     float c[3];
@@ -1093,24 +1094,24 @@ public:
       return true;
     const WbPick pick = solveWhiteBalance(c[0], c[1], c[2]);
     if (pick.status == WbPickStatus::Clipped) {
-      UiController::setStatus(
+      ui_.setStatus(
           "That spot is clipped (pure white): pick a gray that is not blown out",
           true);
       return true;
     }
     if (!pick.usable()) {
-      UiController::setStatus("That spot is too dark to read a color: pick a brighter gray",
+      ui_.setStatus("That spot is too dark to read a color: pick a brighter gray",
                 true);
       return true;
     }
-    state.editor.wbPicking = false;
-    state.editor.invalidate();
-    if (!state.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
-      UiController::setStatus("White balance is already set for that spot", false);
+    state_.editor.wbPicking = false;
+    state_.editor.invalidate();
+    if (!state_.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
+      ui_.setStatus("White balance is already set for that spot", false);
       return true;
     }
-    state.editor.adjustDirty = true; // re-render through the normal path
-    UiController::setStatus("White balance: Temperature " + signedInt(pick.temperature) +
+    state_.editor.adjustDirty = true; // re-render through the normal path
+    ui_.setStatus("White balance: Temperature " + signedInt(pick.temperature) +
                   ", Tint " + signedInt(pick.tint) +
                   (pick.status == WbPickStatus::Limited
                        ? " (that spot cannot be made fully gray)"
@@ -1130,17 +1131,17 @@ public:
   // Saves the current edits as a snapshot named like the pane's field (or
   // "Snapshot <n>" when it is blank).
   void addSnapshot() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original)
       return;
     if (e.snapshots.size() >= kMaxSnapshots) {
-      UiController::setStatus("A picture holds at most " + std::to_string(kMaxSnapshots) +
+      ui_.setStatus("A picture holds at most " + std::to_string(kMaxSnapshots) +
                     " snapshots: delete one first",
                 true);
       return;
     }
     std::string name = sanitizeSnapshotName(
-        state.ui.names.snapshot ? state.ui.names.snapshot->text : std::string());
+        state_.ui.names.snapshot ? state_.ui.names.snapshot->text : std::string());
     if (name.empty())
       name = nextSnapshotName();
     NamedSnapshot s;
@@ -1151,53 +1152,53 @@ public:
     SnapshotList trial = e.snapshots;
     trial.push_back(s);
     if (sidecarSnapshotsToJson(trial).dump().size() > kSnapshotsMaxBytes) {
-      UiController::setStatus("Too many masks to keep another snapshot: delete one first",
+      ui_.setStatus("Too many masks to keep another snapshot: delete one first",
                 true);
       return;
     }
     e.snapshots = std::move(trial);
     e.snapshotsDirty = true; // autosave writes it
-    state.ui.snapshots.sel = static_cast<int>(e.snapshots.size()) - 1;
-    if (state.ui.names.snapshot) {
-      state.ui.names.snapshot->text.clear();
-      state.ui.names.snapshot->cursor = 0;
-      state.ui.names.snapshot->scrollOffset = 0.0f;
-      state.ui.names.snapshot->dirty = true;
+    state_.ui.snapshots.sel = static_cast<int>(e.snapshots.size()) - 1;
+    if (state_.ui.names.snapshot) {
+      state_.ui.names.snapshot->text.clear();
+      state_.ui.names.snapshot->cursor = 0;
+      state_.ui.names.snapshot->scrollOffset = 0.0f;
+      state_.ui.names.snapshot->dirty = true;
     }
     e.invalidate();
-    UiController::setStatus("Saved snapshot: " + name, false);
+    ui_.setStatus("Saved snapshot: " + name, false);
   }
 
   // Puts the picture back as snapshot i describes it: one undo step. Geometry
   // and masks come back too, so the picture is refreshed exactly as after an
   // undo.
   void applySnapshotEntry(size_t i) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (e.dragging || !e.original || i >= e.snapshots.size())
       return;
-    state.ui.snapshots.sel = static_cast<int>(i);
+    state_.ui.snapshots.sel = static_cast<int>(i);
     const NamedSnapshot &s = e.snapshots[i];
     if (!e.adjust.restoreEdits(s.edits, s.name)) {
-      UiController::setStatus("Already looks like \"" + s.name + "\"", false);
+      ui_.setStatus("Already looks like \"" + s.name + "\"", false);
       e.invalidate();
       return;
     }
-    UiController::dropCurveSelections(); // curves and masks may both have changed
+    ui_.dropCurveSelections(); // curves and masks may both have changed
     refreshImage();                 // clears the status...
-    UiController::setStatus("Restored snapshot: " + s.name, false); // ...so say it after
+    ui_.setStatus("Restored snapshot: " + s.name, false); // ...so say it after
   }
 
   void deleteSelectedSnapshot() {
-    EditorState &e = state.editor;
-    const int sel = state.ui.snapshots.sel;
+    EditorState &e = state_.editor;
+    const int sel = state_.ui.snapshots.sel;
     if (sel < 0 || static_cast<size_t>(sel) >= e.snapshots.size())
       return;
     const std::string name = e.snapshots[static_cast<size_t>(sel)].name;
     e.snapshots.erase(e.snapshots.begin() + sel);
-    state.ui.snapshots.sel = -1;
+    state_.ui.snapshots.sel = -1;
     e.snapshotsDirty = true;
     e.invalidate();
-    UiController::setStatus("Deleted snapshot: " + name, false);
+    ui_.setStatus("Deleted snapshot: " + name, false);
   }
 
   // ---------------- Rating, flag and color label ----------------
@@ -1216,23 +1217,23 @@ public:
 
   void setPhotoMeta(const PhotoMeta &in, const std::string &message) {
     const PhotoMeta m = photoMetaSanitized(in);
-    if (m == state.editor.meta)
+    if (m == state_.editor.meta)
       return;
-    state.editor.meta = m;
-    state.editor.metaDirty = true;
+    state_.editor.meta = m;
+    state_.editor.metaDirty = true;
     library_.mirrorOpenMeta(m); // the strip's entry, the filter, a repaint
-    UiController::setStatus(message, false);
+    ui_.setStatus(message, false);
   }
 
   void applyMetaPatch(const MetaPatch &patch, const std::string &message) {
-    if (!state.editor.original || state.editor.imagePath.empty()) {
-      UiController::setStatus("Open a picture first", true);
+    if (!state_.editor.original || state_.editor.imagePath.empty()) {
+      ui_.setStatus("Open a picture first", true);
       return;
     }
     std::vector<std::string> others = library_.selectedOthers();
-    if (!others.empty() && syncBusy()) // one batch at a time; nothing changes yet
+    if (!others.empty() && syncBusy(workers_, ui_)) // one batch at a time; nothing changes yet
       return;
-    setPhotoMeta(patch.applyTo(state.editor.meta), message);
+    setPhotoMeta(patch.applyTo(state_.editor.meta), message);
     if (others.empty())
       return;
     SyncJob job;
@@ -1240,15 +1241,15 @@ public:
     job.metaOnly = true;
     job.patch = patch;
     const size_t n = job.paths.size();
-    workers().sync.submit(std::move(job));
-    UiController::setStatus(message + " \u2014 updating " + std::to_string(n) +
+    workers_.sync.submit(std::move(job));
+    ui_.setStatus(message + " \u2014 updating " + std::to_string(n) +
                   " selected photo(s)...",
               false);
   }
 
   void ratePhoto(int n) {
     n = std::clamp(n, 0, kMaxRating);
-    const int v = n == state.editor.meta.rating ? 0 : n;
+    const int v = n == state_.editor.meta.rating ? 0 : n;
     MetaPatch p;
     p.rating = v;
     applyMetaPatch(p, v > 0 ? "Rating: " + starsText(v)
@@ -1257,7 +1258,7 @@ public:
 
   // Pick or Reject toggles; PhotoFlag::None clears.
   void flagPhoto(PhotoFlag flag) {
-    const PhotoFlag v = flag == state.editor.meta.flag ? PhotoFlag::None : flag;
+    const PhotoFlag v = flag == state_.editor.meta.flag ? PhotoFlag::None : flag;
     MetaPatch p;
     p.flag = v;
     applyMetaPatch(p, v == PhotoFlag::Pick     ? "Flagged as pick"
@@ -1268,7 +1269,7 @@ public:
   // 1..kLabelCount toggles that color; 0 clears.
   void labelPhoto(int c) {
     c = std::clamp(c, 0, kLabelCount);
-    const int v = c == state.editor.meta.label ? 0 : c;
+    const int v = c == state_.editor.meta.label ? 0 : c;
     MetaPatch p;
     p.label = v;
     applyMetaPatch(p, v > 0 ? std::string("Label: ") + kLabelDisplay[v - 1]
@@ -1279,26 +1280,26 @@ public:
 
   // Image > Sync Settings to Selected.
   void syncSettings() {
-    if (state.editor.dragging || !state.editor.original || syncBusy())
+    if (state_.editor.dragging || !state_.editor.original || syncBusy(workers_, ui_))
       return;
     SyncJob job;
     job.paths = library_.selectedOthers();
     if (job.paths.empty()) {
-      UiController::setStatus(
+      ui_.setStatus(
           "Select other photos in the filmstrip first (Ctrl+click, Shift+click)",
           true);
       return;
     }
-    job.look = state.editor.adjust.currentPreset(std::string());
+    job.look = state_.editor.adjust.currentPreset(std::string());
     const size_t n = job.paths.size();
-    workers().sync.submit(std::move(job));
-    UiController::setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);
+    workers_.sync.submit(std::move(job));
+    ui_.setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);
   }
 
   // Non-blocking; polled once per frame from pump(). Ends both a Sync Settings
   // batch and a batch rating (metaOnly).
   void collectSyncJob() {
-    auto r = workers().sync.collect();
+    auto r = workers_.sync.collect();
     if (!r)
       return;
     size_t ok = 0, bad = 0;
@@ -1316,17 +1317,17 @@ public:
     }
     if (r->metaOnly) {
       if (bad == 0)
-        UiController::setStatus("Updated " + std::to_string(ok) + " selected photo(s)", false);
+        ui_.setStatus("Updated " + std::to_string(ok) + " selected photo(s)", false);
       else
-        UiController::setStatus("Updated " + std::to_string(ok) + ", skipped " +
+        ui_.setStatus("Updated " + std::to_string(ok) + ", skipped " +
                       std::to_string(bad) + " (" + firstErr + ")",
                   true);
       return;
     }
     if (bad == 0)
-      UiController::setStatus("Synced settings to " + std::to_string(ok) + " photo(s)", false);
+      ui_.setStatus("Synced settings to " + std::to_string(ok) + " photo(s)", false);
     else
-      UiController::setStatus("Synced " + std::to_string(ok) + ", skipped " +
+      ui_.setStatus("Synced " + std::to_string(ok) + ", skipped " +
                     std::to_string(bad) + " (" + firstErr + ")",
                 true);
   }
@@ -1362,14 +1363,14 @@ public:
   //    parse). It is copied to "<sidecar>.bak" first and the picture opens clean.
   //    Only if even that copy fails does it count as unreadable.
   void loadSidecar() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     e.sidecarSaved = e.adjust.version(); // pristine unless loaded below
     e.meta = PhotoMeta{};                // unrated unless the file says so
     e.metaDirty = false;
     e.snapshots.clear(); // none unless the file has some
     e.snapshotsDirty = false;
     e.sidecarBlocked = false; // set below if the file can't be touched safely
-    dropLutCache(); // a LUT file may have changed since the last picture was open
+    dropLutCache(state_); // a LUT file may have changed since the last picture was open
 
     const std::filesystem::path sidecar = sidecarPath(e.imagePath);
 
@@ -1377,12 +1378,12 @@ public:
     // comes first.
     const auto blocked = [&](const std::string &why) {
       e.sidecarBlocked = true;
-      UiController::setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
+      ui_.setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
                 true);
     };
     const auto unusable = [&](const std::string &why) {
       if (backUpIgnoredSidecar(sidecar))
-        UiController::setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
+        ui_.setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
                   true);
       else
         blocked("can't back up the old file");
@@ -1393,7 +1394,7 @@ public:
     case SidecarRead::Absent:
       return;                // no saved edits: the normal case
     case SidecarRead::Empty: // an empty file holds nothing to lose
-      UiController::setStatus("Ignored saved edits: the file is empty", true);
+      ui_.setStatus("Ignored saved edits: the file is empty", true);
       return;
     case SidecarRead::TooBig:
     case SidecarRead::Unreadable:
@@ -1431,8 +1432,8 @@ public:
     e.snapshots = sidecarSnapshotsFromJson(root.find("snapshots"),
                                            e.original->width, e.original->height);
     if (edits->dump() != sidecarNeutralEditsDump()) // a rating alone isn't "edits"
-      UiController::setStatus("Restored saved edits", false);
-    noteLutProblem(); // a LUT the library no longer has (or has changed) is
+      ui_.setStatus("Restored saved edits", false);
+    noteLutProblem(state_, ui_); // a LUT the library no longer has (or has changed) is
                       // worth a word
   }
 
@@ -1440,7 +1441,7 @@ public:
   // the status bar says so; the change still counts as "seen" so a failing disk
   // isn't retried every frame, only on the next edit.
   void saveSidecar() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (!e.original || e.imagePath.empty())
       return;
     const bool editsChanged = e.adjust.version() != e.sidecarSaved;
@@ -1453,7 +1454,7 @@ public:
     // edits. Same policy as a failing disk: the change counts as "seen", and the
     // bar says why.
     if (e.sidecarBlocked) {
-      UiController::setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
+      ui_.setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
                 true);
       return;
     }
@@ -1473,7 +1474,7 @@ public:
       if (!f) {
         f.close();
         std::filesystem::remove(tmp, ec);
-        UiController::setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
+        ui_.setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
                   true);
         return;
       }
@@ -1482,7 +1483,7 @@ public:
     if (ec) {
       std::error_code ignore;
       std::filesystem::remove(tmp, ignore);
-      UiController::setStatus("Couldn't save edits: " + ec.message(), true);
+      ui_.setStatus("Couldn't save edits: " + ec.message(), true);
     } else if (editsChanged)
       library_.markEdited(e.imagePath); // the strip's "has edits" dot (a rating
                                         // alone doesn't set it)
@@ -1490,7 +1491,7 @@ public:
 
   // Saves now if anything changed since the last save / load.
   void flushSidecar() {
-    const EditorState &e = state.editor;
+    const EditorState &e = state_.editor;
     if (e.original && (e.adjust.version() != e.sidecarSaved || e.metaDirty ||
                        e.snapshotsDirty))
       saveSidecar();
@@ -1499,7 +1500,7 @@ public:
   // Per frame: saves a finished change, but not while the mouse is still
   // dragging a slider or a mask (that would write on every frame).
   void autosaveSidecar() {
-    const EditorState &e = state.editor;
+    const EditorState &e = state_.editor;
     if (!e.original || (e.adjust.version() == e.sidecarSaved && !e.metaDirty &&
                         !e.snapshotsDirty))
       return;
@@ -1517,7 +1518,7 @@ public:
   // touches the render pipeline. A picture with no readable camera data (a PNG,
   // a JPEG without EXIF) gives an empty PhotoInfo.
   const exif::PhotoInfo &currentPhotoInfo() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (e.photoInfoSerial != e.imageSerial) {
       e.photoInfoSerial = e.imageSerial;
       e.photoInfo = exif::PhotoInfo{};
@@ -1532,7 +1533,7 @@ public:
   // chunks, or a JPEG's ICC profile). The editor converts nothing: it edits the
   // file's numbers as they are and carries the tag into PNG exports.
   const color_tag::ColorTag &currentColorTag() {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     if (e.colorTagSerial != e.imageSerial) {
       e.colorTagSerial = e.imageSerial;
       e.colorTag = color_tag::ColorTag{};
@@ -1551,7 +1552,7 @@ public:
     const color_tag::ColorTag &tag = currentColorTag();
     if (tag.text.empty())
       return; // the file could not be read
-    UiController::setStatus("Color: " + tag.text +
+    ui_.setStatus("Color: " + tag.text +
                   (tag.srgb ? std::string()
                             : std::string(". Shown as sRGB, not converted")),
               false);
@@ -1561,12 +1562,15 @@ private:
   // Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
   // the logical scale everything else uses. Does not mark dirty.
   void applyZoomDev(float zoomDev) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     e.zoomDev = std::clamp(zoomDev, kZoomMin, kZoomMax);
     e.zoom = e.zoomDev / e.dpr;
   }
 
+  State &state_;
+  Workers &workers_;
   LibraryController &library_;
+  UiController &ui_;
 
   // "+3", "0", "-12": a slider value as the status line shows it.
   static std::string signedInt(float v) {
@@ -1576,21 +1580,21 @@ private:
 
   // The render code's way of saying "the histogram is out of date"; the rebuild
   // is UiController::recomputeIfStale().
-  static void markHistogramStale() { state.ui.analysis.histStale = true; }
+  void markHistogramStale() { state_.ui.analysis.histStale = true; }
 
   // Swaps in the finished full-resolution render: it replaces the stand-in.
   void adoptFullRender(RenderWorker::Result &&r) {
-    state.editor.image = std::move(r.image);
-    state.editor.previewImage.reset();
+    state_.editor.image = std::move(r.image);
+    state_.editor.previewImage.reset();
     markHistogramStale();
-    state.editor.invalidate();
+    state_.editor.invalidate();
   }
 
   // Swaps in every field of a finished geometry rebuild together, so the
   // picture, its document size and the crop selection never show a combination
   // that belonged to two different requests.
   void adoptGeometryBundle(GeometryWorker::Result &&r) {
-    EditorState &e = state.editor;
+    EditorState &e = state_.editor;
     GeometryBundle &b = r.bundle;
     e.oriented = std::move(b.oriented);
     e.orientedFor = b.orientedFor;
@@ -1606,7 +1610,7 @@ private:
     e.previewDocW = e.previewDocH = 0.0f;
     resetCropSelection(); // the crop UI must match the new source's size
     markHistogramStale();
-    UiController::clearStatus(); // the "Applying changes..." message is no longer true
+    ui_.clearStatus(); // the "Applying changes..." message is no longer true
     if (e.colorNoticePending) {
       e.colorNoticePending = false;
       announceColorTag(); // a freshly opened picture's notice, wiped by the
@@ -1621,7 +1625,7 @@ private:
     const float a = cropAspect();
     if (a <= 0.0f)
       return;
-    CropUi &c = state.editor.crop;
+    CropUi &c = state_.editor.crop;
     float w = c.r - c.l, h = c.b - c.t;
     if (w <= 0.0f || h <= 0.0f)
       return;
@@ -1640,8 +1644,8 @@ private:
   // the pointer, honoring the aspect lock and the picture bounds. Used for both
   // "drag out a new selection" and "drag a corner handle".
   void cropDragCorner(float ax, float ay, float px, float py) {
-    CropUi &c = state.editor.crop;
-    const float W = state.editor.docWidth(), H = state.editor.docHeight();
+    CropUi &c = state_.editor.crop;
+    const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
     const float a = cropAspect();
     const float sx = px >= ax ? 1.0f : -1.0f;
     const float sy = py >= ay ? 1.0f : -1.0f;
@@ -1669,8 +1673,8 @@ private:
 
   // Drags one edge or corner of the existing selection to the pointer.
   void cropResize(int mask, float px, float py) {
-    CropUi &c = state.editor.crop;
-    const float W = state.editor.docWidth(), H = state.editor.docHeight();
+    CropUi &c = state_.editor.crop;
+    const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
     const float minSz = std::min({kCropMinPx, W, H});
     const bool horiz = (mask & (kEdgeL | kEdgeR)) != 0;
     const bool vert = (mask & (kEdgeT | kEdgeB)) != 0;
@@ -1732,7 +1736,7 @@ private:
     for (size_t n = 1; n <= kMaxSnapshots + 1; ++n) {
       const std::string cand = "Snapshot " + std::to_string(n);
       bool used = false;
-      for (const NamedSnapshot &s : state.editor.snapshots)
+      for (const NamedSnapshot &s : state_.editor.snapshots)
         used = used || s.name == cand;
       if (!used)
         return cand;
