@@ -41,7 +41,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
 | `edit/` | `adjustment_set`, `render_params` |
-| `render/` | `render`, `render_core`, `render_bytes`, `histogram`, `scopes` |
+| `render/` | `render`, `render_core`, `histogram`, `scopes` |
 | `io/` | `sidecar`, `sidecar_file`, `photo_meta`, `preset`, `virtual_copy`, `minijson`, `file_utils`, `image_codec16`, `image_source`, `exif`, `image_meta`, `color_tag`, `lut_cube`, `lut_library` |
 | `workers/` | `latest_worker`, `decode_job`, `render_job`, `geometry_job`, `segment_job`, `sync_job`, `thumb_worker`, `export_render`, `export_worker`, `lut_preview_worker` |
 | `app/` | not engine, so no entries below: the UI shell, split out of `main.cpp` into headers that only `main.cpp` includes (see [architecture.md](architecture.md#app-and-maincpp); every file, type and function is documented in [app-headers.md](app-headers.md)) |
@@ -481,7 +481,7 @@ Auto Tone: turns a luma histogram into values for Exposure, Contrast, Whites and
 | `color` | `ColorPass` | inactive | The mask's own color pass |
 | `fx` | `neighbor_fx::Gains` | all 0 | The mask's Texture, Clarity, Sharpness, Dehaze, Noise and Blur gains |
 
-`struct RenderParams`: `luts` (three 256-entry byte tables: tone sliders plus tone curves, per channel; what `renderWithBytes` reads), `toneF` (`std::shared_ptr<const ToneSet>`: the same stage as float tables, what `renderWith` / `render_core` reads; **null = use `luts`**, so a hand-built `RenderParams` that only sets `luts` still renders, rounding after the tone stage like the byte pipeline), `color` (`ColorPass`, runs after the tables; it holds the picture's 3D LUT as a shared pointer, so copying a `RenderParams` never copies a table), `fx` (`neighbor_fx::Gains`, after the color pass), `masks` (`std::vector<MaskPass>`, applied after all of it), `film` (`film_fx::Params`: Vignette and Grain, the very last step, after the masks).
+`struct RenderParams`: `luts` (three 256-entry byte tables: tone sliders plus tone curves, per channel; read only when `toneF` is null), `toneF` (`std::shared_ptr<const ToneSet>`: the same stage as float tables, what `renderWith` / `render_core` reads; **null = use `luts`**, so a hand-built `RenderParams` that only sets `luts` still renders, rounding to a byte after the tone stage), `color` (`ColorPass`, runs after the tables; it holds the picture's 3D LUT as a shared pointer, so copying a `RenderParams` never copies a table), `fx` (`neighbor_fx::Gains`, after the color pass), `masks` (`std::vector<MaskPass>`, applied after all of it), `film` (`film_fx::Params`: Vignette and Grain, the very last step, after the masks).
 
 **Functions**
 
@@ -601,7 +601,7 @@ The float per-pixel color pass: white-balance gains → vibrance → saturation 
 
 **`inline void applyColorPass(const ColorPass &cp, std::uint8_t *p, std::size_t n)`**
 - The same pass on RGBA8 bytes, in place. `n` is the number of **bytes** (4 per pixel); trailing bytes that don't make a whole pixel are left alone. Alpha is never touched; returns at once if `!cp.active`.
-- How: converts blocks of 1024 pixels to float (a 16 KiB stack buffer), runs `applyColorPassF`, and writes each channel back with `toU8Clamped`, once. Its output is pinned by `cases/color_pass.inc`: `colorPassFloatAgrees` (the float core, rounded by hand, equals this function over 100 random passes), `bulkEqualsPerPixel` (one call over any length, across the 1024-pixel chunk edges, equals one call per pixel; stray trailing bytes and alpha untouched). Used by the byte pipeline (`render_bytes.hpp`) and the tests.
+- How: converts blocks of 1024 pixels to float (a 16 KiB stack buffer), runs `applyColorPassF`, and writes each channel back with `toU8Clamped`, once. Its output is pinned by `cases/color_pass.inc`: `colorPassFloatAgrees` (the float core, rounded by hand, equals this function over 100 random passes), `bulkEqualsPerPixel` (one call over any length, across the 1024-pixel chunk edges, equals one call per pixel; stray trailing bytes and alpha untouched). Used only by the tests.
 
 **`inline ColorPass colorPassWithLut(const ColorPass &cp, const LutPass &lut)`**
 - Returns a copy of `cp` whose LUT is `lut`; an inactive `lut` (a default `LutPass{}`) removes it. Everything else in the pass is kept exactly. This is how the LUT previews swap one LUT for another on the picture's own `RenderParams` without the sliders that made the pass (`lutPreviewParams`).
@@ -1020,7 +1020,7 @@ With `detail_layer`'s own cache (384 MiB) the worst case is about 700 MB of cach
 ### `film_fx.hpp`
 Vignette and Grain: the two effects that depend on **where a pixel is**, which no other stage knows. Plain functions on plain values, no UI and no editor state. Both are the last step of the pixel pipeline (after the masks, see `render_core::renderPipeline`) and global only. `applyF` runs them on float levels (what the float pipeline uses); `apply` is the same on RGBA8 bytes.
 
-**Depends on:** `pixel_math.hpp` (`toU8Clamped`). **Test:** `cases/film_fx.inc` (and `cases/render.inc`, `cases/render_params.inc`, `cases/adjustment_set.inc`, the golden scenarios `film/` and `geo_film/`; `cases/render_core.inc` checks that the film effects alone give exactly the old byte pipeline's bytes).
+**Depends on:** `pixel_math.hpp` (`toU8Clamped`). **Test:** `cases/film_fx.inc` (and `cases/render.inc`, `cases/render_params.inc`, `cases/adjustment_set.inc`, the golden scenarios `film/` and `geo_film/`; `cases/render_core.inc` checks the film effects through the whole pipeline: repeatable, alpha untouched, and no seam at a block boundary).
 
 - **Vignette** is measured against the picture's own frame, i.e. it is "post-crop": centered on the picture as shown or exported and following its aspect ratio, so a crop, rotation or flip just gives the vignette of the new frame. The distance `d` is 0 at the center and 1 at the corners (an ellipse through all four corners). A smoothstep ramp centered on `midpoint` with a half-width set by `feather` turns `d` into a weight `t` (0 untouched, 1 full). Negative amount darkens, `p' = p (1 - k|a|t)`; positive lightens, `p' = p (1 - k a t) + 255 k a t`. No `GeoFrame` is needed because the renderer is handed the already-geometried picture.
 - **Grain** is a deterministic function of the pixel's (x, y) in the picture being rendered: an integer hash, with no random number generator, no state, and no dependence on render order, block size, thread or compiler. It is added equally to R, G and B (monochrome), scaled by a weight that is 1 at mid-gray and 0.4 at black and white (`4·l·(1 − l)` blended with `kGrainEndWeight`; `l` is the pixel's luma `(54R + 183G + 19B) / (256 · 255)`, clamped to 0..1, measured after the vignette). `size` sets the grain cell as a fraction of the long edge (at least 1 px), so the preview and the full picture look alike (not the same pixels: their grids differ); `roughness` blends smooth value noise (per cell) with crisp per-pixel noise.
@@ -1608,7 +1608,7 @@ Segment-Anything-style segmentation through ONNX Runtime (MobileSAM). Everything
 ## Rendering
 
 ### `render.hpp`
-The synchronous convenience entry for rendering an `AdjustmentSet`. The pixel pass itself lives in [`render_core.hpp`](#render_corehpp) (the float pipeline the app uses) and [`render_bytes.hpp`](#render_byteshpp) (the old byte pipeline, kept as a test reference); `renderToDisplay`, `renderToImage16` and `applyMaskToBlock` are documented there. (Needs LiteUI for `CanvasImage`.)
+The synchronous convenience entry for rendering an `AdjustmentSet`. The pixel pass itself lives in [`render_core.hpp`](#render_corehpp) (the float pipeline the app uses), where `renderToDisplay`, `renderToImage16` and `applyMaskToBlock` are documented. (Needs LiteUI for `CanvasImage`.)
 
 **Depends on:** `adjustment_set.hpp`, `render_core.hpp`. **Tests:** `cases/render.inc`; `cases/lut_render.inc` renders everything through the test-only `renderAdjusted(set, CanvasImage)` of `tests/render_fixture.hpp`, which widens and calls the real entry points.
 
@@ -1620,15 +1620,15 @@ The synchronous convenience entry for rendering an `AdjustmentSet`. The pixel pa
 ### `render_core.hpp`
 The pixel pass **in float**: tone tables → color pass → neighbor effects → masks → Vignette and Grain, in blocks of rows that a background render can abandon. This is the pipeline the app and the workers call (through `renderToDisplay` and `renderToImage16`); the golden test reaches it through the test helper in `tests/render_fixture.hpp`. (Needs LiteUI for `CanvasImage`.)
 
-A block of rows is loaded from the source (RGBA8 or RGBA 16-bit) into float **levels** (0..255, the unit every constant of the passes is written in), goes through every stage as floats, and is **rounded once**, when it is stored into the result. The byte pipeline (`render_bytes.hpp`) rounded after the tone sliders, the color pass, every neighbor pass, every mask and the film effects. Where that code clamped to 0..255 so does this (after the color pass, inside every neighbor pass, after each mask's color pass), so highlights cannot run past white between stages.
+A block of rows is loaded from the source (RGBA8 or RGBA 16-bit) into float **levels** (0..255, the unit every constant of the passes is written in), goes through every stage as floats, and is **rounded once**, when it is stored into the result. It clamps to 0..255 after the color pass, inside every neighbor pass and after each mask's color pass, so highlights cannot run past white between stages.
 
 For a picture that started as 8-bit the result is the old result up to the rounding that is no longer done between stages: **exactly equal** when only one stage did anything (a single tone slider, the color pass alone, one neighbor effect, the film effects), and within a few levels when stages are stacked. A 16-bit picture keeps its extra precision through every stage. Each pixel is independent, so blocking does not change the result: preview, background render and batch export agree.
 
 **Nothing is measured on a rounded copy any more.** The neighbor effects read the source at its own precision (RGBA8 or 16-bit), and a Luminosity / Color Range mask picks its weights from the row as float levels. A picture that is a *widened* 8-bit one therefore gives the 8-bit result exactly when no neighbor effect is on, and within a few levels (measured: about 1 for one effect at 100, about 2 for all of them stacked) when one is, because a 16-bit source's luma is no longer rounded to a level.
 
-**Depends on:** `liteui.hpp`, `color_pass.hpp`, `image16.hpp`, `pixel_math.hpp`, `tone_table.hpp`, `detail_layer.hpp`, `film_fx.hpp`, `neighbor_fx.hpp`, `render_params.hpp`, `mask.hpp`. **Tests:** `cases/render_core.inc` (the float pipeline against `renderWithBytes`: single stages exactly equal, stacked stages within a few levels, blocks, masks reading the row before they edit it, cancellation; and the 16-bit paths: a widened 8-bit picture gives the 8-bit result, 16-bit precision, a smooth gradient through Texture / Clarity / Sharpness), `cases/render.inc`, `cases/export_render.inc`, `cases/lut_render.inc` and the golden test (the golden test renders 8-bit pictures only, so it does not pin the 16-bit entry points). **16-bit neighbor effects are tested only here**, through random sliders on a widened picture (within 4 levels of the 8-bit result when an effect is on) and the Texture / Clarity / Sharpness gradient test; there is no unit test of them in `cases/neighbor_fx.inc` or `cases/detail_layer.inc`. Everything but the three public entry points is in `namespace render_core`.
+**Depends on:** `liteui.hpp`, `color_pass.hpp`, `image16.hpp`, `pixel_math.hpp`, `tone_table.hpp`, `detail_layer.hpp`, `film_fx.hpp`, `neighbor_fx.hpp`, `render_params.hpp`, `mask.hpp`. **Tests:** `cases/render_core.inc` (the float pipeline: single stages and random stacks keep the size and alpha and are repeatable, blocks (rows rendered one by one, no Vignette seam at a block boundary), masks reading the row before they edit it, cancellation; and the 16-bit paths: a widened 8-bit picture gives the 8-bit result, 16-bit precision, a smooth gradient through Texture / Clarity / Sharpness), `cases/render.inc`, `cases/export_render.inc`, `cases/lut_render.inc` and the golden test (the golden test renders 8-bit pictures only, so it does not pin the 16-bit entry points). **16-bit neighbor effects are tested only here**, through random sliders on a widened picture (within 4 levels of the 8-bit result when an effect is on) and the Texture / Clarity / Sharpness gradient test; there is no unit test of them in `cases/neighbor_fx.inc` or `cases/detail_layer.inc`. Everything but the three public entry points is in `namespace render_core`.
 
-**Constants:** `render_core::kBlockRows` (`int`) = 128, the same as the byte pipeline, so cancellation latency is unchanged.
+**Constants:** `render_core::kBlockRows` (`int`) = 128: the rows rendered per block, and `latest` is re-read before each block.
 
 **Functions in `render_core`**
 
@@ -1636,7 +1636,7 @@ For a picture that started as 8-bit the result is the old result up to the round
 
 **`inline void applyTone(const ToneSet &ts, float *p, size_t n)`**: the tone stage on `n` floats: each R, G, B through its channel's table (`ts.at(c)`, `toneLookupWide`). Not rounded.
 
-**`inline void applyByteLuts(const std::array<std::array<uint8_t, 256>, 3> &luts, float *p, size_t n)`**: the fallback for a `RenderParams` that has no float tables (built by hand): each value is first rounded to a byte with `toU8Clamped`, then looked up, exactly as the byte pipeline does.
+**`inline void applyByteLuts(const std::array<std::array<uint8_t, 256>, 3> &luts, float *p, size_t n)`**: the fallback for a `RenderParams` that has no float tables (built by hand): each value is first rounded to a byte with `toU8Clamped`, then looked up.
 
 **`inline bool partsReadPixels(const std::vector<MaskPassPart> &parts)`**: true if any part is a mask type whose weights read the picture's own pixels (`maskTypeUsesPixels`: Luminosity, Color Range).
 
@@ -1651,7 +1651,6 @@ For a picture that started as 8-bit the result is the old result up to the round
   2. Compute the weights (`rowWeightsF`) from the row **before** this mask edits it, so a mask's own adjustment never changes what it selects; the row is passed only when `readsPixels` (no other shape reads it).
   3. Copy the span to `scratch`; run the mask's tone (`mp.toneF`, else the byte tables `mp.luts` via `applyByteLuts`; only if `mp.tone`), its color pass (`applyColorPassF`, then `clampRgb` if `mp.color.active`) and its neighbor effects (planes from `dp`).
   4. Blend back **in float**: `w = (invert ? 1 − w : w) × amount`; each channel becomes `a + (b − a)·w`. Pixels with `w <= 0` are skipped. No rounding or clamp here.
-- Replaces the byte version `applyMaskToBlockBytes`.
 
 **`template <class SrcImg, class OutImg> inline std::shared_ptr<OutImg> renderPipeline(const SrcImg &src, const RenderParams &rp, const std::atomic<uint64_t> *latest, uint64_t gen)`**
 - Inputs: `SrcImg` is `CanvasImage` or `Image16`; `OutImg` is what is produced (`CanvasImage` for the screen, `Image16` for a 16-bit export). `src` is **never modified**. `latest` / `gen`: the usual cancellation pair (`latest` may be null).
@@ -1668,20 +1667,6 @@ For a picture that started as 8-bit the result is the old result up to the round
 **`inline std::shared_ptr<CanvasImage> renderToDisplay(const Image16 &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a picture to RGBA8 for the screen: what every render of the editor goes through (the full-resolution render, the drag preview, the geometry job).
 
 **`inline std::shared_ptr<Image16> renderToImage16(const Image16 &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**: a picture to 16 bits (a 16-bit export): the same pipeline, rounded to 16 bits once.
-
-### `render_bytes.hpp`
-The **original byte pipeline** (RGBA8 in, a byte table per slider stage, every pass rounding to a byte), kept verbatim as `renderWithBytes`. **The app does not use it any more**: `renderWith` in `render_core.hpp` is the float pipeline. It stays as the reference the tests compare the float pipeline against, and can be deleted once the new golden file has been recorded. (Needs LiteUI for `CanvasImage`.)
-
-**Depends on:** `liteui.hpp`, `color_pass.hpp`, `pixel_math.hpp`, `detail_layer.hpp`, `film_fx.hpp`, `neighbor_fx.hpp`, `render_params.hpp`, `mask.hpp`. **Test:** `cases/render_bytes.inc`; `cases/render_core.inc` also compares the float pipeline with it (it is the reference, so deleting this header removes that check). It reads only the byte tables `rp.luts` and `mp.luts`; the float tables (`toneF`) are ignored.
-
-**`inline std::shared_ptr<CanvasImage> renderWithBytes(const CanvasImage &src, const RenderParams &rp, const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)`**
-- Inputs: the source picture (**never modified**), the frozen parameters, and the optional cancellation pair. Returns: a new rendered picture, or **null if cancelled**.
-- Order per pixel, **rounding to a byte after every stage**: tone LUTs → color pass (`applyColorPass`) → neighbor effects → masks, each doing the same three steps on its own copy → Vignette and Grain (`film_fx::apply`, global only).
-- How it works: blocks of 128 rows, `latest` re-read before each; masks and film resolved against this image's size; neighbor planes acquired once up front from `src`'s pixels; when all three channel tables are identical (no per-channel curves) a single-table fast path is used. Raw pointers and no `std::` helpers in the inner loops (Debug-build speed, like `applyColorPass`).
-
-**`inline void applyMaskToBlockBytes(const MaskPass &mp, const MaskComposite &ev, uint8_t *q, size_t n, int y0, int W, uint8_t *scratch, float *wbuf, float *wbuf2, const uint8_t *ref, const neighbor_fx::Planes &dp)`**
-- The byte version of `render_core::applyMaskToBlock`: `q`, `n` are whole rows of bytes (the first is image row `y0`), `scratch` one row of RGBA bytes, `ref` the source bytes of the same rows.
-- Per row: span (`rowSpan`; inverted masks use the whole row) → weights from the row **before** the edit → copy to `scratch` → tone tables (if `tone`), color pass, neighbor effects → blend back, each channel `toU8Clamped(a + (b − a)·w)` with `w = (invert ? 1 − w : w) × amount`; pixels with `w <= 0` are skipped.
 
 ### `histogram.hpp`
 Counting the pixels: R/G/B/luma histograms, which channels are clipped, and the clipping overlay. Pure functions of an image and a few flags; the editor's state is not touched. Everything is in `namespace histogram` except the constants. (Needs LiteUI for `CanvasImage` and `Color`.)

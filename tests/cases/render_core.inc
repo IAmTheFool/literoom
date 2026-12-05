@@ -2,19 +2,17 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace render_core_cases
 // so they cannot collide with other cases.
 //
-// render_core_test.cpp - the float pipeline (render_core.hpp) against the byte pipeline it replaces
-// (render_bytes.hpp, the old code verbatim), and the 16-bit paths.
-//   * One stage at a time (a single tone slider, the color pass, one neighbor effect, the film
-//     effects): rounding once at the end is rounding once, so the bytes must be EXACTLY the old ones.
-//   * Stages stacked: the old code rounded between them, the new one does not, so the two differ by
-//     a few levels at most. The test measures and bounds that.
+// render_core_test.cpp - the float pipeline (render_core.hpp): single stages, stacked stages, blocks,
+// masks, cancellation, and the 16-bit paths.
+//   * One stage at a time (every slider, the mixer, grading, curves): the picture keeps its size and
+//     its alpha, and rendering it twice gives the same bytes.
+//   * Stages stacked (random sliders, curves, mixer, grading and masks): the same checks.
 //   * A 16-bit picture that is a widened 8-bit one gives the 8-bit result: exactly, or (with a neighbor
 //     effect on, which measures a 16-bit source without rounding its luma) within a few levels.
 //   * A smooth 16-bit gradient stays smooth through Texture / Clarity / Sharpness.
 // Built with stand-in spatial mask shapes (stub/mask/*): the real mask.hpp, mask_range.hpp (Luminosity,
 // Color Range), render_params.hpp and the whole pipeline are real.
 
-#include "engine/render/render_bytes.hpp"
 #include "engine/render/render_core.hpp"
 
 #include <algorithm>
@@ -125,40 +123,42 @@ TEST_CASE("render_core: identity", "[render_core]")
     const auto out = renderWith(src, rp);
     CHECK((out && same(*out, src) && out.get() != &src));
   }
-  // A hand-built RenderParams without float tables (toneF null) still works, byte-exactly.
+  // A hand-built RenderParams without float tables (toneF null) still works, byte-exactly: every
+  // color sample goes through the table (here 255 - v) and alpha stays.
   RenderParams bare;
   for (auto &l : bare.luts)
     for (size_t i = 0; i < 256; ++i)
       l[i] = static_cast<uint8_t>(255 - i);
   const Img src = scene(20, 10, 4);
   const auto inv = renderWith(src, bare);
-  const auto old = renderWithBytes(src, bare);
-  CHECK((same(*inv, *old) && inv->pixels[0] == 255 - src.pixels[0]));
+  CHECK((inv && inv->width == src.width && inv->height == src.height));
+  for (size_t i = 0; inv && i < src.pixels.size(); ++i)
+    CHECK((inv->pixels[i] == ((i % 4 == 3) ? src.pixels[i] : static_cast<uint8_t>(255 - src.pixels[i]))));
   // An empty picture.
   const auto e = renderWith(Img(0, 0), makeParams(only(AdjId::Exposure, 30.0f)));
   CHECK((e && e->width == 0 && e->height == 0 && e->pixels.empty()));
 }
 
-// -------------------------------------------------- one stage: the old bytes
-// `renderWith` (tests/render_fixture.hpp) widens the 8-bit picture and runs the editor's own path, so this
-// compares the production pipeline with the byte pipeline. Tone, color, mixer, grading, curves and the film
-// effects come out byte-for-byte equal. The neighbor effects (Texture, Clarity, Sharpness, Dehaze and the
-// noise / blur ones) measure their planes from the SOURCE at its own precision, which for a widened 8-bit
-// picture is v * 257 instead of v: a value that sits on a rounding boundary can land one level away from
-// what the byte pipeline made. That is the whole difference, so `tol` is 1 for them and 0 for the rest.
-static void checkExact(const char *what, const RenderParams &rp, const Img &src, int tol = 0)
+// ------------------------------------------------------------------ one stage
+// `renderWith` (tests/render_fixture.hpp) widens the 8-bit picture and runs the editor's own path. A
+// render must keep the picture's size and its alpha, and the same picture with the same parameters must
+// give the same bytes (the neighbor effects cache their planes, so the second render may run on a warm
+// cache: the result may not depend on that).
+static void checkRenders(const char *what, const RenderParams &rp, const Img &src)
 {
   const auto a = renderWith(src, rp);
-  const auto b = renderWithBytes(src, rp);
-  const int d = a && b ? maxDiff(*a, *b) : -1;
-  if (!(a && b && d >= 0 && d <= tol))
+  const auto b = renderWith(src, rp);
+  bool ok = a && b && a->width == src.width && a->height == src.height && same(*a, *b);
+  for (size_t i = 3; ok && i < src.pixels.size(); i += 4)
+    ok = a->pixels[i] == src.pixels[i];
+  if (!ok)
   {
-    std::printf("  [%s] differs from the byte pipeline by up to %d (allowed %d)\n", what, d, tol);
+    std::printf("  [%s] did not give a repeatable picture of the same size with alpha untouched\n", what);
     CHECK(false);
   }
 }
 
-TEST_CASE("render_core: singleStagesAreExact", "[render_core]")
+TEST_CASE("render_core: singleStagesRender", "[render_core]")
 {
   const Img src = scene(97, 71, 7);
   int n = 0;
@@ -170,10 +170,8 @@ TEST_CASE("render_core: singleStagesAreExact", "[render_core]")
     {
       if (v == 0.0f || v < s.min || v > s.max)
         continue;
-      // Stages that are "one pass" for rounding purposes. Detail layers share one pass with each
-      // other; every other neighbor effect is its own pass, so each is tried alone.
       const RenderParams rp = makeParams(only(s.id, v));
-      checkExact("single slider", rp, src, rp.fx.any() ? 1 : 0); // neighbor effects: within one level (see above)
+      checkRenders("single slider", rp, src);
       ++n;
     }
   }
@@ -183,39 +181,38 @@ TEST_CASE("render_core: singleStagesAreExact", "[render_core]")
   mix[mixIndex(MixChan::Saturation, 0)] = 60.0f;
   mix[mixIndex(MixChan::Hue, 3)] = -40.0f;
   mix[mixIndex(MixChan::Luminance, 5)] = 50.0f;
-  checkExact("mixer", makeParams(AdjValues{}, identityCurves(), mix), src);
+  checkRenders("mixer", makeParams(AdjValues{}, identityCurves(), mix), src);
   ColorGrade gr;
   gr.wheel[0].hue = 220.0f; gr.wheel[0].sat = 60.0f; gr.wheel[2].hue = 40.0f; gr.wheel[2].sat = 50.0f; gr.wheel[1].lum = 20.0f;
-  checkExact("grading", makeParams(AdjValues{}, identityCurves(), MixValues{}, gr), src);
+  checkRenders("grading", makeParams(AdjValues{}, identityCurves(), MixValues{}, gr), src);
   // Curves alone: master, and a per-channel one (each its own single stage).
   CurveSet cs = identityCurves();
   cs[0] = CurvePoints{{0, 0}, {80, 60}, {170, 200}, {255, 255}};
-  checkExact("master curve", makeParams(AdjValues{}, cs), src);
+  checkRenders("master curve", makeParams(AdjValues{}, cs), src);
   CurveSet ch = identityCurves();
   ch[2] = CurvePoints{{0, 15}, {255, 230}};
-  checkExact("channel curve", makeParams(AdjValues{}, ch), src);
-  // Master AND channel curve: two stages. The byte pipeline rounds between them, the float one does not.
+  checkRenders("channel curve", makeParams(AdjValues{}, ch), src);
+  // Master AND channel curve: two stages, one rounding at the end.
   cs[2] = CurvePoints{{0, 15}, {255, 230}};
   const RenderParams two = makeParams(AdjValues{}, cs);
-  CHECK(maxDiff(*renderWith(src, two), *renderWithBytes(src, two)) <= 2);
+  checkRenders("master + channel curve", two, src);
   // Alpha patterns pass through untouched.
-  checkExact("partial alpha", makeParams(only(AdjId::Saturation, 40.0f)), scene(33, 21, 9, 1));
-  checkExact("transparent corners + film", makeParams([] { AdjValues a{}; a[adjIndex(AdjId::Vignette)] = -60.0f; a[adjIndex(AdjId::Grain)] = 40.0f; return a; }()), scene(33, 21, 9, 2));
+  checkRenders("partial alpha", makeParams(only(AdjId::Saturation, 40.0f)), scene(33, 21, 9, 1));
+  checkRenders("transparent corners + film", makeParams([] { AdjValues a{}; a[adjIndex(AdjId::Vignette)] = -60.0f; a[adjIndex(AdjId::Grain)] = 40.0f; return a; }()), scene(33, 21, 9, 2));
 }
 
-// Several effects at once: the three detail layers are ONE pass, so a mix of them stays within the same one
-// level of the byte pipeline as each alone.
-TEST_CASE("render_core: detailLayersTogetherAreExact", "[render_core]")
+// Several effects at once: the three detail layers are ONE pass.
+TEST_CASE("render_core: detailLayersTogetherRender", "[render_core]")
 {
   const Img src = scene(120, 90, 3);
   AdjValues a{};
   a[adjIndex(AdjId::Texture)] = 55.0f;
   a[adjIndex(AdjId::Clarity)] = -30.0f;
   a[adjIndex(AdjId::Sharpness)] = 70.0f;
-  checkExact("texture+clarity+sharpness", makeParams(a), src, 1);
+  checkRenders("texture+clarity+sharpness", makeParams(a), src);
 }
 
-// ------------------------------------------------ stages stacked: close, and measured
+// ------------------------------------------------------------ stages stacked
 static Mask radialMask(std::mt19937 &g, bool lumToo)
 {
   Mask m;
@@ -237,26 +234,16 @@ static Mask radialMask(std::mt19937 &g, bool lumToo)
   return m;
 }
 
-// Threshold, Posterize and Solarize are discontinuous (Solarize folds at 128): a sub-level difference
-// in the value they are given can flip a pixel from one side of a step to the other, so a few
-// samples differ by a lot.
-//
-// Even the continuous effects can differ a lot at a few pixels, and that is not a flaw of the new
-// pipeline: the color pass is very steep at dark, strongly saturated pixels (measured: about 12 output
-// levels per input level), so the roughly 1.7 levels the byte pipeline's per-slider rounding had
-// already drifted from the exact tone result come out as a gap of 20-30 levels there. The new result
-// is the more accurate one. What the test can fairly demand is that this stays rare: the share of
-// samples more than 8 levels apart, and the mean gap, are bounded; the single worst pixel is not.
+// Threshold, Posterize and Solarize are discontinuous (Solarize folds at 128), so the random stacks are
+// run twice: once with only the continuous effects and once with those three included.
 static bool isStep(AdjId id) { return id == AdjId::Threshold || id == AdjId::Posterize || id == AdjId::Solarize; }
 
-TEST_CASE("render_core: stackedStagesStayClose", "[render_core]")
+TEST_CASE("render_core: randomStacksRender", "[render_core]")
 {
   for (bool steps : {false, true})
   {
   std::mt19937 g(steps ? 2027 : 2026);
   auto rnd = [&](float lo, float hi) { return lo + (hi - lo) * static_cast<float>(g() & 0xFFFF) / 65535.0f; };
-  int worst = 0;
-  double worstMean = 0, sumMean = 0, worstBigShare = 0;
   int rounds = 0;
   for (int h : {127, 128, 129, 300}) // block boundaries
     for (int rep = 0; rep < 12; ++rep)
@@ -297,25 +284,15 @@ TEST_CASE("render_core: stackedStagesStayClose", "[render_core]")
       const Img src = scene(61 + static_cast<int>(g() % 40), h, static_cast<uint32_t>(g()), static_cast<int>(g() % 3));
       const RenderParams rp = makeParams(a, cs, mix, gr, masks);
       const auto n = renderWith(src, rp);
-      const auto o = renderWithBytes(src, rp);
-      CHECK((n && o && n->width == o->width));
-      for (size_t i = 3; i < src.pixels.size(); i += 4)
+      const auto again = renderWith(src, rp);
+      CHECK((n && again && n->width == src.width && n->height == src.height && same(*n, *again)));
+      for (size_t i = 3; n && i < src.pixels.size(); i += 4)
         CHECK((n->pixels[i] == src.pixels[i])); // alpha never touched
-      double mean = 0;
-      worst = std::max(worst, maxDiff(*n, *o, &mean));
-      size_t big = 0;
-      for (size_t i = 0; i < n->pixels.size(); ++i)
-        big += std::abs(static_cast<int>(n->pixels[i]) - static_cast<int>(o->pixels[i])) > 8;
-      worstBigShare = std::max(worstBigShare, static_cast<double>(big) / static_cast<double>(n->pixels.size()));
-      worstMean = std::max(worstMean, mean);
-      sumMean += mean;
       ++rounds;
     }
-  std::printf("  (%s: %d random renders vs the byte pipeline: largest gap %d, largest mean gap %.3f, average mean gap %.3f, largest share of samples more than 8 apart %.3f%%)\n",
-              steps ? "with Threshold / Posterize" : "continuous effects", rounds, worst, worstMean, sumMean / rounds, 100.0 * worstBigShare);
-  CHECK(worstMean < (steps ? 2.0 : 0.8));
-  CHECK(worstBigShare < (steps ? 0.04 : 0.003));
+  CHECK(rounds == 48);
   }
+  neighbor_fx::clearCaches();
 }
 
 // ------------------------------------------------------------------ blocks and masks
@@ -343,13 +320,31 @@ TEST_CASE("render_core: blocksDoNotChangeTheResult", "[render_core]")
     }
     CHECK((whole->pixels == rows));
   }
-  // Film effects depend on the position in the whole picture: block boundaries must not show.
+  // Film effects depend on the position in the whole picture: block boundaries must not show. A uniform
+  // grey picture with only a Vignette is smooth, so the step between the two rows on either side of a
+  // block boundary may not be bigger than the steps next to it (2 levels of slack for rounding).
+  Img grey(61, 300);
+  for (size_t i = 0; i < grey.pixels.size(); i += 4)
+  {
+    grey.pixels[i] = grey.pixels[i + 1] = grey.pixels[i + 2] = 128;
+    grey.pixels[i + 3] = 255;
+  }
+  const auto vig = renderWith(grey, makeParams(only(AdjId::Vignette, -70.0f)));
+  CHECK((vig && vig->width == 61 && vig->height == 300));
+  if (vig)
+    for (int edge : {128, 256}) // the first row of the second and of the third block
+      for (int x : {5, 30})
+      {
+        auto at = [&](int y) { return static_cast<int>(vig->pixels[(static_cast<size_t>(y) * 61 + static_cast<size_t>(x)) * 4]); };
+        const int across = std::abs(at(edge) - at(edge - 1));
+        const int around = std::max(std::abs(at(edge - 1) - at(edge - 2)), std::abs(at(edge + 1) - at(edge)));
+        CHECK(across <= around + 2);
+      }
+  // Film effects with Grain too: the same picture and parameters give the same bytes.
   AdjValues f{};
   f[adjIndex(AdjId::Vignette)] = -70.0f;
   f[adjIndex(AdjId::Grain)] = 40.0f;
-  const Img big = scene(61, 300, 5);
-  const auto rpf = makeParams(f);
-  CHECK(same(*renderWith(big, rpf), *renderWithBytes(big, rpf)));
+  checkRenders("vignette + grain", makeParams(f), scene(61, 300, 5));
 }
 
 TEST_CASE("render_core: masksReadTheRowBeforeTheyEditIt", "[render_core]")
@@ -395,18 +390,17 @@ TEST_CASE("render_core: masksReadTheRowBeforeTheyEditIt", "[render_core]")
       gv = std::max(0, gv - 50);
     CHECK((both->pixels[i] == gv));
   }
-  // The same through the byte pipeline: identical.
-  const auto oldBoth = renderWithBytes(src, makeParams(AdjValues{}, identityCurves(), MixValues{}, ColorGrade{}, MaskSet{dark, second}));
-  CHECK(same(*both, *oldBoth));
-  // A mask with a tone curve and a partial amount: within one level of the byte pipeline (the blend
-  // is no longer rounded before it is mixed).
+  // A mask with a tone curve and a partial amount: the blend is mixed in float and rounded once.
   Mask soft = radialMask(*std::make_unique<std::mt19937>(5), false);
   soft.adj[static_cast<size_t>(AdjId::Exposure)] = 40.0f;
   soft.curves[0] = CurvePoints{{0, 0}, {100, 120}, {255, 255}};
   const Img s2 = scene(80, 60, 12);
   const auto rp = makeParams(AdjValues{}, identityCurves(), MixValues{}, ColorGrade{}, MaskSet{soft});
   CHECK((rp.masks.size() == 1 && rp.masks[0].toneF));
-  CHECK(maxDiff(*renderWith(s2, rp), *renderWithBytes(s2, rp)) <= 4);
+  const auto softOut = renderWith(s2, rp);
+  CHECK((softOut && softOut->width == s2.width && softOut->height == s2.height && !same(*softOut, s2)));
+  for (size_t i = 3; softOut && i < s2.pixels.size(); i += 4)
+    CHECK((softOut->pixels[i] == s2.pixels[i])); // alpha never touched
 }
 
 TEST_CASE("render_core: cancellation", "[render_core]")

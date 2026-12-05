@@ -7,7 +7,7 @@
 // "levels" (0..255, the unit every constant of the passes is written in), goes
 // through every stage as floats, and is rounded ONCE, when it is stored into
 // the result. Between the stages nothing is rounded: the byte pipeline
-// (render_bytes.hpp, the old code) rounded to a byte after the tone sliders,
+//  rounded to a byte after the tone sliders,
 // the color pass, every neighbor pass, every mask and the film effects. Where
 // the old code clamped to 0..255 so does this (after the color pass, inside
 // every neighbor pass; a mask's blend of two in-range values stays in range),

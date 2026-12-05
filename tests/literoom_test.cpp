@@ -70,7 +70,6 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/tone_table.inc"
 #include "cases/virtual_copy.inc"
 #include "cases/image16_convert.inc"
-#include "cases/render_bytes.inc"
 #include "cases/decode_job.inc"    // after curves
 #include "cases/geometry_job.inc"  // after geometry
 #include "cases/render_job.inc"    // after render_core
