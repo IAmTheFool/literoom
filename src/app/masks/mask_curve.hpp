@@ -93,7 +93,7 @@ inline View buildMaskCurveCanvas() {
   c.style.height = Size::pixel(kMaskCurveSizePx);
   c.style.flexShrink = 0;
   c.onPaint = [](CanvasContext &ctx) { paintMaskCurve(ctx); };
-  c.canvasDirtySource = [] {
+  c.canvasDamage = pollDamage([] {
     // Repaint on any edit (the version moves with every change, undo and
     // redo too), a different mask / tab, or a UI-only change (channel,
     // selected point).
@@ -109,7 +109,7 @@ inline View buildMaskCurveCanvas() {
     lastSel = sel;
     lastTabs = tabs;
     return true;
-  };
+  });
   bindDrag(
       c, [](float lx, float ly) { controller.mask.maskCurvePress(lx, ly); },
       [](float lx, float ly) { controller.mask.maskCurveDrag(lx, ly); }, [] { controller.mask.maskCurveEnd(); },

@@ -186,7 +186,7 @@ inline View buildLutRow(size_t i) {
   // shown again.
   auto last = std::make_shared<std::array<uint64_t, 3>>(
       std::array<uint64_t, 3>{~uint64_t{0}, ~uint64_t{0}, ~uint64_t{0}});
-  thumb.canvasDirtySource = [i, last, withPicture]() -> bool {
+  thumb.canvasDamage = pollDamage([i, last, withPicture]() -> bool {
     const std::array<uint64_t, 3> now{
         i < state.lut.rows.size() ? state.lut.rows[i].paintVersion : 0, withPicture() ? 1u : 0u,
         state.ui.activeActivity == kLutsActivity ? 1u : 0u};
@@ -194,7 +194,7 @@ inline View buildLutRow(size_t i) {
       return false;
     *last = now;
     return true;
-  };
+  });
   b.addChild(std::move(thumb));
 
   View col;

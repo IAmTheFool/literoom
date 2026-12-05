@@ -237,7 +237,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
 
   // Repaint only when this wheel changed (drag, undo/redo, reset, new image).
   auto last = std::make_shared<size_t>(~size_t{0});
-  c.canvasDirtySource = [range, last]() -> bool {
+  c.canvasDamage = pollDamage([range, last]() -> bool {
     const GradeWheel &w = state.editor.adjust.grade().wheel[range];
     size_t h = gradeHash(w.hue);
     h = gradeMix(h, gradeHash(w.sat));
@@ -246,7 +246,7 @@ inline View buildGradeWheel(int range, int diameter, float pad) {
       return false;
     *last = h;
     return true;
-  };
+  });
   return c;
 }
 
@@ -290,13 +290,13 @@ inline View buildGradeEye(int range) {
     }
   };
   auto last = std::make_shared<int>(-1);
-  c.canvasDirtySource = [range, last]() -> bool {
+  c.canvasDamage = pollDamage([range, last]() -> bool {
     const int now = state.editor.adjust.grade().wheel[range].visible ? 1 : 0;
     if (now == *last)
       return false;
     *last = now;
     return true;
-  };
+  });
   return c;
 }
 

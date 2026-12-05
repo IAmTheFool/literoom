@@ -35,7 +35,8 @@
 // main() installs pumpFrame() as the window's poll handler (ui.setPollHandler),
 // so it runs once per poll, before any canvas: it runs the object segmentation
 // poll, the editor's pump, the LUT preview poll and the export batch's poll.
-// The histogram canvas then calls controller.ui.recomputeIfStale().
+// The state-polled canvases (pollDamage) then run, the histogram's recompute
+// (controller.ui.recomputeIfStale()) among them.
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
@@ -53,7 +54,10 @@
 #include "app/controller/mask_controller.hpp"
 #include "app/controller/ui_controller.hpp"
 
-#include <utility> // std::move
+#include <functional> // std::function
+#include <memory>     // std::shared_ptr, std::weak_ptr
+#include <utility>    // std::move
+#include <vector>
 
 struct Controller {
   LibraryController library;
@@ -78,6 +82,42 @@ struct Controller {
 
 inline Controller controller;
 
+// Canvases whose repaint is decided by comparing state, not by a push from the
+// code that changed it (the histogram, the curve editors, the LUT thumbnails,
+// the grade wheels). pollDamage() hands back the CanvasDamage to give the
+// canvas (View::canvasDamage); pumpFrame() then calls `changed` once per frame
+// and invalidateAll()s that damage when it returns true. `changed` has the
+// contract of the old canvasDirtySource: true once per change. The registry
+// only keeps a weak reference, so a canvas that is destroyed (a rebuilt row)
+// drops out on its own. UI thread only.
+struct DamagePoll {
+  std::weak_ptr<CanvasDamage> damage;
+  std::function<bool()> changed;
+};
+inline std::vector<DamagePoll> &damagePolls() {
+  static std::vector<DamagePoll> polls;
+  return polls;
+}
+inline std::shared_ptr<CanvasDamage> pollDamage(std::function<bool()> changed) {
+  auto d = std::make_shared<CanvasDamage>();
+  damagePolls().push_back({d, std::move(changed)});
+  return d;
+}
+inline void pollCanvasDamage() {
+  auto &polls = damagePolls();
+  for (size_t i = 0; i < polls.size();) {
+    const std::shared_ptr<CanvasDamage> d = polls[i].damage.lock();
+    if (!d) {
+      polls[i] = std::move(polls.back());
+      polls.pop_back();
+      continue;
+    }
+    if (polls[i].changed())
+      d->invalidateAll();
+    ++i;
+  }
+}
+
 // The once-per-frame poll: collects every finished background job (render,
 // geometry, decode, segmentation, sync, LUT previews, export), saves a finished
 // change, and runs the deferred recompute of a slider drag. Idempotent, so a
@@ -90,4 +130,5 @@ inline void pumpFrame() {
   controller.editor.pump();
   controller.look.pollLutPreviews();
   controller.exporter.collectExportJob();
+  pollCanvasDamage(); // last: reads what the steps above changed
 }

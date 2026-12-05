@@ -37,7 +37,7 @@ inline View buildHistogramView() {
     // view (histogram / waveform / vectorscope). No picture: nothing happens.
     controller.ui.clickHistogram(e.x, e.y);
   };
-  histogram.canvasDirtySource = [] {
+  histogram.canvasDamage = pollDamage([] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
     // The poll handler has already pumped this frame; do the pending
@@ -51,7 +51,7 @@ inline View buildHistogramView() {
       return false;
     lastPainted = state.ui.analysis.histVersion;
     return true;
-  };
+  });
 
   return histogram;
 }

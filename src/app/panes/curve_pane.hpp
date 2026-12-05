@@ -89,7 +89,7 @@ inline View buildCurvePane() {
   curveCanvas.style.height = Size::pixel(kCurveSizePx);
   curveCanvas.style.flexShrink = 0;
   curveCanvas.onPaint = [](CanvasContext &ctx) { paintCurve(ctx); };
-  curveCanvas.canvasDirtySource = [] {
+  curveCanvas.canvasDamage = pollDamage([] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
     // Every image recompute bumps histVersion, which covers curve edits,
@@ -103,7 +103,7 @@ inline View buildCurvePane() {
       return false;
     lastPainted = state.ui.analysis.histVersion;
     return true;
-  };
+  });
   bindDrag(
       curveCanvas,
       [](float lx, float ly) { controller.look.curvePress(lx, ly); },
