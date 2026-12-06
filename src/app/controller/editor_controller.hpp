@@ -933,7 +933,7 @@ public:
       ui_.setStatus("Leave Before / After to pick a white balance", true);
       return;
     }
-    state_.ui.activeActivity = kAdjustActivity; // the picker lives in Adjust
+    ui_.showActivity(kAdjustActivity); // the picker lives in Adjust (this also makes the picker the canvas tool)
     e.wbPicking = true;
     ui_.setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
               false);

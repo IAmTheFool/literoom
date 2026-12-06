@@ -13,11 +13,9 @@
 
 #include "app/canvas/canvas_view.hpp"   // ViewGeo, paintViewBars
 #include "app/canvas/compare.hpp"       // paintCompareOverlay
-#include "app/controller/controller.hpp" // controller.editor (viewGeo, viewOrigin,
-                                         // cropToolActive)
-#include "app/canvas/crop_overlay.hpp"  // paintCropOverlay
-#include "app/masks/masks.hpp"         // maskToolActive
-#include "app/masks/mask_overlays.hpp" // paintMaskOverlay
+#include "app/canvas/canvas_tool.hpp"   // CanvasTool
+#include "app/controller/controller.hpp" // controller.editor (viewGeo, viewOrigin),
+                                         // controller.ui (activeTool)
 #include "app/services/preview.hpp"   // showPreview
 
 // Red/blue clipping warning over the edited picture. The overlay image is
@@ -163,10 +161,8 @@ inline void paintCanvas(const App &app, CanvasContext &ctx) {
   } else {
     drawAfter();
     paintClipOverlay(app, ctx, docW, docH);
-    if (app.controller.editor.cropToolActive())
-      paintCropOverlay(app.state, ctx);
-    else if (maskToolActive(app.state))
-      paintMaskOverlay(app.state, ctx);
+    if (const CanvasTool *tool = app.controller.ui.activeTool())
+      tool->paintOverlay(app.state, ctx);
   }
   ctx.restore();
   if (app.state.editor.compare != CompareMode::Off)

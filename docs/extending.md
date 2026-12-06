@@ -1,6 +1,6 @@
 # Extending Literoom
 
-Three common extensions are covered here: adding a **slider**, adding a **mask type**, and adding **look data that is not a slider** (the 3D LUT is the worked example). The first two were designed so that most of the program picks the new thing up automatically; the third is a checklist, because a new kind of data touches every place that stores or copies a look.
+Four common extensions are covered here: adding a **slider**, adding a **mask type**, adding **look data that is not a slider** (the 3D LUT is the worked example), and adding a **canvas tool**. The first two were designed so that most of the program picks the new thing up automatically; the third is a checklist, because a new kind of data touches every place that stores or copies a look.
 
 ## Adding a slider
 
@@ -148,3 +148,18 @@ Also teach the **sidecar** about it: `sidecarShapeToJson` and `sidecarShapeFromJ
 - If building the Eval is expensive (a bitmap, a blur), cache it, like the Brush and Object masks do, so a slider drag does not start over. Caches are small, memoized lists protected by a mutex, because renders run on worker threads.
 - Never modify a cached map after it is shared. Maps are immutable.
 - If you add a cache, empty it in `clearMaskCaches()` (`mask/mask.hpp`) so one call still clears every mask cache.
+
+## Adding a canvas tool
+
+A canvas tool is something you do with the pointer on the picture: the crop selection, the white-balance picker, the mask tools. The canvas does not know any of them. It hands the left button to the **one active tool**, `UiController::activeTool()`, through the `CanvasTool` interface (`app/canvas/canvas_tool.hpp`). A new tool is one new class and two lines of wiring; `center_column.hpp` (press, drag, release, cursor) and `canvas_paint.hpp` (overlay) do not change.
+
+1. **Write the class** in `app/canvas/tools/<name>_tool.hpp`, deriving from `CanvasTool`. It is a thin adapter: the state changes live in a controller (as `cropPress` / `cropDrag` do), and the class forwards to them. Implement `press`, `drag` and `release`; override the rest only when needed:
+   - `engaged()`: true while the tool has work to do. When it is false (no picture, the picker not armed) a left drag pans the view and the cursor stays the arrow.
+   - `cursor()`: the default is the crosshair.
+   - `paintOverlay(state, ctx)`: `const`, and `ctx` is already scaled by the zoom (picture pixels). It must not write; whatever it needs derived first goes in the prepare stage (`prepareFrame()`).
+   - `pressRight` for a right click, `deactivated()` to drop anything the tool armed when another tab opens.
+2. **Make one in `Controller`** (`controller/controller.hpp`), after the controllers it works through, and register it: `ui.registerTool(kMyActivity, myTool);`. From then on `selectActivity`, `showActivity` and `toggleSidebar` activate it with its tab.
+3. **Change the tab only through those three `UiController` functions.** They are what keep the active tool in step with `state.ui.activeActivity`; writing the field directly leaves the old tool active. (`EditorController::toggleWbPicker` opens Adjust with `ui_.showActivity`.)
+4. **A tool that is only sometimes on** (the picker lives in Adjust, which has many other uses) registers for its tab and returns false from `engaged()` the rest of the time.
+
+The gesture belongs to the tool that took the press: the canvas sends it the matching drag and release even if the tab changes in between. `cases/canvas_tool.inc` checks the registration and the tab-to-tool switching; add a case there for anything the new tool needs from them.

@@ -16,6 +16,11 @@
 //                        (look_controller.hpp)
 //   controller.mask      masks: list, parts, canvas tools, object selection
 //                        (mask_controller.hpp)
+//   controller.cropTool, .wbTool, .maskTool
+//                        the canvas tools (app/canvas/tools/): thin CanvasTool
+//                        classes over the controllers above. Each is registered
+//                        for its activity with `ui`, which picks the active one
+//                        when the tab changes (UiController::registerTool)
 //
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. Each one is handed the `State` and
@@ -50,6 +55,10 @@
 // Thread model: UI thread only, like `state`.
 #pragma once
 
+#include "app/canvas/tools/crop_tool.hpp"          // CropTool
+#include "app/canvas/tools/mask_tool.hpp"          // MaskTool
+#include "app/canvas/tools/wb_picker_tool.hpp"     // WbPickerTool
+#include "app/constants/activity.hpp"              // kAdjustActivity, kCropActivity, kMasksActivity
 #include "app/controller/editor_controller.hpp"
 #include "app/controller/export_controller.hpp"
 #include "app/controller/library_controller.hpp"
@@ -75,6 +84,10 @@ struct Controller {
   ExportController exporter;
   LookController look;
   MaskController mask;
+  // After the controllers they work through (members are destroyed in reverse).
+  CropTool cropTool;
+  WbPickerTool wbTool;
+  MaskTool maskTool;
 
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one) and to save the open picture's edits before a
@@ -85,7 +98,13 @@ struct Controller {
         editor(state, workers, library, ui),
         exporter(state, workers, editor, ui),
         look(state, workers, editor, ui),
-        mask(state, workers, editor, ui) {
+        mask(state, workers, editor, ui),
+        cropTool(state, editor),
+        wbTool(editor),
+        maskTool(state, mask) {
+    ui.registerTool(kCropActivity, cropTool);
+    ui.registerTool(kAdjustActivity, wbTool); // engaged only while the picker is armed
+    ui.registerTool(kMasksActivity, maskTool);
     library.setAdoptHandler([this](DecodeWorker::Result &&r) {
       editor.adoptDecoded(std::move(r));
     });

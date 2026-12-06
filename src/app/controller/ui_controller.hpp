@@ -7,10 +7,12 @@
 #include <cstdint>   // uint8_t
 #include <memory>    // std::shared_ptr
 #include <string>    // std::string
-#include <utility>   // std::move
+#include <unordered_map> // std::unordered_map
+#include <utility>   // std::exchange, std::move
 
 #include "liteui.hpp" // CanvasImage
 
+#include "app/canvas/canvas_tool.hpp" // CanvasTool
 #include "app/constants/activity.hpp" // kColorGradingActivity, kInfoActivity, kNoActivity
 #include "app/constants/layout.hpp" // kDividerW, kGradePaneW, kHistTriHitPx, kMaxMaskPanelW,
                                     // kMaxSidebarW, kMinMaskPanelW, kMinSidebarW
@@ -27,8 +29,9 @@
 
 class UiController {
 public:
-  // Owns nothing: it changes the `state.ui` it is handed and asks `workers` only
-  // whether a render is outstanding (showPreview).
+  // Owns no data: it changes the `state.ui` it is handed and asks `workers` only
+  // whether a render is outstanding (showPreview). The one thing it keeps is the
+  // active canvas tool (a pointer into the Controller's tools, see below).
   UiController(State &state, Workers &workers)
       : state_(state), workers_(workers) {}
 
@@ -38,22 +41,39 @@ public:
   // it was the open one.
   void selectActivity(int id) {
     UiState &u = state_.ui;
-    u.activeActivity = (u.activeActivity == id) ? kNoActivity : id;
+    setActivity(u.activeActivity == id ? kNoActivity : id);
     // The wheels are laid out for a minimum sidebar width.
     if (u.activeActivity == kColorGradingActivity && u.sidebarWidth < kGradePaneW)
       u.sidebarWidth = kGradePaneW;
-    state_.editor.invalidate(); // show/hide the crop overlay
+    state_.editor.invalidate(); // show/hide the active tool's overlay
   }
 
   // Opens tab `id` without toggling (the white-balance picker lives in Adjust).
-  void showActivity(int id) { state_.ui.activeActivity = id; }
+  void showActivity(int id) {
+    setActivity(id);
+    state_.editor.invalidate();
+  }
 
   // View > Toggle Sidebar: closed -> Info, anything else -> closed.
   void toggleSidebar() {
-    state_.ui.activeActivity =
-        (state_.ui.activeActivity == kNoActivity) ? kInfoActivity : kNoActivity;
-    state_.editor.invalidate(); // the crop overlay shows only while the Crop pane is open
+    setActivity(state_.ui.activeActivity == kNoActivity ? kInfoActivity
+                                                        : kNoActivity);
+    state_.editor.invalidate(); // the tool's overlay shows only while its pane is open
   }
+
+  // ---------------- Canvas tool ----------------
+  // The tool the picture canvas hands its gestures to: the one registered for
+  // the open tab, or null (a left drag then pans the view). The tabs are
+  // changed ONLY through the three functions above, which keep it in step; do
+  // not write state.ui.activeActivity from anywhere else.
+
+  // Makes `tool` the one for activity `id`. The Controller registers every tool
+  // once, when it is built; the tool must outlive this controller.
+  void registerTool(int id, CanvasTool &tool) { tools_[id] = &tool; }
+
+  // The active tool, or null. Safe on a const App: the painters only call
+  // paintOverlay(), which is const.
+  CanvasTool *activeTool() const { return activeTool_; }
 
   // The divider right of the sidebar was dragged; `localX` is the pointer's x
   // inside the divider.
@@ -398,6 +418,20 @@ public:
 private:
   State &state_;
   Workers &workers_;
+  std::unordered_map<int, CanvasTool *> tools_; // activity id -> its tool
+  CanvasTool *activeTool_ = nullptr;
+
+  // The one place the open tab changes. Picks that tab's tool; the tool being
+  // left is told, so it can drop what it armed.
+  void setActivity(int id) {
+    state_.ui.activeActivity = id;
+    const auto it = tools_.find(id);
+    CanvasTool *next = it == tools_.end() ? nullptr : it->second;
+    if (next == activeTool_)
+      return; // same tool (or still none): nothing was left
+    if (CanvasTool *prev = std::exchange(activeTool_, next))
+      prev->deactivated();
+  }
 
   static void filterNameField(const std::shared_ptr<TextInputState> &field,
                               const std::string &typed, size_t maxLen) {

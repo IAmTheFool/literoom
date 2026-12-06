@@ -14,13 +14,11 @@
 
 #include "app/app.hpp" // App
 #include "app/canvas/canvas_paint.hpp"   // paintCanvas
+#include "app/canvas/canvas_tool.hpp"    // CanvasTool
 #include "app/constants/layout.hpp" // kZoomStep
-#include "app/controller/controller.hpp" // controller (incl. controller.mask: maskPress,
-                                         // maskDrag, maskEndDrag, objectPress,
-                                         // polygonRightPress)
+#include "app/controller/controller.hpp" // controller (incl. controller.ui.activeTool)
 #include "app/state/state.hpp"
 #include "app/widgets/filmstrip.hpp" // kFilmH, kFilmCellW, paintFilmstrip
-#include "app/masks/masks.hpp"          // maskToolActive
 
 // ---- Center column: canvas viewport on top, filmstrip underneath ----
 // Keeps the filmstrip under the picture only, so the sidebar keeps its
@@ -55,17 +53,21 @@ inline View buildCenterColumn(App &app) {
     if (app.controller.ui.hoverClear())
       app.controller.editor.repaint();
   };
-  // Crop-selection dragging (no-ops unless the Crop pane is open).
-  // Each is a no-op unless its own pane is open (crop: 2, masks: 7).
-  // While comparing, the canvas does nothing but move the split line.
+  // Left-button gestures go to the active CanvasTool (the crop selection, the
+  // white-balance picker, the mask tools: see app/canvas/canvas_tool.hpp); this
+  // file knows none of them. While comparing, the canvas does nothing but move
+  // the split line.
   // `pressed` marks a left press that started on this canvas, so moves and
   // the release of some other gesture crossing it are not taken for a drag.
   // (one pointer owns the gesture, as in bindDrag: a second finger is ignored)
   auto pressed = std::make_shared<std::optional<uint32_t>>();
+  // The tool that took that press: it gets the drag and the release even if
+  // the open tab changes in between. Null when no tool took it.
+  auto dragTool = std::make_shared<CanvasTool *>(nullptr);
   // The pointer that owns a view drag (scrollbar thumb, or panning with the
   // middle button / the left one while no tool is active).
   auto viewPointer = std::make_shared<std::optional<uint32_t>>();
-  canvas.onPointerDown = [pressed, viewPointer, &app](PointerEvent &e) {
+  canvas.onPointerDown = [pressed, dragTool, viewPointer, &app](PointerEvent &e) {
     e.stopPropagation();
     if (e.button == MouseButton::Left)
       app.controller.ui.closeMenus(); // this press never reaches the workspace's handler
@@ -86,10 +88,10 @@ inline View buildCenterColumn(App &app) {
     float lx, ly;
     app.controller.editor.viewLocal(e.x, e.y, lx, ly);
     if (e.button == MouseButton::Right) {
-      if (app.state.editor.compare == CompareMode::Off) {
-        app.controller.mask.objectPress(lx, ly, true);
-        app.controller.mask.polygonRightPress(lx, ly);
-      }
+      app.controller.ui.closeMenus(); // as for a left press
+      if (app.state.editor.compare == CompareMode::Off)
+        if (CanvasTool *tool = app.controller.ui.activeTool(); tool && tool->engaged())
+          tool->pressRight(lx, ly);
       return;
     }
     if (e.button != MouseButton::Left)
@@ -102,22 +104,18 @@ inline View buildCenterColumn(App &app) {
         app.controller.editor.splitFromX(lx);
       return;
     }
-    if (!app.controller.editor.wbPickerActive() &&
-        !app.controller.editor.cropToolActive() && !maskToolActive(app.state)) {
+    CanvasTool *tool = app.controller.ui.activeTool();
+    if (!tool || !tool->engaged()) {
       // No tool wants the drag: it pans the view.
       pressed->reset();
       app.controller.editor.viewPanBegin(e.x, e.y);
       *viewPointer = e.pointerId;
       return;
     }
-    if (app.controller.editor.wbPress(lx, ly)) {
-      app.controller.ui.closeMenus(); // same as cropPress: a canvas press closes any menu
-      return;
-    }
-    app.controller.editor.cropPress(lx, ly);
-    app.controller.mask.maskPress(lx, ly);
+    *dragTool = tool;
+    tool->press(lx, ly);
   };
-  canvas.onPointerMove = [pressed, viewPointer, &app](PointerEvent &e) {
+  canvas.onPointerMove = [pressed, dragTool, viewPointer, &app](PointerEvent &e) {
     if (*viewPointer == e.pointerId) {
       app.controller.editor.viewDragTo(e.x, e.y);
       return;
@@ -133,16 +131,15 @@ inline View buildCenterColumn(App &app) {
         app.controller.editor.splitFromX(lx);
       return;
     }
-    app.controller.editor.cropDrag(lx, ly);
-    app.controller.mask.maskDrag(lx, ly);
+    if (CanvasTool *tool = *dragTool)
+      tool->drag(lx, ly);
   };
-  auto endCanvasDrag = [pressed, &app](const PointerEvent &e) {
+  auto endCanvasDrag = [pressed, dragTool](const PointerEvent &e) {
     if (*pressed != e.pointerId)
       return;
     pressed->reset();
-    app.controller.editor.cropRelease();
-    if (app.state.editor.mask.drag != MaskUi::Drag::None)
-      app.controller.mask.maskEndDrag();
+    if (CanvasTool *tool = std::exchange(*dragTool, nullptr))
+      tool->release();
   };
   auto endViewDrag = [viewPointer, &app](const PointerEvent &e) {
     if (*viewPointer != e.pointerId)
@@ -159,15 +156,14 @@ inline View buildCenterColumn(App &app) {
     endViewDrag(e);
     endCanvasDrag(e);
   };
-  // Cursor: the split line drags sideways; the tools and the picker aim.
+  // Cursor: the split line drags sideways; an engaged tool picks its own.
   canvas.style.cursor = std::function<Cursor()>([&app]() -> Cursor {
     if (app.state.editor.compare == CompareMode::Split)
       return Cursor::ResizeEW;
     if (app.state.editor.compare != CompareMode::Off)
       return Cursor::Default;
-    if (app.controller.editor.wbPickerActive() ||
-        app.controller.editor.cropToolActive() || maskToolActive(app.state))
-      return Cursor::Crosshair;
+    if (CanvasTool *tool = app.controller.ui.activeTool(); tool && tool->engaged())
+      return tool->cursor();
     return Cursor::Default;
   });
   // Wheel zoom. A notched wheel steps by kZoomStep; a trackpad (precise
