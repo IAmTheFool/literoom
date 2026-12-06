@@ -45,6 +45,6 @@ inline int curveHit(const CurvePoints &pts, float lx, float ly) {
   return hit;
 }
 
-inline const CurvePoints &curveActiveCurve(State &state) {
+inline const CurvePoints &curveActiveCurve(const State &state) {
   return state.editor.adjust.curve(state.ui.curve.channel);
 }

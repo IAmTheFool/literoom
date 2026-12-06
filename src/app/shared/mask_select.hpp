@@ -40,23 +40,23 @@ inline constexpr MaskTintRgb kMaskTintPalette[] = {{255, 40, 40, "Red"},
 inline constexpr int kMaskTintCount =
     static_cast<int>(sizeof(kMaskTintPalette) / sizeof(kMaskTintPalette[0]));
 
-inline const MaskTintRgb &maskTint(State &state) {
+inline const MaskTintRgb &maskTint(const State &state) {
   const int i = std::clamp(state.editor.maskTintColor, 0, kMaskTintCount - 1);
   return kMaskTintPalette[i];
 }
-inline bool maskToolActive(State &state) {
+inline bool maskToolActive(const State &state) {
   return state.ui.activeActivity == kMasksActivity && state.editor.image != nullptr;
 }
 
 // The selected mask's index, or -1. Clamped on read instead of at every place
 // that can shrink the list (undo, redo, open, delete); a pure read, the stored
 // index is written back by MaskController::clampSelection() once per frame.
-inline int selMask(State &state) {
+inline int selMask(const State &state) {
   const int n = static_cast<int>(state.editor.adjust.masks().size());
   return std::clamp(state.editor.maskSel, -1, n - 1);
 }
 
-inline const Mask *selectedMask(State &state) {
+inline const Mask *selectedMask(const State &state) {
   const int i = selMask(state);
   return i < 0 ? nullptr : &state.editor.adjust.masks()[static_cast<size_t>(i)];
 }
@@ -67,36 +67,36 @@ inline const Mask *selectedMask(State &state) {
 // The selected mask's part that the canvas and the shape sliders work on. A
 // mask can hold several parts (see MaskComposite); like selMask() this is
 // clamped on read, so undo / delete / open never need to fix it up.
-inline int selPart(State &state) {
+inline int selPart(const State &state) {
   const Mask *m = selectedMask(state);
   if (!m || m->parts.empty())
     return 0;
   const int n = static_cast<int>(m->parts.size());
   return std::clamp(state.editor.mask.part, 0, n - 1);
 }
-inline const MaskPart *selectedPart(State &state) {
+inline const MaskPart *selectedPart(const State &state) {
   const Mask *m = selectedMask(state);
   if (!m || m->parts.empty())
     return nullptr;
   return &m->parts[static_cast<size_t>(selPart(state))];
 }
-inline MaskType selectedPartType(State &state) {
+inline MaskType selectedPartType(const State &state) {
   const MaskPart *p = selectedPart(state);
   return p ? p->type() : MaskType::Count;
 }
-inline bool selectedIsBrush(State &state) { // the SELECTED PART is a brush
+inline bool selectedIsBrush(const State &state) { // the SELECTED PART is a brush
   return selectedPartType(state) == MaskType::Brush;
 }
-inline bool selectedIsPolygon(State &state) { // the SELECTED PART is a polygon / lasso
+inline bool selectedIsPolygon(const State &state) { // the SELECTED PART is a polygon / lasso
   return selectedPartType(state) == MaskType::Polygon;
 }
 // "Show mask tint": a brush that stands alone has no outline, so it keeps its
 // own switch (on by default); everything else shares the common one.
-inline bool tintIsBrushOnly(State &state) {
+inline bool tintIsBrushOnly(const State &state) {
   const Mask *m = selectedMask(state);
   return m && m->parts.size() == 1 && m->parts[0].type() == MaskType::Brush;
 }
-inline bool tintOn(State &state) {
+inline bool tintOn(const State &state) {
   return tintIsBrushOnly(state) ? state.editor.mask.brushTint
                            : state.editor.maskShowTint;
 }
@@ -157,12 +157,12 @@ inline void editLinearInView(Mask &m, size_t part, const GeoFrame &f,
 }
 
 // ---- Object part ----
-inline bool selectedIsObject(State &state) {
+inline bool selectedIsObject(const State &state) {
   return selectedPartType(state) == MaskType::Object;
 }
 // The prompts a new click builds on: the ones still being segmented for this
 // part, else the committed ones. Original-picture fractions.
-inline std::vector<ObjectPrompt> objectCurrentPrompts(State &state, int mask, int part) {
+inline std::vector<ObjectPrompt> objectCurrentPrompts(const State &state, int mask, int part) {
   const MaskUi::ObjPending &p = state.editor.mask.objPending;
   if (p.mask == mask && p.part == part)
     return p.prompts;

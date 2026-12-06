@@ -228,7 +228,7 @@ public:
 
   // ---------------- Histogram, scopes, clipping ----------------
 
-  // The histogram canvas's width as last painted (the corner hit test needs it).
+  // The histogram canvas's width as last laid out (the corner hit test needs it).
   void setHistCanvasWidth(float w) { state_.ui.hist.canvasW = w; }
 
   // The render code calls this whenever a new picture lands, so the histogram
@@ -236,7 +236,8 @@ public:
   void markHistogramStale() { state_.ui.analysis.histStale = true; }
 
   // The histogram canvas's dirty poll: rebuild only when something marked it
-  // stale. (Call the editor's per-frame pump before this, see the header.)
+  // stale. Called once per frame by prepareFrame() (app/app.hpp), after the
+  // editor's pump, so the painters find the histogram and the clip overlay current.
   void recomputeIfStale() {
     if (state_.ui.analysis.histStale)
       computeHistogram();

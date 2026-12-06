@@ -70,7 +70,7 @@ inline std::shared_ptr<Image16> lumTintBaseOf(const State &state) {
 
 // Color of the picture at (fx, fy) (fractions of the picture on screen) as
 // it stands just BEFORE mask `sel`: the same pixels ColorRangeEval sees.
-inline std::optional<std::array<float, 3>> samplePreMaskColor(State &state, int sel, float fx,
+inline std::optional<std::array<float, 3>> samplePreMaskColor(const State &state, int sel, float fx,
                                                               float fy) {
   const MaskSet &ms = state.editor.adjust.masks();
   const auto base = lumTintBaseOf(state);

@@ -14,8 +14,7 @@
 #include "app/canvas/canvas_view.hpp"   // ViewGeo, paintViewBars
 #include "app/canvas/compare.hpp"       // paintCompareOverlay
 #include "app/controller/controller.hpp" // controller.editor (viewGeo, viewOrigin,
-                                         // cropToolActive), controller.ui
-                                         // (computeHistogram)
+                                         // cropToolActive)
 #include "app/canvas/crop_overlay.hpp"  // paintCropOverlay
 #include "app/masks/masks.hpp"         // maskToolActive
 #include "app/masks/mask_overlays.hpp" // paintMaskOverlay
@@ -23,12 +22,11 @@
 
 // Red/blue clipping warning over the edited picture. The overlay image is
 // in document space (stretched to docW x docH like the preview), so it
-// lines up at any zoom. UiController::computeHistogram builds it.
-inline void paintClipOverlay(App &app, CanvasContext &ctx, float docW, float docH) {
+// lines up at any zoom. UiController::computeHistogram builds it, from the
+// prepare stage of pumpFrame (recomputeIfStale), so it is current when painted.
+inline void paintClipOverlay(const App &app, CanvasContext &ctx, float docW, float docH) {
   if (!app.state.ui.analysis.clipShadowsOn && !app.state.ui.analysis.clipHighlightsOn)
     return;
-  if (app.state.ui.analysis.histStale)
-    app.controller.ui.computeHistogram(); // also rebuilds the overlay
   if (app.state.ui.analysis.clipOverlay)
     ctx.drawImage(*app.state.ui.analysis.clipOverlay, 0, 0, docW, docH);
 }
@@ -62,8 +60,8 @@ pictureTexture(PictureTex &slot, const std::shared_ptr<CanvasImage> &img) {
 // the preview's size is kept instead and each new preview is copied into it
 // (a few MB), which uploads as a sub-image into the same GPU texture.
 inline const std::shared_ptr<CanvasTexture> &
-previewTexture(App &app, const std::shared_ptr<CanvasImage> &img) {
-  PictureTex &slot = app.runtime.previewTex;
+previewTexture(const App &app, const std::shared_ptr<CanvasImage> &img) {
+  PictureTex &slot = app.runtime.previewTex; // a mutable GPU cache, see UiRuntime
   if (slot.of != img) {
     slot.of = img;
     if (!img || img->width <= 0 || img->height <= 0) {
@@ -79,7 +77,11 @@ previewTexture(App &app, const std::shared_ptr<CanvasImage> &img) {
   return slot.tex;
 }
 
-inline void paintCanvas(App &app, CanvasContext &ctx) {
+// Reads the App and writes nothing but the GPU texture caches (UiRuntime's
+// mutable slots). Everything it draws that has to be derived first (the clip
+// overlay, the Before picture, the mask tint bitmaps, the scroll clamp) was
+// brought up to date by the prepare stage of pumpFrame().
+inline void paintCanvas(const App &app, CanvasContext &ctx) {
   if (!app.state.editor.image || app.state.editor.image->width <= 0 || app.state.editor.image->height <= 0) {
     app.runtime.imageTex = PictureTex{}; // no picture: let go of the GPU copies
     app.runtime.sourceTex = PictureTex{};
@@ -133,8 +135,7 @@ inline void paintCanvas(App &app, CanvasContext &ctx) {
   };
   // The same picture with every edit off (crop and rotation kept).
   const auto drawBefore = [&]() {
-    if (const std::shared_ptr<CanvasImage> before =
-            app.controller.editor.beforeImage()) {
+    if (const std::shared_ptr<CanvasImage> &before = app.state.editor.beforeView) {
       if (const auto &t = pictureTexture(app.runtime.sourceTex, before))
         ctx.drawTexture(t, 0, 0, docW, docH);
       else
@@ -160,14 +161,12 @@ inline void paintCanvas(App &app, CanvasContext &ctx) {
     drawAfter();
     ctx.restore();
   } else {
-    if (app.state.editor.beforeView)
-      app.controller.editor.dropBeforeView(); // not comparing: give the copy back
     drawAfter();
     paintClipOverlay(app, ctx, docW, docH);
     if (app.controller.editor.cropToolActive())
       paintCropOverlay(app.state, ctx);
     else if (maskToolActive(app.state))
-      paintMaskOverlay(app, ctx);
+      paintMaskOverlay(app.state, ctx);
   }
   ctx.restore();
   if (app.state.editor.compare != CompareMode::Off)

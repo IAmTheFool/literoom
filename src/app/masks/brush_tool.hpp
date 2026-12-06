@@ -43,7 +43,7 @@
 // picture on screen and stored through the GeoFrame.
 
 // Red tint showing the mask's weight (1 = solid, 0 = clear) over the picture.
-inline void paintRadialTint(State &state, CanvasContext &ctx, const RadialShape &r,
+inline void paintRadialTint(const State &state, CanvasContext &ctx, const RadialShape &r,
                             bool invert) {
   const MaskGeom g = radialGeom(state, r);
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
@@ -69,7 +69,7 @@ inline void paintRadialTint(State &state, CanvasContext &ctx, const RadialShape 
 
 // Outline of one radial mask; the selected one also gets its feather ring
 // and handles.
-inline void paintRadialOutline(State &state, CanvasContext &ctx, const RadialShape &r,
+inline void paintRadialOutline(const State &state, CanvasContext &ctx, const RadialShape &r,
                                bool selected) {
   const MaskGeom g = radialGeom(state, r);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
@@ -124,7 +124,7 @@ inline void paintRadialOutline(State &state, CanvasContext &ctx, const RadialSha
 
 // Outline of one rectangle mask; the selected one also gets its feather
 // rectangle, handles (middle of each side) and a ring at the center.
-inline void paintRectOutline(State &state, CanvasContext &ctx, const RectShape &r,
+inline void paintRectOutline(const State &state, CanvasContext &ctx, const RectShape &r,
                              bool selected) {
   const MaskGeom g = rectGeom(state, r);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
@@ -188,7 +188,7 @@ inline void paintRectOutline(State &state, CanvasContext &ctx, const RectShape &
 // Outline of one polygon mask. The outline is closed once it has three
 // points; the selected one also shows a square handle on every vertex (the
 // first one filled, so the start of a lasso is easy to see).
-inline void paintPolygonOutline(State &state, CanvasContext &ctx, const PolygonShape &view,
+inline void paintPolygonOutline(const State &state, CanvasContext &ctx, const PolygonShape &view,
                                 bool selected) {
   if (view.pts.empty())
     return;
@@ -227,7 +227,7 @@ inline void paintPolygonOutline(State &state, CanvasContext &ctx, const PolygonS
 // Red tint of a linear mask: a gradient along the axis from the weight-1 line
 // to the weight-0 line, with stops sampled from the same smoothstep the
 // renderer uses (the gradient itself is piecewise linear).
-inline void paintLinearTint(State &state, CanvasContext &ctx, const LinearShape &l,
+inline void paintLinearTint(const State &state, CanvasContext &ctx, const LinearShape &l,
                             bool invert) {
   const LinGeom g = linearGeom(state, l);
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
@@ -251,7 +251,7 @@ inline void paintLinearTint(State &state, CanvasContext &ctx, const LinearShape 
 
 // Outline of one linear mask: the two lines of the ramp; the selected one
 // also gets the center line, the axis with an arrowhead, and its handles.
-inline void paintLinearOutline(State &state, CanvasContext &ctx, const LinearShape &l,
+inline void paintLinearOutline(const State &state, CanvasContext &ctx, const LinearShape &l,
                                bool selected) {
   const LinGeom g = linearGeom(state, l);
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units

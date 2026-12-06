@@ -3,6 +3,7 @@
 
 #include <cstdint>    // uint32_t
 #include <functional> // std::function
+#include <utility>    // std::as_const
 
 #include "liteui.hpp" // View, Size, EdgeInsets, Cursor, CanvasContext,
                       // PointerEvent, MouseButton
@@ -27,7 +28,14 @@ inline View buildHistogramView(App &app) {
   });
   histogram.style.flexShrink = 0;
   histogram.style.margin = EdgeInsets{0, 0, 12, 0};
-  histogram.onPaint = [&app](CanvasContext &ctx) { paintHistogram(app, ctx); };
+  // The corner hit test needs the canvas width; layout knows it, so painting
+  // does not have to record it.
+  histogram.onLayout = [&app](float, float, float w, float) {
+    app.controller.ui.setHistCanvasWidth(w);
+  };
+  histogram.onPaint = [&app = std::as_const(app)](CanvasContext &ctx) {
+    paintHistogram(app, ctx);
+  };
   histogram.style.cursor = Cursor::Pointer;
   histogram.onPointerDown = [&app](PointerEvent &e) {
     if (e.button != MouseButton::Left)
@@ -41,9 +49,7 @@ inline View buildHistogramView(App &app) {
   histogram.canvasDamage = pollDamage(app, [&app] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;
-    // The poll handler has already pumped this frame; do the pending
-    // recompute now.
-    app.controller.ui.recomputeIfStale();
+    // pumpFrame's prepare stage has already rebuilt the histogram this frame.
     // Also repaint when the sidebar is switched or reopened, in case it
     // was hidden while the picture changed.
     const bool tabChanged = app.state.ui.activeActivity != lastActivity;

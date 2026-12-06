@@ -46,7 +46,7 @@ inline int mcHit(const CurvePoints &pts, float lx, float ly) {
   return hit;
 }
 // The curve being edited, copied (empty list if no mask is selected).
-inline CurvePoints maskCurveCopy(State &state) {
+inline CurvePoints maskCurveCopy(const State &state) {
   const Mask *m = selectedMask(state);
   return m ? m->curves[static_cast<size_t>(state.ui.maskPane.curveCh)] : CurvePoints{};
 }

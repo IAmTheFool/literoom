@@ -77,10 +77,28 @@ inline void pollCanvasDamage(App &app) {
   }
 }
 
+// The prepare stage of pumpFrame(): brings everything a painter reads but does
+// not own up to date, so that painting writes nothing (the painters take
+// `const App &` / `const State &`). It runs after every step that can change the
+// picture and before pollCanvasDamage(), in this order:
+//   1. the scroll offsets, clamped to the (possibly new) picture size;
+//   2. the histogram, scopes and clipping overlay, rebuilt if the picture on
+//      screen changed (they read `image` / `previewImage`);
+//   3. the Before picture, built while comparing and given back otherwise;
+//   4. the mask overlay's tint bitmaps (they read the picture and the masks).
+// Idempotent: each step compares a key and does nothing when it still holds.
+inline void prepareFrame(App &app) {
+  app.controller.editor.clampView();
+  app.controller.ui.recomputeIfStale();
+  app.controller.editor.refreshBeforeView();
+  app.controller.mask.refreshOverlayCaches();
+}
+
 // The once-per-frame poll: collects every finished background job (render,
 // geometry, decode, segmentation, sync, LUT previews, export), saves a finished
-// change, and runs the deferred recompute of a slider drag. Idempotent, so a
-// stray extra call (a test, a canvas) is harmless.
+// change, and runs the deferred recompute of a slider drag; then prepareFrame()
+// refreshes what the painters read, and the state-polled canvases are checked.
+// Idempotent, so a stray extra call (a test, a canvas) is harmless.
 inline void pumpFrame(App &app) {
   app.controller.mask.clampSelection();    // selMask() / selPart() clamp on read; this
                                        // writes the clamped values back
@@ -89,5 +107,6 @@ inline void pumpFrame(App &app) {
   app.controller.editor.pump();
   app.controller.look.pollLutPreviews();
   app.controller.exporter.collectExportJob();
+  prepareFrame(app);     // after every step that changes the picture
   pollCanvasDamage(app); // last: reads what the steps above changed
 }

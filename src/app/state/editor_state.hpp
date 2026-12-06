@@ -193,7 +193,8 @@ struct EditorState {
   // The "Before" picture: `source` as the 8-bit picture the canvas can draw
   // (the nearest byte of every sample), made on first use and dropped when
   // `source` changes. Only the Before / Split views and the pixel readout
-  // under them need it; see EditorController::beforeImage().
+  // under them need it; EditorController::refreshBeforeView() keeps it in step
+  // (the prepare stage of pumpFrame), the canvas painter only reads it.
   std::shared_ptr<CanvasImage> beforeView;
   std::weak_ptr<Image16> beforeViewOf; // the `source` beforeView was made from
   std::shared_ptr<CanvasImage> image; // source + adjustments applied —

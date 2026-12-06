@@ -71,7 +71,7 @@ inline const std::shared_ptr<CanvasTexture> &filmThumbTexture(UiRuntime &rt,
 // Reads `state` and only touches `rt` to keep the thumbnails' textures.
 inline void paintFilmstrip(const State &state, UiRuntime &rt, CanvasContext &ctx) {
   // The strip's width and the scroll clamp are set by
-  // LibraryController::setFilmViewWidth, which the canvas calls just before.
+  // LibraryController::setFilmViewWidth, which the canvas's onLayout calls.
   const FilmStrip &f = state.library.film;
   // Textures of another folder (or of entries that were removed) are dropped
   // here; a strip with nothing in it holds none.

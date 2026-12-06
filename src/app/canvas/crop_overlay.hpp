@@ -11,7 +11,7 @@
 #include "app/constants/theme.hpp" // kColorWhite
 #include "app/state/state.hpp"
 
-inline void paintCropOverlay(State &state, CanvasContext &ctx) {
+inline void paintCropOverlay(const State &state, CanvasContext &ctx) {
   const auto &c = state.editor.crop;
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units

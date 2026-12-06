@@ -48,7 +48,10 @@ struct UiRuntime {
   // The main canvas draws up to three pictures: the edited image, the original
   // ("source", for Before and Split) and the mid-drag preview. Each has a
   // CanvasTexture of its own, made lazily when first painted.
-  PictureTex imageTex, sourceTex, previewTex;
+  // `mutable`: these are caches of GPU copies of state, filled by the first
+  // draw (a texture needs the canvas it is drawn on), not state themselves. They
+  // are what lets the canvas painter take a `const App &`.
+  mutable PictureTex imageTex, sourceTex, previewTex;
   // The filmstrip's thumbnails on the GPU, by FilmEntry::path (a virtual copy's
   // path is its own). Made while painting, dropped when the folder changes (see
   // filmThumbTexture in widgets/filmstrip.hpp).

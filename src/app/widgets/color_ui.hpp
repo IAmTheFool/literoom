@@ -182,7 +182,7 @@ inline View buildGradeWheel(App &app, int range, int diameter, float pad) {
         app.controller.editor.adjustChanged();
       };
 
-  c.onPaint = [range, diameter, &app](CanvasContext &ctx) {
+  c.onPaint = [range, diameter, &app = std::as_const(app)](CanvasContext &ctx) {
     const GradeWheel &w = app.state.editor.adjust.grade().wheel[range];
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const float R = diameter / 2.0f;
@@ -268,7 +268,7 @@ inline View buildGradeEye(App &app, int range) {
         -1);
     app.controller.editor.adjustChanged();
   };
-  c.onPaint = [range, &app](CanvasContext &ctx) {
+  c.onPaint = [range, &app = std::as_const(app)](CanvasContext &ctx) {
     const bool on = app.state.editor.adjust.grade().wheel[range].visible;
     const float cx = ctx.width() / 2, cy = ctx.height() / 2;
     const Color col = on ? Color{190, 190, 190} : Color{118, 118, 118};

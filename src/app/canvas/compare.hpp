@@ -33,7 +33,7 @@ inline void paintCompareLabel(CanvasContext &ctx, const std::string &text,
 }
 
 // Screen-space decoration over the canvas: labels and the split line.
-inline void paintCompareOverlay(State &state, CanvasContext &ctx) {
+inline void paintCompareOverlay(const State &state, CanvasContext &ctx) {
   const float W = state.editor.docWidth() * state.editor.zoom;
   const float H = state.editor.docHeight() * state.editor.zoom;
   if (state.editor.compare == CompareMode::Before) {

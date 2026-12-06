@@ -113,7 +113,7 @@ inline View buildLutRow(App &app, size_t i) {
   thumb.style.flexShrink = 0;
   thumb.style.display = std::function<Display()>(
       [withPicture] { return withPicture() ? Display::Flex : Display::None; });
-  thumb.onPaint = [i, &app](CanvasContext &ctx) {
+  thumb.onPaint = [i, &app = std::as_const(app)](CanvasContext &ctx) {
     ctx.setFillColor(kColorTrack);
     ctx.fillRect(0, 0, kFilmThumbW, kFilmThumbH);
     if (i < app.state.lut.rows.size() && app.state.lut.rows[i].thumb) {

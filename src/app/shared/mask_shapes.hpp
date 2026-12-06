@@ -19,7 +19,7 @@ struct MaskGeom {
   float S;      // the shorter document side (radius unit)
 };
 
-inline MaskGeom radialGeom(State &state, const RadialShape &r) {
+inline MaskGeom radialGeom(const State &state, const RadialShape &r) {
   MaskGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -44,7 +44,7 @@ enum {
 
 // What is under (px, py)? Handles (only for the selected mask) win over the
 // body. The four handles sit on the rotated axes at the ellipse outline.
-inline int maskHit(State &state, const RadialShape &r, float px, float py, bool handles) {
+inline int maskHit(const State &state, const RadialShape &r, float px, float py, bool handles) {
   const MaskGeom g = radialGeom(state, r);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
@@ -79,7 +79,7 @@ struct LinGeom {
   float ey() const { return cy + uy * len; }
 };
 
-inline LinGeom linearGeom(State &state, const LinearShape &l) {
+inline LinGeom linearGeom(const State &state, const LinearShape &l) {
   LinGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -94,7 +94,7 @@ inline LinGeom linearGeom(State &state, const LinearShape &l) {
 
 // Handles (selected mask only) sit where the axis crosses the two lines; the
 // body is the band between the lines.
-inline int linearHit(State &state, const LinearShape &l, float px, float py, bool handles) {
+inline int linearHit(const State &state, const LinearShape &l, float px, float py, bool handles) {
   const LinGeom g = linearGeom(state, l);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
@@ -110,7 +110,7 @@ inline int linearHit(State &state, const LinearShape &l, float px, float py, boo
 // ---- Rectangle mask geometry on the canvas (document pixels) ----
 // Same layout as the radial mask: a center, half-sizes along the rotated axes,
 // and four handles on the axes (here at the middle of each side).
-inline MaskGeom rectGeom(State &state, const RectShape &r) {
+inline MaskGeom rectGeom(const State &state, const RectShape &r) {
   MaskGeom g{};
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   g.S = std::min(W, H);
@@ -125,7 +125,7 @@ inline MaskGeom rectGeom(State &state, const RectShape &r) {
 }
 
 // Handles (selected part only) win over the body, which is the rectangle.
-inline int rectHit(State &state, const RectShape &r, float px, float py, bool handles) {
+inline int rectHit(const State &state, const RectShape &r, float px, float py, bool handles) {
   const MaskGeom g = rectGeom(state, r);
   const float tol = kMaskHitPx / state.editor.zoom;
   if (handles) {
@@ -149,7 +149,7 @@ inline int rectHit(State &state, const RectShape &r, float px, float py, bool ha
 
 // A brush mask has no body to grab; its "pin" (where its first stroke began)
 // is what an unselected brush is picked by.
-inline bool brushPinHit(State &state, const BrushShape &b, float px, float py) {
+inline bool brushPinHit(const State &state, const BrushShape &b, float px, float py) {
   if (b.strokes.empty() || b.strokes.front().pts.empty())
     return false;
   const BrushPt &p = b.strokes.front().pts.front();

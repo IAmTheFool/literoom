@@ -89,7 +89,9 @@ inline View buildCurvePane(App &app) {
   curveCanvas.style.width = Size::pixel(kCurveSizePx);
   curveCanvas.style.height = Size::pixel(kCurveSizePx);
   curveCanvas.style.flexShrink = 0;
-  curveCanvas.onPaint = [&app](CanvasContext &ctx) { paintCurve(app.state, ctx); };
+  curveCanvas.onPaint = [&app = std::as_const(app)](CanvasContext &ctx) {
+    paintCurve(app.state, ctx);
+  };
   curveCanvas.canvasDamage = pollDamage(app, [&app] {
     static uint32_t lastPainted = 0;
     static int lastActivity = kNeverSeenActivity;

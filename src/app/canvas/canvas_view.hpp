@@ -12,7 +12,7 @@
 #include "app/state/state.hpp"
 // Paints the scrollbars; `g` is EditorController::viewGeo()'s answer for this
 // frame.
-inline void paintViewBars(State &state, CanvasContext &ctx, const ViewGeo &g) {
+inline void paintViewBars(const State &state, CanvasContext &ctx, const ViewGeo &g) {
   const auto &v = state.editor.view;
   const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
   const float availH = v.h - (g.hbar ? kViewBar : 0.0f);

@@ -48,7 +48,7 @@ inline Color curveChannelColor(CurveChannel ch, uint8_t alpha) {
 }
 
 // The histogram that matches a curve: luma for the master, else that channel.
-inline const std::array<uint32_t, 256> &curveHistogram(State &state, CurveChannel ch) {
+inline const std::array<uint32_t, 256> &curveHistogram(const State &state, CurveChannel ch) {
   switch (ch) {
   case CurveChannel::Red:
     return state.ui.analysis.histR;
@@ -64,7 +64,7 @@ inline const std::array<uint32_t, 256> &curveHistogram(State &state, CurveChanne
 // Dark plot with the edited channel's histogram faintly behind it, a quarter
 // grid, the identity diagonal, every non-straight curve (the others dimmed in
 // their own color), and the edited curve's control points.
-inline void paintCurve(State &state, CanvasContext &ctx) {
+inline void paintCurve(const State &state, CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
   const float pad = kCurvePadPx, plot = curvePlotPx();
   ctx.setFillColor(Color{34, 34, 38, 255});

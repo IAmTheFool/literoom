@@ -33,7 +33,8 @@
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/controller/ui_controller.hpp"     // UiController
 #include "app/shared/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit, brushPinHit
-#include "app/shared/mask_sampling.hpp"     // samplePreMaskColor
+#include "app/shared/mask_sampling.hpp"     // samplePreMaskColor, sameOwner, makeLumTintBase
+#include "app/shared/mask_tint.hpp"         // overlayTintKind, build*Tint, compTintKey
 #include "app/shared/mask_ctl.hpp"          // kMaskCtl*, kMaskCurveSizePx
 #include "app/shared/mask_curve_geom.hpp"   // mcFromLocal, mcHit, maskCurveCopy
 #include "app/shared/polygon_tool.hpp"      // polyClampCoord, polyDocPts, polyVertexAt,
@@ -60,7 +61,7 @@ public:
       : state_(state), workers_(workers), editor_(editor), ui_(ui) {}
 
   // Picks the overlay color. The cached tint bitmaps carry the old color, so they
-  // are dropped here; they are rebuilt on the next paint.
+  // are dropped here; the prepare stage rebuilds them (refreshOverlayCaches()).
   void setMaskTintColor(int idx) {
     state_.editor.maskTintColor = std::clamp(idx, 0, kMaskTintCount - 1);
     state_.editor.mask.tint.reset();
@@ -172,47 +173,40 @@ public:
     maskEditDiscrete([](Mask &m) { m.curves = identityCurves(); });
   }
 
-  // ---------------- Overlay caches ----------------
-  // The tint bitmaps the overlay painters build while painting. The painters
-  // only read state.editor.mask; they hand a finished bitmap and its cache key
-  // here. setMaskTintColor() drops them.
+  // ---------------- Overlay caches (the prepare stage) ----------------
+  // The red tint bitmaps of the selected mask's overlay. pumpFrame()'s prepare
+  // stage calls refreshOverlayCaches() once per frame, after the picture has
+  // settled; it builds a bitmap (app/shared/mask_tint.hpp) only when the one
+  // stored in state.editor.mask no longer matches its key. The overlay painters
+  // (app/masks/mask_overlays.hpp) just draw what is stored, so painting writes
+  // nothing. setMaskTintColor() drops them.
 
-  void cacheBrushTint(const std::shared_ptr<CanvasImage> &img,
-                      const BrushShape &b, bool invert) {
-    MaskUi &u = state_.editor.mask;
-    u.tint = img;
-    u.tintShape = b;
-    u.tintInvert = invert;
-  }
-  void cacheLumBase(const std::shared_ptr<Image16> &base,
-                    const std::shared_ptr<Image16> &src) {
-    MaskUi &u = state_.editor.mask;
-    u.lumBase = base;
-    u.lumBaseSrc = src;
-  }
-  void cacheLumTint(const std::shared_ptr<CanvasImage> &img,
-                    const LuminosityShape &s, bool invert, int sel) {
-    MaskUi &u = state_.editor.mask;
-    u.lumTint = img;
-    u.lumShape = s;
-    u.lumInvert = invert;
-    u.lumSel = sel;
-    u.lumKeyImage = state_.editor.image;
-    u.lumKeyPreview = state_.editor.previewImage;
-  }
-  void cacheCompTint(const std::shared_ptr<CanvasImage> &img,
-                     std::vector<MaskPart> &&parts, bool invert, bool usesPix,
-                     int sel, int tw, int th) {
-    MaskUi &u = state_.editor.mask;
-    u.compTint = img;
-    u.compParts = std::move(parts);
-    u.compInvert = invert;
-    u.compUsesPix = usesPix;
-    u.compSel = sel;
-    u.compW = tw;
-    u.compH = th;
-    u.compKeyImage = state_.editor.image;
-    u.compKeyPreview = state_.editor.previewImage;
+  void refreshOverlayCaches() {
+    // The same condition paintCanvas() uses to paint the mask overlay.
+    if (!maskToolActive(state_) || editor_.cropToolActive() ||
+        state_.editor.compare != CompareMode::Off)
+      return;
+    const OverlayTint kind = overlayTintKind(state_);
+    if (kind == OverlayTint::None)
+      return;
+    const int sel = selMask(state_);
+    const Mask &m = state_.editor.adjust.masks()[static_cast<size_t>(sel)];
+    const GeoFrame frame = state_.editor.adjust.geoFrame();
+    switch (kind) {
+    case OverlayTint::Brush:
+      if (const auto b = brushInView(m.parts[0], frame))
+        refreshBrushTint(*b, m.invert);
+      break;
+    case OverlayTint::Luminosity:
+      if (const auto lm = shapeInView<LuminosityShape>(m.parts[0], frame))
+        refreshLumTint(*lm, m.invert, sel);
+      break;
+    case OverlayTint::Composite:
+      refreshCompTint(m, sel);
+      break;
+    case OverlayTint::None:
+      break;
+    }
   }
 
   // Selects mask `i` (-1 = none). The Curve tab's selected point belongs to the
@@ -856,6 +850,83 @@ private:
   Workers &workers_;
   EditorController &editor_;
   UiController &ui_;
+
+  // ---- Overlay cache steps: each compares its key and rebuilds only on a miss.
+  // On a picture that cannot be built they drop the stored bitmap, so the
+  // painter draws nothing rather than a stale one.
+
+  // The small stand-in for `source` the luminosity tints are computed on.
+  std::shared_ptr<Image16> refreshLumBase() {
+    const std::shared_ptr<Image16> src = state_.editor.source;
+    MaskUi &u = state_.editor.mask;
+    if (!src || src->width <= 0 || src->height <= 0)
+      return nullptr;
+    if (u.lumBase && sameOwner(u.lumBaseSrc, src))
+      return u.lumBase;
+    std::shared_ptr<Image16> base = makeLumTintBase(src);
+    if (!base)
+      return nullptr;
+    u.lumBase = base;
+    u.lumBaseSrc = src;
+    return base;
+  }
+
+  // Cached until the strokes or the picture's size change (the shape is
+  // compared, which is cheap next to rasterizing it).
+  void refreshBrushTint(const BrushShape &b, bool invert) {
+    MaskUi &u = state_.editor.mask;
+    int tw = 0, th = 0;
+    brushTintSize(state_, tw, th);
+    if (u.tint && u.tint->width == tw && u.tint->height == th && u.tintInvert == invert &&
+        u.tintShape == b)
+      return;
+    u.tint = buildBrushTint(state_, b, invert, tw, th);
+    u.tintShape = b;
+    u.tintInvert = invert;
+  }
+
+  // Cached until the shape, the picture's pixels or the mask's place in the
+  // list change.
+  void refreshLumTint(const LuminosityShape &s, bool invert, int sel) {
+    MaskUi &u = state_.editor.mask;
+    if (u.lumTint && u.lumSel == sel && u.lumInvert == invert && u.lumShape == s &&
+        sameOwner(u.lumKeyImage, state_.editor.image) &&
+        sameOwner(u.lumKeyPreview, state_.editor.previewImage))
+      return;
+    const auto base = refreshLumBase();
+    u.lumTint = base ? buildLumTint(state_, *base, s, invert, sel) : nullptr;
+    if (!u.lumTint)
+      return;
+    u.lumShape = s;
+    u.lumInvert = invert;
+    u.lumSel = sel;
+    u.lumKeyImage = state_.editor.image;
+    u.lumKeyPreview = state_.editor.previewImage;
+  }
+
+  // Cached on the parts in their in-view form.
+  void refreshCompTint(const Mask &m, int sel) {
+    MaskUi &u = state_.editor.mask;
+    CompTintKey k = compTintKey(state_, m);
+    if (u.compTint && u.compSel == sel && u.compInvert == m.invert &&
+        u.compUsesPix == k.usesPix && u.compParts == k.view &&
+        (k.usesPix ? (sameOwner(u.compKeyImage, state_.editor.image) &&
+                      sameOwner(u.compKeyPreview, state_.editor.previewImage))
+                   : (u.compW == k.tw && u.compH == k.th)))
+      return;
+    const std::shared_ptr<Image16> base = k.usesPix ? refreshLumBase() : nullptr;
+    u.compTint = buildCompTint(state_, m, k, sel, base.get());
+    if (!u.compTint)
+      return;
+    u.compParts = std::move(k.view);
+    u.compInvert = m.invert;
+    u.compUsesPix = k.usesPix;
+    u.compSel = sel;
+    u.compW = k.tw;
+    u.compH = k.th;
+    u.compKeyImage = state_.editor.image;
+    u.compKeyPreview = state_.editor.previewImage;
+  }
 
   // coalesce = true folds a drag into one undo step; false = its own step.
   void maskCurveCommit(const CurvePoints &pts, bool coalesce) {

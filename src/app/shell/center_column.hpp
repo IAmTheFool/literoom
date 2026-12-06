@@ -44,7 +44,7 @@ inline View buildCenterColumn(App &app) {
     app.controller.editor.setViewSize(w, h); // keeps the scroll offsets in range
   };
 
-  canvas.onPaint = [&app](CanvasContext &ctx) { paintCanvas(app, ctx); };
+  canvas.onPaint = [&app = std::as_const(app)](CanvasContext &ctx) { paintCanvas(app, ctx); };
   // Repaint requests (state.editor.invalidate(), from any thread) arrive
   // through the damage handle; LiteUI drains it on every poll. The per-frame
   // pump itself runs from main()'s ui.setPollHandler.
@@ -195,8 +195,12 @@ inline View buildCenterColumn(App &app) {
       [&app] {
         return app.controller.library.shown() ? Display::Flex : Display::None;
       });
+  // The strip's width (the scroll clamp and ensureVisible need it) comes from
+  // layout, so painting only reads.
+  filmstrip.onLayout = [&app](float, float, float w, float) {
+    app.controller.library.setFilmViewWidth(w);
+  };
   filmstrip.onPaint = [&app](CanvasContext &ctx) {
-    app.controller.library.setFilmViewWidth(ctx.width()); // paintFilmstrip only reads state
     paintFilmstrip(app.state, app.runtime, ctx);
   };
   filmstrip.style.cursor = Cursor::Pointer;

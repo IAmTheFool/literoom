@@ -169,7 +169,8 @@ public:
   // image) exactly once per pending change, and collects every finished
   // background job. Idempotent. Called from pumpFrame(), which main()'s poll
   // handler runs before any canvas is polled, so the histogram never lags a
-  // frame behind the picture. Call it before UiController::recomputeIfStale(). The object segmentation
+  // frame behind the picture. pumpFrame() runs it before the prepare stage
+  // (prepareFrame), which rebuilds what the painters read. The object segmentation
   // (MaskController::collectSegmentJob, polled just before), the LUT previews
   // (LookController::pollLutPreviews) and ExportController::collectExportJob()
   // are polled by pumpFrame(), not from here.
@@ -246,29 +247,34 @@ public:
   void setViewSize(float w, float h) {
     state_.editor.view.w = w;
     state_.editor.view.h = h;
-    viewGeo(); // keep the scroll offsets in range
+    clampView(); // keep the scroll offsets in range
   }
 
   // ---------------- The "Before" picture ----------------
 
-  // `source` as the 8-bit picture the canvas can draw: the nearest byte of
-  // every sample, made on first use and kept until `source` is replaced or
-  // dropBeforeView() runs. Only the Before / Split views need it, so a picture
-  // that is never compared never pays for the copy.
-  std::shared_ptr<CanvasImage> beforeImage() {
+  // The prepare stage's step (pumpFrame -> prepareFrame): makes `beforeView`
+  // match what the canvas is about to paint, so the painter only reads it.
+  // While comparing (Before / Split) it is `source` as the 8-bit picture the
+  // canvas can draw (the nearest byte of every sample), made on first use and
+  // kept until `source` is replaced; otherwise (or with no `source`) the copy
+  // is given back. A picture that is never compared never pays for it.
+  void refreshBeforeView() {
     EditorState &e = state_.editor;
-    if (!e.source)
-      return nullptr;
+    if (e.compare == CompareMode::Off || !e.source) {
+      dropBeforeView();
+      return;
+    }
     const bool same = !e.beforeViewOf.owner_before(e.source) &&
                       !e.source.owner_before(e.beforeViewOf);
     if (!e.beforeView || !same) {
       e.beforeView = std::make_shared<CanvasImage>(narrowImage(*e.source));
       e.beforeViewOf = e.source;
     }
-    return e.beforeView;
   }
 
   void dropBeforeView() {
+    if (!state_.editor.beforeView && state_.editor.beforeViewOf.expired())
+      return;
     state_.editor.beforeView.reset();
     state_.editor.beforeViewOf.reset();
   }
@@ -693,15 +699,22 @@ public:
 
   // Geometry of the view; also keeps the scroll offsets inside their range (the
   // picture can change size under us: crop, rotate, a new zoom).
-  ViewGeo viewGeo(bool clampScroll = true) {
-    View2D &v = state_.editor.view;
+  // Pure: what a painter calls. It does NOT touch the scroll offsets.
+  ViewGeo viewGeo() const {
+    const View2D &v = state_.editor.view;
     const EditorState &e = state_.editor;
-    const ViewGeo g = viewGeometry(e.docWidth(), e.docHeight(), e.zoom, v.w, v.h);
-    if (clampScroll) {
-      const ViewXY s = viewClampScroll(g, v.scrollX, v.scrollY);
-      v.scrollX = s.x;
-      v.scrollY = s.y;
-    }
+    return viewGeometry(e.docWidth(), e.docHeight(), e.zoom, v.w, v.h);
+  }
+
+  // viewGeo() after writing the scroll offsets back inside their range. The
+  // handlers that move the view call it, and so does the prepare stage once per
+  // frame, which is why painting needs no write.
+  ViewGeo clampView() {
+    View2D &v = state_.editor.view;
+    const ViewGeo g = viewGeo();
+    const ViewXY s = viewClampScroll(g, v.scrollX, v.scrollY);
+    v.scrollX = s.x;
+    v.scrollY = s.y;
     return g;
   }
 
@@ -718,7 +731,7 @@ public:
   // and readout code take: divide by `zoom` to get picture pixels).
   void viewLocal(float x, float y, float &lx, float &ly) {
     float ox, oy;
-    viewOrigin(viewGeo(), ox, oy);
+    viewOrigin(clampView(), ox, oy);
     lx = x - ox;
     ly = y - oy;
   }
@@ -732,18 +745,18 @@ public:
     float ix = 0, iy = 0; // picture-pixel point under the anchor
     if (have) {
       const ViewXY p =
-          viewPictureAt(viewGeo(), v.scrollX, v.scrollY, e.zoom, ax, ay);
+          viewPictureAt(clampView(), v.scrollX, v.scrollY, e.zoom, ax, ay);
       ix = p.x;
       iy = p.y;
     }
     e.dpr = std::max(1.0f, newDpr);
     applyZoomDev(newZoomDev);
     if (have) {
-      const ViewXY sc = viewScrollKeeping(viewGeo(false), ix, iy, e.zoom, ax, ay);
+      const ViewXY sc = viewScrollKeeping(viewGeo(), ix, iy, e.zoom, ax, ay);
       v.scrollX = sc.x;
       v.scrollY = sc.y;
     }
-    viewGeo(); // clamp
+    clampView();
     e.invalidate();
   }
 
@@ -769,7 +782,7 @@ public:
     if (!state_.editor.image)
       return false;
     View2D &v = state_.editor.view;
-    const ViewGeo g = viewGeo();
+    const ViewGeo g = clampView();
     const ViewXY avail = viewBarAvail(g, v.w, v.h);
     const ViewBarHit hit =
         viewBarHit(g, v.w, v.h, v.scrollX, v.scrollY, x, y);
@@ -795,7 +808,7 @@ public:
     case ViewBarHit::None:
       return false;
     }
-    viewGeo(); // clamp
+    clampView();
     state_.editor.invalidate();
     return true;
   }
@@ -813,7 +826,7 @@ public:
     View2D &v = state_.editor.view;
     if (!state_.editor.image || v.drag == ViewDrag::None)
       return;
-    const ViewGeo g = viewGeo();
+    const ViewGeo g = clampView();
     const ViewXY avail = viewBarAvail(g, v.w, v.h);
     switch (v.drag) {
     case ViewDrag::Pan:
@@ -831,7 +844,7 @@ public:
     default:
       break;
     }
-    viewGeo(); // clamp
+    clampView();
     state_.editor.invalidate();
   }
 

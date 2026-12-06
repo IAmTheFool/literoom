@@ -1,6 +1,7 @@
 // app/masks/mask_curve.hpp: mask tone curve editor (canvas side)
 #pragma once
 
+#include <utility>   // std::as_const
 #include <algorithm> // std::clamp
 #include <cstddef>   // size_t
 #include <cstdint>   // uint8_t, uint64_t
@@ -23,7 +24,7 @@
                                   // curveRemove, curveToLut, identityCurve
 #include "engine/mask/mask.hpp"          // Mask (.curves)
 
-inline void paintMaskCurve(State &state, CanvasContext &ctx) {
+inline void paintMaskCurve(const State &state, CanvasContext &ctx) {
   const float W = ctx.width(), H = ctx.height();
   const float pad = kCurvePadPx, plot = mcPlotPx();
   ctx.setFillColor(Color{34, 34, 38, 255});
@@ -93,7 +94,9 @@ inline View buildMaskCurveCanvas(App &app) {
   c.style.width = Size::pixel(kMaskCurveSizePx);
   c.style.height = Size::pixel(kMaskCurveSizePx);
   c.style.flexShrink = 0;
-  c.onPaint = [&app](CanvasContext &ctx) { paintMaskCurve(app.state, ctx); };
+  c.onPaint = [&app = std::as_const(app)](CanvasContext &ctx) {
+    paintMaskCurve(app.state, ctx);
+  };
   c.canvasDamage = pollDamage(app, [&app] {
     // Repaint on any edit (the version moves with every change, undo and
     // redo too), a different mask / tab, or a UI-only change (channel,

@@ -35,8 +35,11 @@
 // main() installs pumpFrame() as the window's poll handler (ui.setPollHandler),
 // so it runs once per poll, before any canvas: it runs the object segmentation
 // poll, the editor's pump, the LUT preview poll and the export batch's poll.
-// The state-polled canvases (pollDamage) then run, the histogram's recompute
-// (controller.ui.recomputeIfStale()) among them.
+// Then comes the prepare stage (prepareFrame() in app/app.hpp): the scroll
+// clamp, the histogram's recompute (controller.ui.recomputeIfStale()), the
+// Before picture and the mask overlay's tint bitmaps, so that the painters,
+// which take `const App &` / `const State &`, only read. The state-polled
+// canvases (pollDamage) run last.
 //
 // Included by app/app_all.hpp, so main() and the shell files (app/shell/*.hpp)
 // use it; the panes and the widget headers (widgets, color_ui, curve_editor,
