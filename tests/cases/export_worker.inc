@@ -332,6 +332,46 @@ TEST_CASE("export_worker: unusableSidecarIsReported", "[export_worker][threaded]
   }
 }
 
+TEST_CASE("export_worker: singlePictureFromMemory", "[export_worker][threaded]")
+{
+  // The open picture goes to the worker as its in-memory original plus a snapshot of its edits:
+  // no file is read (there is none), the user's chosen file name is written as is, and the pixels
+  // are exactly what the batch path makes from the same edits.
+  TempDir out;
+  AdjustmentSet adj;
+  adj.setOriginalSize(64, 48);
+  adj.set(AdjId::Exposure, 40.0f);
+  adj.setCrop(CropRect{8, 4, 40, 30});
+
+  ExportInMemory mem;
+  mem.original = std::make_shared<Image16>(widenImage(makeImage(64, 48)));
+  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
+  mem.params = adj.buildRenderParams();
+
+  ExportSettings s = pngSettings(out);
+  s.targetFile = out.path("chosen name.png");
+
+  ExportWorker w;
+  CHECK(!w.startPicture("/nowhere/none.png", ExportInMemory{}, s)); // no picture: refused
+  CHECK(!w.busy());
+  CHECK(w.startPicture("/nowhere/none.png", mem, s));
+  CHECK(!w.startPicture("/nowhere/none.png", mem, s)); // one job at a time
+  REQUIRE(waitIdle(w));
+  const auto results = w.collect();
+  REQUIRE(results.size() == 1);
+  const ExportOutcome &o = results[0];
+  CHECK(o.ok);
+  CHECK(o.outFile == s.targetFile);
+  CHECK((o.width == 40 && o.height == 30));
+  CHECK((o.fullWidth == 40 && o.fullHeight == 30));
+  auto cropped = cropImage(makeImage(64, 48), CropRect{8, 4, 40, 30});
+  auto want = renderWith(*cropped, adj.buildRenderParams());
+  auto back = readBack(o.outFile);
+  CHECK(back.has_value());
+  if (back && want)
+    CHECK((back->pixels == want->pixels));
+}
+
 TEST_CASE("export_worker: cancelledPicture", "[export_worker][threaded]")
 {
   TempDir in, out;

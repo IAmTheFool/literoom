@@ -370,16 +370,6 @@ public:
     }
   }
 
-  // Blocking: makes `image` current. For the few places that need the real
-  // pixels NOW (export). Throws if the render was cancelled or failed.
-  void finishFullRender() {
-    waitAndAdopt(workers_.render, "RenderWorker",
-                 // An obsolete or abandoned render is never adopted, so the
-                 // caller must not assume state.editor.image was refreshed.
-                 "Render was cancelled before it completed",
-                 [this](RenderWorker::Result &&r) { adoptFullRender(std::move(r)); });
-  }
-
   // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
 
   void submitGeometryJob() {
@@ -398,17 +388,6 @@ public:
     } catch (const std::exception &ex) {
       ui_.setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
     }
-  }
-
-  // Blocking: makes every field a geometry rebuild touches current. For the one
-  // place that needs the real pixels NOW (export). Throws like
-  // finishFullRender().
-  void finishGeometryJob() {
-    waitAndAdopt(workers_.geometry, "GeometryWorker",
-                 // The bundle is obsolete or was abandoned: none of the
-                 // geometry-related fields is partially updated.
-                 "Geometry rebuild was cancelled before completion",
-                 [this](GeometryWorker::Result &&r) { adoptGeometryBundle(std::move(r)); });
   }
 
   // Rebuilds oriented / source (and the preview base derived from it) when the
@@ -1466,38 +1445,6 @@ public:
   }
 
 private:
-  // The blocking tail of finishFullRender / finishGeometryJob. Returns at once
-  // with nothing outstanding; otherwise waits for the worker's latest request
-  // and hands a completed value to `adopt`. A cancelled request throws
-  // runtime_error(cancelledMsg) and adopts nothing; a failed one rethrows the
-  // job's own exception. `name` ("RenderWorker") words the can't-happen errors.
-  template <class Worker, class Adopt>
-  static void waitAndAdopt(Worker &worker, const char *name,
-                           const char *cancelledMsg, Adopt &&adopt) {
-    if (!worker.outstanding())
-      return;
-
-    auto result = worker.waitForLatest();
-
-    switch (result.status) {
-    case Worker::WaitStatus::completed:
-      if (!result.value)
-        throw std::logic_error(std::string(name) + " completed without a result");
-      adopt(std::move(*result.value));
-      return;
-
-    case Worker::WaitStatus::cancelled:
-      throw std::runtime_error(cancelledMsg);
-
-    case Worker::WaitStatus::failed:
-      if (result.error)
-        std::rethrow_exception(result.error);
-      throw std::runtime_error(std::string(name) + " failed without an exception");
-    }
-
-    throw std::logic_error(std::string("Unknown ") + name + " wait status");
-  }
-
   // Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
   // the logical scale everything else uses. Does not mark dirty.
   void applyZoomDev(float zoomDev) {

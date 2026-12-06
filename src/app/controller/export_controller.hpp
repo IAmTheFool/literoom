@@ -5,43 +5,31 @@
 #include <algorithm> // std::clamp
 #include <cmath>     // std::lround
 #include <cstddef>   // size_t
-#include <cstdint>   // uint32_t
-#include <exception> // std::exception
-#include <memory>    // std::shared_ptr
-#include <optional>  // std::optional
 #include <string>    // std::string, std::to_string
 #include <utility>   // std::move
 #include <vector>    // std::vector
 
-#include "liteui.hpp" // openFolderPicker, saveFilePicker, CanvasImage,
-                      // ImageBuffer, liteui_image::encodePng / jpegSizeOk /
-                      // kJpegMaxSide
+#include "liteui.hpp" // openFolderPicker, saveFilePicker
 
 #include "app/controller/editor_controller.hpp" // EditorController
-                                    // (finishGeometryJob, finishFullRender,
-                                    // flushSidecar)
+                                    // (flushSidecar)
 #include "app/services/saved_edits.hpp"     // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"     // State
 #include "app/services/workers.hpp"         // Workers (.exporter)
 #include "engine/core/geometry.hpp"       // Dims
-#include "engine/core/image16.hpp"        // Image16
-#include "engine/core/image16_convert.hpp" // toImageBuffer, exportPngOptions
-#include "engine/core/raster_ops.hpp"     // fitLongEdge, resizeToLongEdge
 #include "engine/io/color_tag.hpp"        // color_tag::colorTagOf, carryColorToPng,
                                    // dropEncoderColor
 #include "engine/io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
-#include "engine/io/virtual_copy.hpp"     // vcImageOf
-#include "engine/render/render_core.hpp"  // renderToImage16
 #include "app/constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
 #include "engine/workers/export_worker.hpp" // ExportSettings, ExportOutcome,
                                      // exportStemOf, saveJpegFile
 
 class ExportController {
 public:
-  // The editor is asked to settle the picture before an export: finish the
-  // geometry / render jobs still in flight, and put the open picture's latest
-  // edits on disk for a batch. (Controller builds it after `editor`.)
+  // The editor is only asked to put the open picture's latest edits on disk
+  // before a batch (the single export works from memory). (Controller builds it
+  // after `editor`.)
   ExportController(State &state, Workers &workers, EditorController &editor,
                    UiController &ui)
       : state_(state), workers_(workers), editor_(editor), ui_(ui) {}
@@ -100,8 +88,10 @@ public:
   size_t done() const { return workers_.exporter.done(); }
   size_t total() const { return workers_.exporter.total(); }
 
-  // "Export..." needs an open picture.
-  bool canExportImage() const { return state_.editor.image != nullptr; }
+  // "Export..." needs an open picture and no export already running.
+  bool canExportImage() const {
+    return state_.editor.image != nullptr && !busy();
+  }
 
   // "Export Selected..." / "Export All Shown..." need pictures in the strip and
   // no batch already running.
@@ -128,6 +118,8 @@ public:
   // What the last (or current) batch has done so far, for the status line.
   struct Run {
     bool active = false;
+    bool single = false; // the open picture's export (one picture, one file)
+    bool png16 = false;  // single only: written as 16-bit PNG
     size_t total = 0, ok = 0, bad = 0, cancelled = 0, shown = 0;
     std::string firstErr, folder;
   };
@@ -187,7 +179,10 @@ public:
     // Ask BEFORE collecting: if the worker was already done, collect() below
     // returns the last outcomes and nothing more can arrive.
     const bool finished = !workers_.exporter.busy();
+    ExportOutcome single;
     for (const ExportOutcome &o : workers_.exporter.collect()) {
+      if (run_.single)
+        single = o;
       if (o.ok)
         ++run_.ok;
       else if (o.cancelled)
@@ -196,6 +191,11 @@ public:
         run_.firstErr = pictureLabel(o.path) + ": " + o.error;
     }
     const size_t handled = run_.ok + run_.bad + run_.cancelled;
+    if (run_.single) {
+      if (finished)
+        finishSingle(single);
+      return;
+    }
     if (!finished) {
       if (handled != run_.shown && run_.cancelled == 0) {
         run_.shown = handled;
@@ -226,24 +226,24 @@ public:
   // Exports the picture as you see it (every edit, crop and rotation applied).
   // The format follows the file name the user picks (.jpg / .jpeg / .png); the
   // Export pane's format choice only decides what the dialog offers first.
+  //
+  // It is a one-picture job for the ExportWorker, over the picture that is
+  // already in memory: the editor's decoded original and a snapshot of its
+  // current edits go to the worker, which renders them with the same code as a
+  // batch (exportRendered). The UI thread only asks for the file name and
+  // queues the job, so it never freezes, and since the job starts from the
+  // original and the edits (not from the pixels on screen) there is nothing
+  // to wait for: a render or rebuild still in flight cannot make it stale.
+  // The result is reported by collectExportJob().
   void exportImage() {
-    if (!state_.editor.image)
-      return;            // nothing open to export
-    // Never export the stale (pre-rebuild) picture or the stale frame of a
-    // pending render. Both throw if the job was cancelled or failed; that is
-    // reported here instead of escaping from a menu handler.
-    try {
-      editor_.finishGeometryJob();
-      editor_.finishFullRender();
-    } catch (const std::exception &ex) {
-      ui_.setStatus(std::string("Export failed: ") + ex.what(), true);
-      return;
-    }
+    const EditorState &e = state_.editor;
+    if (!e.image || !e.original || refuseWhileBusy())
+      return; // nothing open to export, or an export already running
 
     // "photo", or "photo-copy2" for a virtual copy, so a copy's export is kept
     // apart from the original's. (exportStemOf is the same naming the batch
     // uses.)
-    const std::string stem = exportStemOf(state_.editor.imagePath);
+    const std::string stem = exportStemOf(e.imagePath);
 
     const bool wantJpeg = state_.exportCfg.jpeg;
     auto path =
@@ -269,55 +269,36 @@ public:
       jpeg = wantJpeg;
       out += jpeg ? ".jpg" : ".png";
     }
-    // The file name decides the format; 16 bits only means something for PNG.
-    const bool png16 = !jpeg && state_.exportCfg.png16;
 
-    // The size that will be written: with "Resize", the long side is shrunk to
-    // the chosen length (never enlarged). Checked here, before any work, so a
-    // picture JPEG can't hold gets a message that says what to do about it.
-    const Dims outSize = fitLongEdge(
-        state_.editor.image->width, state_.editor.image->height,
-        state_.exportCfg.resize ? state_.exportCfg.longEdge : 0);
-    if (jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(outSize.w),
-                                          static_cast<uint32_t>(outSize.h))) {
-      ui_.setStatus("Too large for JPEG (" +
-                    std::to_string(liteui_image::kJpegMaxSide) +
-                    " px per side at most): turn on Resize, or export as PNG",
-                true);
+    // The dialog took time: the picture may have been closed meanwhile.
+    if (!e.original) {
+      ui_.setStatus("Export failed: the picture was closed", true);
       return;
     }
-    const bool resized = outSize.w != state_.editor.image->width ||
-                         outSize.h != state_.editor.image->height;
 
-    std::string err;
-    const bool ok = png16 ? writePng16(out, resized, err)
-                          : writeEightBit(out, jpeg, resized, err);
-
-    // A PNG export carries its source's color tags (engine/io/color_tag.hpp). A PNG
-    // source's profile can't go into a JPEG (it is deflate-compressed), which
-    // the status says.
-    const std::string source = vcImageOf(state_.editor.imagePath);
-    std::string tagNote;
-    if (ok && !jpeg) {
-      color_tag::dropEncoderColor(out); // only the source's tags may stay
-      const std::string kept = color_tag::carryColorToPng(out, source);
-      if (!kept.empty())
-        tagNote = " [" + kept + " kept]";
-    } else if (ok && jpeg && !isJpegPath(source) &&
-               !color_tag::colorTagOf(source).srgb)
-      tagNote = " (color profile not carried into JPEG)";
-
-    if (ok)
-      ui_.setStatus("Exported " + baseName(out) +
-                    std::string(png16 ? " [16-bit]" : "") + tagNote +
-                    (resized ? " (" + std::to_string(outSize.w) + " × " +
-                                   std::to_string(outSize.h) + ")"
-                             : std::string()),
-                false);
-    else
-      ui_.setStatus("Export failed: " +
-                    (err.empty() ? "couldn't write " + baseName(out) : err),
-                true);
+    // The file name decides the format; 16 bits only means something for PNG.
+    ExportSettings s = makeSettings(std::string());
+    s.jpeg = jpeg;
+    s.png16 = !jpeg && state_.exportCfg.png16;
+    s.targetFile = out;
+    ExportInMemory mem;
+    mem.original = e.original;
+    mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
+                                  e.adjust.expand(), e.adjust.crop()};
+    mem.params = e.adjust.buildRenderParams();
+    const bool png16 = s.png16;
+    if (!workers_.exporter.startPicture(e.imagePath, std::move(mem),
+                                        std::move(s))) {
+      ui_.setStatus("Export failed: couldn't start it", true);
+      return;
+    }
+    run_ = Run{};
+    run_.active = true;
+    run_.single = true;
+    run_.png16 = png16;
+    run_.total = 1;
+    run_.folder = out;
+    ui_.setStatus("Exporting " + baseName(out) + "...", false);
   }
 
 private:
@@ -333,6 +314,27 @@ private:
   // this controller needs no UI header for them).
   static int clampLongEdge(int px) {
     return std::clamp(px, kExportLongEdgeMin, kExportLongEdgeMax);
+  }
+
+  // The status line for the finished single export. `o` is its outcome (empty
+  // if none arrived, which only an out-of-memory worker can cause).
+  void finishSingle(const ExportOutcome &o) {
+    run_.active = false;
+    const std::string name = baseName(run_.folder);
+    if (o.ok) {
+      const bool resized = o.width != o.fullWidth || o.height != o.fullHeight;
+      ui_.setStatus("Exported " + baseName(o.outFile) +
+                    std::string(run_.png16 ? " [16-bit]" : "") + o.note +
+                    (resized ? " (" + std::to_string(o.width) + " × " +
+                                   std::to_string(o.height) + ")"
+                             : std::string()),
+                false);
+    } else if (o.cancelled)
+      ui_.setStatus("Export stopped", false);
+    else
+      ui_.setStatus("Export failed: " +
+                    (o.error.empty() ? "couldn't write " + name : o.error),
+                true);
   }
 
   // While a batch runs, a second one can't start. Says so in the status bar.
@@ -358,48 +360,6 @@ private:
     s.overwrite = c.overwrite;
     s.folder = folder;
     return s;
-  }
-
-  // 16-bit PNG. The picture on screen is 8-bit, so the current source is
-  // rendered again with the same edits, rounded to 16 bits once at the end
-  // (render_core.hpp), and scaled the same way.
-  bool writePng16(const std::string &out, bool resized, std::string &err) const {
-    std::shared_ptr<Image16> big =
-        state_.editor.source
-            ? renderToImage16(*state_.editor.source,
-                              state_.editor.adjust.buildRenderParams())
-            : nullptr;
-    if (big && resized)
-      big = resizeToLongEdge(big, state_.exportCfg.longEdge);
-    if (!big) {
-      err = "couldn't render the picture";
-      return false;
-    }
-    const std::optional<ImageBuffer> buf = toImageBuffer(*big);
-    if (!buf) {
-      err = "nothing to write";
-      return false;
-    }
-    return liteui_image::encodePng(out, *buf, &err, exportPngOptions());
-  }
-
-  // JPEG or 8-bit PNG, from the picture that is on screen.
-  bool writeEightBit(const std::string &out, bool jpeg, bool resized,
-                     std::string &err) const {
-    const std::shared_ptr<CanvasImage> outImage =
-        resized ? resizeToLongEdge(state_.editor.image, state_.exportCfg.longEdge)
-                : state_.editor.image;
-    if (jpeg)
-      return saveJpegFile(out, *outImage, state_.exportCfg.jpegQuality,
-                          state_.exportCfg.keepMetadata,
-                          state_.exportCfg.removeGps,
-                          vcImageOf(state_.editor.imagePath), &err);
-    const std::optional<ImageBuffer> buf = toImageBuffer(*outImage);
-    if (!buf) {
-      err = "nothing to write";
-      return false;
-    }
-    return liteui_image::encodePng(out, *buf, &err, exportPngOptions());
   }
 
   Run run_;

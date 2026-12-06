@@ -11,6 +11,12 @@
 // picture is exported like any other: the app flushes its sidecar to disk
 // before the batch is queued.
 //
+// The open picture is exported the same way from MEMORY (startPicture): the editor
+// hands over its decoded original and a snapshot of its edits (ExportInMemory), and
+// the worker runs the very same render-and-write path (exportRendered) as a batch
+// of one. Nothing is rendered on the UI thread and nothing waits for the editor's
+// own render / geometry jobs.
+//
 // ExportWorker is a FIFO queue like ThumbWorker (no generations: you want ALL
 // of them), plus cancel(): it drops what is still queued and abandons the
 // picture in flight (renderToDisplay / rotateArbitrary poll an epoch counter, so a
@@ -110,6 +116,20 @@ struct ExportSettings {
   int longEdge = 2048;
   std::string folder;     // the destination folder (UTF-8)
   bool overwrite = false; // false: a taken name gets "-2", "-3", ...
+  std::string targetFile; // set: write exactly this file (the single export,
+                          // where the user picked the name) and ignore
+                          // `folder` / `overwrite`
+};
+
+// What the single export hands the worker: the open picture as it is in memory,
+// with a snapshot of its edits. No file is read and no sidecar is consulted, so
+// the job needs no flush and no wait for the editor's own render / geometry
+// jobs: it renders from the untouched original with the edits as they were
+// when the button was pressed.
+struct ExportInMemory {
+  std::shared_ptr<Image16> original; // upright, untouched (EditorState::original)
+  ExportGeometry geometry;
+  RenderParams params;
 };
 
 struct ExportOutcome {
@@ -119,6 +139,8 @@ struct ExportOutcome {
   std::string outFile;       // the file written (ok only)
   std::string error;         // why it was skipped (not ok, not cancelled)
   int width = 0, height = 0; // size written (ok only)
+  int fullWidth = 0, fullHeight = 0; // size before "Resize" (ok only)
+  std::string note;          // color-tag remark for the status line (ok only)
 };
 
 // "photo" for "photo.jpg"; "photo-copy2" for the virtual copy "photo.jpg|vc2".
@@ -218,7 +240,98 @@ inline bool exportLoadEdits(const std::string &path, int w, int h,
   return true;
 }
 
-// Renders and writes one picture. `latest` / `gen` are the usual cancellation
+// The one render-and-write path, for a batch picture (exportPicture, which
+// loads `mem` from the file and its sidecar) and for the single export of the
+// open picture (the editor's own in-memory original). `path` names the picture
+// (a virtual copy's path included): its file supplies the ICC profile / EXIF /
+// color tags and its stem the output name. `mem` is consumed.
+//
+// May throw, like exportPicture; same cancellation pair.
+inline ExportOutcome
+exportRendered(const std::string &path, ExportInMemory mem,
+               const ExportSettings &s, std::set<std::string> &used,
+               const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
+  ExportOutcome o;
+  o.path = path;
+  const auto gone = [&] { return latest && latest->load() != gen; };
+  const auto cancel = [&]() -> ExportOutcome {
+    o.cancelled = true;
+    return o;
+  };
+  const auto fail = [&](std::string m) -> ExportOutcome {
+    o.error = std::move(m);
+    return o;
+  };
+  if (gone())
+    return cancel();
+  if (!mem.original)
+    return fail("no picture to export");
+  const std::string real = vcImageOf(path);
+  const bool want16 = !s.jpeg && s.png16;
+
+  // The geometry worker's chain (orient -> straighten -> crop) from the
+  // untouched original, then the render: export_render.hpp. The original is
+  // handed over, so only what is still needed stays alive.
+  ExportPixels px;
+  const bool rendered = renderForExport(std::move(mem.original), mem.geometry,
+                                        mem.params, want16, latest, gen, &px);
+  if (!rendered)
+    return cancel();
+
+  o.fullWidth = px.width();
+  o.fullHeight = px.height();
+  const Dims size =
+      fitLongEdge(px.width(), px.height(), s.resize ? s.longEdge : 0);
+  if (s.jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(size.w),
+                                          static_cast<uint32_t>(size.h)))
+    return fail("too large for JPEG (turn on Resize, or export as PNG)");
+  px.resizeToLongEdge(s.resize
+                          ? s.longEdge
+                          : 0); // < 1 or already small enough: nothing changes
+  if (gone())
+    return cancel();
+
+  const std::string target =
+      !s.targetFile.empty()
+          ? s.targetFile // the single export: the user already chose the name
+          : exportTargetPath(s.folder, exportStemOf(path),
+                             s.jpeg ? "jpg" : "png", s.overwrite, used);
+  if (target.empty())
+    return fail("no free file name in the folder");
+  std::string err;
+  bool wrote = false;
+  if (s.jpeg)
+    wrote = saveJpegFile(target, *px.img8, s.quality, s.keepMetadata,
+                         s.removeGps && s.keepMetadata, real, &err);
+  else {
+    // 8 or 16 bits per channel: the buffer's format says which.
+    const std::optional<ImageBuffer> buf =
+        px.is16() ? toImageBuffer(*px.img16) : toImageBuffer(*px.img8);
+    if (!buf)
+      err = "nothing to write";
+    else
+      wrote = liteui_image::encodePng(target, *buf, &err, exportPngOptions());
+  }
+  if (!wrote)
+    return fail(err.empty() ? "couldn't write " + baseName(target) : err);
+  if (!s.jpeg) { // a PNG carries its source's color tags (nothing is converted;
+                 // see engine/io/color_tag.hpp), and only those
+    color_tag::dropEncoderColor(target);
+    const std::string kept = color_tag::carryColorToPng(target, real);
+    if (!kept.empty())
+      o.note = " [" + kept + " kept]";
+  } else if (!isJpegPath(real) && !color_tag::colorTagOf(real).srgb)
+    o.note = " (color profile not carried into JPEG)"; // a PNG source's profile
+                                                       // is deflate-compressed
+                                                       // and can't ride in EXIF
+  o.ok = true;
+  o.outFile = target;
+  o.width = px.width();
+  o.height = px.height();
+  return o;
+}
+
+// Renders and writes one picture from its file and sidecar. `latest` / `gen` are the usual cancellation
 // pair (both may be null / 0 for a synchronous call); once superseded the
 // outcome is `cancelled` and nothing is written. `used` holds the output names
 // already taken by this batch.
@@ -247,7 +360,6 @@ exportPicture(const std::string &path, const ExportSettings &s,
   // Every picture is an Image16 from here on (a 16-bit PNG at full precision,
   // a JPEG or 8-bit PNG widened exactly), so there is one chain; the result is
   // written as 8-bit or, for PNG, 16-bit.
-  const bool want16 = !s.jpeg && s.png16;
   std::string derr;
   // The "original" the saved edits are stored against: upright (EXIF applied).
   // The editor opens files the same way (image_source.hpp), so what is
@@ -255,11 +367,12 @@ exportPicture(const std::string &path, const ExportSettings &s,
   auto opened = image_source::openUpright(real, exifOrientationOf(real), &derr);
   if (!opened)
     return fail("couldn't open it: " + derr);
-  std::shared_ptr<Image16> original = std::move(opened->image);
+  ExportInMemory mem;
+  mem.original = std::move(opened->image);
   opened.reset(); // the original below is handed over to the render, so
                   // nothing else may keep it alive
-  const int ow = original->width;
-  const int oh = original->height;
+  const int ow = mem.original->width;
+  const int oh = mem.original->height;
   if (gone())
     return cancel();
 
@@ -268,59 +381,9 @@ exportPicture(const std::string &path, const ExportSettings &s,
   std::string eerr;
   if (!exportLoadEdits(path, ow, oh, &adj, &eerr))
     return fail(eerr);
-
-  // The geometry worker's chain (orient -> straighten -> crop) from the
-  // untouched original, then the render: export_render.hpp. The original is
-  // handed over, so only what is still needed stays alive.
-  const ExportGeometry geo{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
-  const RenderParams rp = adj.buildRenderParams();
-  ExportPixels px;
-  const bool rendered =
-      renderForExport(std::move(original), geo, rp, want16, latest, gen, &px);
-  if (!rendered)
-    return cancel();
-
-  const Dims size =
-      fitLongEdge(px.width(), px.height(), s.resize ? s.longEdge : 0);
-  if (s.jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(size.w),
-                                          static_cast<uint32_t>(size.h)))
-    return fail("too large for JPEG (turn on Resize, or export as PNG)");
-  px.resizeToLongEdge(s.resize
-                          ? s.longEdge
-                          : 0); // < 1 or already small enough: nothing changes
-  if (gone())
-    return cancel();
-
-  const std::string target = exportTargetPath(
-      s.folder, exportStemOf(path), s.jpeg ? "jpg" : "png", s.overwrite, used);
-  if (target.empty())
-    return fail("no free file name in the folder");
-  std::string err;
-  bool wrote = false;
-  if (s.jpeg)
-    wrote = saveJpegFile(target, *px.img8, s.quality, s.keepMetadata,
-                         s.removeGps && s.keepMetadata, real, &err);
-  else {
-    // 8 or 16 bits per channel: the buffer's format says which.
-    const std::optional<ImageBuffer> buf =
-        px.is16() ? toImageBuffer(*px.img16) : toImageBuffer(*px.img8);
-    if (!buf)
-      err = "nothing to write";
-    else
-      wrote = liteui_image::encodePng(target, *buf, &err, exportPngOptions());
-  }
-  if (!wrote)
-    return fail(err.empty() ? "couldn't write " + baseName(target) : err);
-  if (!s.jpeg) { // a PNG carries its source's color tags (nothing is converted;
-                 // see engine/io/color_tag.hpp), and only those
-    color_tag::dropEncoderColor(target);
-    color_tag::carryColorToPng(target, real);
-  }
-  o.ok = true;
-  o.outFile = target;
-  o.width = px.width();
-  o.height = px.height();
-  return o;
+  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
+  mem.params = adj.buildRenderParams();
+  return exportRendered(path, std::move(mem), s, used, latest, gen);
 }
 
 // One batch at a time, one picture at a time, in the order given.
@@ -351,24 +414,21 @@ public:
   // memory (the settings copy, the queue) is built BEFORE anything changes, so
   // a failure leaves the worker as it was and busy() cannot get stuck.
   bool start(std::vector<std::string> paths, ExportSettings settings) {
-    if (paths.empty() || busy())
+    return startImpl(std::move(paths), std::move(settings), nullptr);
+  }
+
+  // A batch of ONE: the open picture, from memory (see ExportInMemory). `path`
+  // is its path key (a virtual copy's included); `settings.targetFile` is the
+  // file to write. Same contract as start(): false (nothing changed) while a
+  // batch is running, and the result arrives through collect() like any other.
+  bool startPicture(std::string path, ExportInMemory mem,
+                    ExportSettings settings) {
+    if (!mem.original)
       return false;
-    auto shared = std::make_shared<const ExportSettings>(std::move(settings));
-    std::deque<std::string> q(std::make_move_iterator(paths.begin()),
-                              std::make_move_iterator(paths.end()));
-    const size_t n = q.size();
-    if (!thread_.joinable())
-      thread_ = std::jthread([this](std::stop_token st) { run(st); });
-    {
-      std::lock_guard lk(m_);
-      settings_ = std::move(shared);
-      used_.clear(); // the worker is idle (busy() was false), so this is safe
-      queue_ = std::move(q);
-      total_.store(n);
-      done_.store(0);
-    }
-    cv_.notify_one();
-    return true;
+    std::vector<std::string> paths;
+    paths.push_back(std::move(path));
+    return startImpl(std::move(paths), std::move(settings),
+                     std::make_shared<ExportInMemory>(std::move(mem)));
   }
 
   // Drops what is still queued (each gets a `cancelled` outcome) and abandons
@@ -389,6 +449,7 @@ public:
     }
     done_.fetch_add(queue_.size());
     queue_.clear();
+    mem_.reset(); // a queued in-memory picture is dropped with its queue entry
   }
 
   // True from start() until every picture has an outcome.
@@ -413,6 +474,7 @@ public:
     {
       std::lock_guard lk(m_);
       queue_.clear();
+      mem_.reset();
       epoch_.store(~uint64_t{0});
     }
     if (thread_.joinable()) {
@@ -424,6 +486,29 @@ public:
   }
 
 private:
+  bool startImpl(std::vector<std::string> paths, ExportSettings settings,
+                 std::shared_ptr<ExportInMemory> mem) {
+    if (paths.empty() || busy())
+      return false;
+    auto shared = std::make_shared<const ExportSettings>(std::move(settings));
+    std::deque<std::string> q(std::make_move_iterator(paths.begin()),
+                              std::make_move_iterator(paths.end()));
+    const size_t n = q.size();
+    if (!thread_.joinable())
+      thread_ = std::jthread([this](std::stop_token st) { run(st); });
+    {
+      std::lock_guard lk(m_);
+      settings_ = std::move(shared);
+      mem_ = std::move(mem);
+      used_.clear(); // the worker is idle (busy() was false), so this is safe
+      queue_ = std::move(q);
+      total_.store(n);
+      done_.store(0);
+    }
+    cv_.notify_one();
+    return true;
+  }
+
   // Wakes the UI. The callback is copied under the lock (setNotify may run at
   // any time) and called outside it, so a slow or re-entrant callback never
   // blocks start() / cancel() / collect(). Copying a std::function can throw,
@@ -445,9 +530,11 @@ private:
   // Exports one picture and never throws: whatever exportPicture throws
   // becomes a failed outcome carrying the reason. Worker thread only.
   ExportOutcome runOne(const std::string &path, const ExportSettings &s,
-                       uint64_t gen) {
+                       uint64_t gen, std::shared_ptr<ExportInMemory> mem) {
     ExportOutcome o;
     try {
+      if (mem)
+        return exportRendered(path, std::move(*mem), s, used_, &epoch_, gen);
       return exportFn_(path, s, used_, &epoch_, gen);
     } catch (const std::bad_alloc &) {
       o = ExportOutcome{};
@@ -485,6 +572,7 @@ private:
     for (;;) {
       std::string path;
       std::shared_ptr<const ExportSettings> s; // a copy of the pointer: cannot throw
+      std::shared_ptr<ExportInMemory> mem;     // the single export's picture
       uint64_t gen = 0;
       {
         std::unique_lock lk(m_);
@@ -493,11 +581,12 @@ private:
         path = std::move(queue_.front());
         queue_.pop_front();
         s = settings_;
+        mem = std::move(mem_); // null for a batch; only one picture ever has it
         gen = epoch_.load();
       }
       ExportOutcome o;
       try {
-        o = runOne(path, *s, gen);
+        o = runOne(path, *s, gen, std::move(mem));
       } catch (...) {
         // runOne builds strings in its handlers; if even that runs out of
         // memory the picture is still counted, with whatever fits.
@@ -526,11 +615,12 @@ private:
   }
 
   ExportFn exportFn_; // set once, in the constructor
-  std::mutex m_;      // guards queue_, results_, settings_, notify_
+  std::mutex m_;      // guards queue_, results_, settings_, mem_, notify_
   std::condition_variable_any cv_;
   std::deque<std::string> queue_;
   std::vector<ExportOutcome> results_;
   std::shared_ptr<const ExportSettings> settings_;
+  std::shared_ptr<ExportInMemory> mem_; // the single export's picture (queued)
   std::set<std::string> used_; // worker thread only (cleared while idle)
   std::function<void()> notify_;
   std::atomic<uint64_t> epoch_{1}; // bumped by cancel(); polled by the render
