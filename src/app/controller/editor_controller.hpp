@@ -18,7 +18,8 @@
 
 #include "app/constants/activity.hpp" // kAdjustActivity, kCropActivity
 #include "app/constants/layout.hpp" // kCropHitPx, kCropMinPx
-#include "app/shared/view_geo.hpp"          // ViewGeo, ViewThumb, viewThumb, kViewPad,
+#include "app/shared/crop_geom.hpp"         // CropSel, crop* (the selection math)
+#include "app/shared/view_geo.hpp"          // ViewGeo, view* (the view math), kViewPad,
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/shared/film_list.hpp"          // starsText, kLabelDisplay
@@ -553,18 +554,14 @@ public:
   // Width / height ratio the selection is locked to, or 0 for free-form.
   float cropAspect() const {
     const EditorState &e = state_.editor;
-    const float ratio = kCropAspects[e.crop.aspectIdx].ratio;
-    if (ratio >= 0.0f)
-      return ratio;
-    return (e.source && e.source->height > 0)
-               ? static_cast<float>(e.source->width) /
-                     static_cast<float>(e.source->height)
-               : 0.0f;
+    return cropAspectRatio(kCropAspects[e.crop.aspectIdx].ratio,
+                           e.source ? e.source->width : 0,
+                           e.source ? e.source->height : 0);
   }
 
   void setCropAspect(size_t idx) {
     state_.editor.crop.aspectIdx = idx;
-    cropFitToAspect();
+    cropFitToAspect(state_.editor.crop, cropAspect());
     state_.editor.invalidate();
   }
 
@@ -572,39 +569,10 @@ public:
   void resetCropSelection() {
     EditorState &e = state_.editor;
     CropUi &c = e.crop;
-    c.l = 0.0f;
-    c.t = 0.0f;
-    c.r = e.source ? static_cast<float>(e.source->width) : 0.0f;
-    c.b = e.source ? static_cast<float>(e.source->height) : 0.0f;
+    static_cast<CropSel &>(c) =
+        cropWholePicture(e.source ? e.source->width : 0,
+                         e.source ? e.source->height : 0, cropAspect());
     c.drag = CropUi::Drag::None;
-    cropFitToAspect();
-  }
-
-  // Which part of the selection is under (px, py) (picture coordinates)?
-  // Returns kEdge* bits for a handle, kEdgeMove for the interior, 0 for none.
-  int cropHitTest(float px, float py) const {
-    const CropUi &c = state_.editor.crop;
-    const float tol = kCropHitPx / state_.editor.zoom;
-    const bool inX = px >= c.l - tol && px <= c.r + tol;
-    const bool inY = py >= c.t - tol && py <= c.b + tol;
-    int m = 0;
-    if (inY) {
-      if (std::abs(px - c.l) <= tol)
-        m |= kEdgeL;
-      else if (std::abs(px - c.r) <= tol)
-        m |= kEdgeR;
-    }
-    if (inX) {
-      if (std::abs(py - c.t) <= tol)
-        m |= kEdgeT;
-      else if (std::abs(py - c.b) <= tol)
-        m |= kEdgeB;
-    }
-    if (m)
-      return m;
-    if (px > c.l && px < c.r && py > c.t && py < c.b)
-      return kEdgeMove;
-    return 0;
   }
 
   // Canvas mouse handlers. (lx, ly) are canvas-local screen px; dividing by the
@@ -616,9 +584,9 @@ public:
       return;
     EditorState &e = state_.editor;
     CropUi &c = e.crop;
-    const float px = std::clamp(lx / e.zoom, 0.0f, e.docWidth());
-    const float py = std::clamp(ly / e.zoom, 0.0f, e.docHeight());
-    const int hit = cropHitTest(px, py);
+    const float px = cropPointerPx(lx, e.zoom, e.docWidth());
+    const float py = cropPointerPx(ly, e.zoom, e.docHeight());
+    const int hit = cropHitTest(c, px, py, kCropHitPx / e.zoom);
     if (hit == kEdgeMove) {
       c.drag = CropUi::Drag::Move;
       c.grabX = px - c.l;
@@ -641,23 +609,18 @@ public:
     if (!cropToolActive() || c.drag == CropUi::Drag::None)
       return;
     const float W = e.docWidth(), H = e.docHeight();
-    const float px = std::clamp(lx / e.zoom, 0.0f, W);
-    const float py = std::clamp(ly / e.zoom, 0.0f, H);
+    const float px = cropPointerPx(lx, e.zoom, W);
+    const float py = cropPointerPx(ly, e.zoom, H);
     switch (c.drag) {
     case CropUi::Drag::New:
-      cropDragCorner(c.ax, c.ay, px, py);
+      cropDragCorner(c, c.ax, c.ay, px, py, W, H, cropAspect());
       break;
     case CropUi::Drag::Resize:
-      cropResize(c.mask, px, py);
+      cropResize(c, c.mask, px, py, W, H, cropAspect(), kCropMinPx);
       break;
-    case CropUi::Drag::Move: {
-      const float w = c.r - c.l, h = c.b - c.t;
-      c.l = std::clamp(px - c.grabX, 0.0f, W - w);
-      c.t = std::clamp(py - c.grabY, 0.0f, H - h);
-      c.r = c.l + w;
-      c.b = c.t + h;
+    case CropUi::Drag::Move:
+      cropMove(c, px, py, c.grabX, c.grabY, W, H);
       break;
-    }
     case CropUi::Drag::None:
       break;
     }
@@ -672,21 +635,14 @@ public:
     EditorState &e = state_.editor;
     if (!e.source || geometryBusy())
       return;
-    const CropUi &c = e.crop;
-    const int sw = e.source->width, sh = e.source->height;
-    const int x0 = std::clamp(static_cast<int>(std::lround(c.l)), 0, sw);
-    const int y0 = std::clamp(static_cast<int>(std::lround(c.t)), 0, sh);
-    const int x1 = std::clamp(static_cast<int>(std::lround(c.r)), x0, sw);
-    const int y1 = std::clamp(static_cast<int>(std::lround(c.b)), y0, sh);
-    const int w = x1 - x0, h = y1 - y0;
-    if (w < 1 || h < 1)
-      return;
-    if (w == sw && h == sh)
-      return; // selection covers everything: nothing to crop
+    const std::optional<CropPx> px =
+        cropToPixels(e.crop, e.source->width, e.source->height);
+    if (!px)
+      return; // nothing to crop (under a pixel, or the whole picture)
     // The selection is relative to the already-cropped `source`; the stored
     // crop is relative to the untouched original, so add the existing offset.
     const CropRect base = e.adjust.crop(); // 0,0 when there is no crop yet
-    e.adjust.setCrop(CropRect{base.x + x0, base.y + y0, w, h});
+    e.adjust.setCrop(CropRect{base.x + px->x, base.y + px->y, px->w, px->h});
     refreshImage(); // syncSource() rebuilds source + selection
   }
 
@@ -739,20 +695,12 @@ public:
   // picture can change size under us: crop, rotate, a new zoom).
   ViewGeo viewGeo(bool clampScroll = true) {
     View2D &v = state_.editor.view;
-    ViewGeo g;
-    g.W = state_.editor.docWidth() * state_.editor.zoom;
-    g.H = state_.editor.docHeight() * state_.editor.zoom;
-    g.cw = g.W + 2.0f * kViewPad;
-    g.ch = g.H + 2.0f * kViewPad;
-    g.hbar = g.cw > v.w + 0.5f;
-    g.vbar = g.ch > v.h + 0.5f;
-    g.maxX = std::max(0.0f, g.cw - v.w);
-    g.maxY = std::max(0.0f, g.ch - v.h);
-    g.baseX = g.hbar ? kViewPad : (v.w - g.W) / 2.0f;
-    g.baseY = g.vbar ? kViewPad : (v.h - g.H) / 2.0f;
+    const EditorState &e = state_.editor;
+    const ViewGeo g = viewGeometry(e.docWidth(), e.docHeight(), e.zoom, v.w, v.h);
     if (clampScroll) {
-      v.scrollX = std::clamp(v.scrollX, 0.0f, g.maxX);
-      v.scrollY = std::clamp(v.scrollY, 0.0f, g.maxY);
+      const ViewXY s = viewClampScroll(g, v.scrollX, v.scrollY);
+      v.scrollX = s.x;
+      v.scrollY = s.y;
     }
     return g;
   }
@@ -760,9 +708,10 @@ public:
   // The picture's top-left corner in canvas coordinates, on a whole device pixel
   // so a 100% picture is drawn pixel-exact at any display scale.
   void viewOrigin(const ViewGeo &g, float &ox, float &oy) const {
-    const float d = state_.editor.dpr;
-    ox = std::round((g.baseX - state_.editor.view.scrollX) * d) / d;
-    oy = std::round((g.baseY - state_.editor.view.scrollY) * d) / d;
+    const View2D &v = state_.editor.view;
+    const ViewXY o = viewOriginPx(g, v.scrollX, v.scrollY, state_.editor.dpr);
+    ox = o.x;
+    oy = o.y;
   }
 
   // Canvas coordinates -> picture-local coordinates (what the crop, mask, picker
@@ -782,16 +731,17 @@ public:
     const bool have = e.image && e.zoom > 0.0f;
     float ix = 0, iy = 0; // picture-pixel point under the anchor
     if (have) {
-      const ViewGeo g = viewGeo();
-      ix = (ax - (g.baseX - v.scrollX)) / e.zoom;
-      iy = (ay - (g.baseY - v.scrollY)) / e.zoom;
+      const ViewXY p =
+          viewPictureAt(viewGeo(), v.scrollX, v.scrollY, e.zoom, ax, ay);
+      ix = p.x;
+      iy = p.y;
     }
     e.dpr = std::max(1.0f, newDpr);
     applyZoomDev(newZoomDev);
     if (have) {
-      const ViewGeo g = viewGeo(false);
-      v.scrollX = g.baseX + ix * e.zoom - ax;
-      v.scrollY = g.baseY + iy * e.zoom - ay;
+      const ViewXY sc = viewScrollKeeping(viewGeo(false), ix, iy, e.zoom, ax, ay);
+      v.scrollX = sc.x;
+      v.scrollY = sc.y;
     }
     viewGeo(); // clamp
     e.invalidate();
@@ -820,35 +770,34 @@ public:
       return false;
     View2D &v = state_.editor.view;
     const ViewGeo g = viewGeo();
-    const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
-    const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
-    if (g.vbar && x >= v.w - kViewBar && y < availH) {
-      const ViewThumb t = viewThumb(availH, g.ch, v.scrollY, g.maxY);
-      if (y >= t.pos && y <= t.pos + t.len) {
-        v.drag = ViewDrag::VThumb;
-        v.dragY = y;
-        v.dragScrollY = v.scrollY;
-      } else {
-        v.scrollY += (y < t.pos ? -availH : availH);
-        viewGeo();
-        state_.editor.invalidate();
-      }
+    const ViewXY avail = viewBarAvail(g, v.w, v.h);
+    const ViewBarHit hit =
+        viewBarHit(g, v.w, v.h, v.scrollX, v.scrollY, x, y);
+    switch (hit) {
+    case ViewBarHit::VThumb:
+      v.drag = ViewDrag::VThumb;
+      v.dragY = y;
+      v.dragScrollY = v.scrollY;
       return true;
-    }
-    if (g.hbar && y >= v.h - kViewBar && x < availW) {
-      const ViewThumb t = viewThumb(availW, g.cw, v.scrollX, g.maxX);
-      if (x >= t.pos && x <= t.pos + t.len) {
-        v.drag = ViewDrag::HThumb;
-        v.dragX = x;
-        v.dragScrollX = v.scrollX;
-      } else {
-        v.scrollX += (x < t.pos ? -availW : availW);
-        viewGeo();
-        state_.editor.invalidate();
-      }
+    case ViewBarHit::HThumb:
+      v.drag = ViewDrag::HThumb;
+      v.dragX = x;
+      v.dragScrollX = v.scrollX;
       return true;
+    case ViewBarHit::VPageUp:
+    case ViewBarHit::VPageDown:
+      v.scrollY += (hit == ViewBarHit::VPageUp ? -avail.y : avail.y);
+      break;
+    case ViewBarHit::HPageLeft:
+    case ViewBarHit::HPageRight:
+      v.scrollX += (hit == ViewBarHit::HPageLeft ? -avail.x : avail.x);
+      break;
+    case ViewBarHit::None:
+      return false;
     }
-    return false;
+    viewGeo(); // clamp
+    state_.editor.invalidate();
+    return true;
   }
 
   void viewPanBegin(float x, float y) {
@@ -865,27 +814,20 @@ public:
     if (!state_.editor.image || v.drag == ViewDrag::None)
       return;
     const ViewGeo g = viewGeo();
-    const float availW = v.w - (g.vbar ? kViewBar : 0.0f);
-    const float availH = v.h - (g.hbar ? kViewBar : 0.0f);
+    const ViewXY avail = viewBarAvail(g, v.w, v.h);
     switch (v.drag) {
     case ViewDrag::Pan:
       v.scrollX = v.dragScrollX - (x - v.dragX);
       v.scrollY = v.dragScrollY - (y - v.dragY);
       break;
-    case ViewDrag::VThumb: {
-      const ViewThumb t = viewThumb(availH, g.ch, v.scrollY, g.maxY);
-      const float range = availH - t.len;
-      if (range > 0)
-        v.scrollY = v.dragScrollY + (y - v.dragY) / range * g.maxY;
+    case ViewDrag::VThumb:
+      v.scrollY = viewThumbDragScroll(avail.y, g.ch, v.scrollY, g.maxY,
+                                      v.dragScrollY, y - v.dragY);
       break;
-    }
-    case ViewDrag::HThumb: {
-      const ViewThumb t = viewThumb(availW, g.cw, v.scrollX, g.maxX);
-      const float range = availW - t.len;
-      if (range > 0)
-        v.scrollX = v.dragScrollX + (x - v.dragX) / range * g.maxX;
+    case ViewDrag::HThumb:
+      v.scrollX = viewThumbDragScroll(avail.x, g.cw, v.scrollX, g.maxX,
+                                      v.dragScrollX, x - v.dragX);
       break;
-    }
     default:
       break;
     }
@@ -1601,118 +1543,6 @@ private:
                           // line above
     }
     e.invalidate();
-  }
-
-  // Shrinks the selection (about its center) to the locked aspect ratio, so it
-  // always stays inside where it already was.
-  void cropFitToAspect() {
-    const float a = cropAspect();
-    if (a <= 0.0f)
-      return;
-    CropUi &c = state_.editor.crop;
-    float w = c.r - c.l, h = c.b - c.t;
-    if (w <= 0.0f || h <= 0.0f)
-      return;
-    const float cx = (c.l + c.r) / 2.0f, cy = (c.t + c.b) / 2.0f;
-    if (w / h > a)
-      w = h * a;
-    else
-      h = w / a;
-    c.l = cx - w / 2.0f;
-    c.r = cx + w / 2.0f;
-    c.t = cy - h / 2.0f;
-    c.b = cy + h / 2.0f;
-  }
-
-  // Sets the selection to the rectangle spanned by a fixed corner (ax, ay) and
-  // the pointer, honoring the aspect lock and the picture bounds. Used for both
-  // "drag out a new selection" and "drag a corner handle".
-  void cropDragCorner(float ax, float ay, float px, float py) {
-    CropUi &c = state_.editor.crop;
-    const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
-    const float a = cropAspect();
-    const float sx = px >= ax ? 1.0f : -1.0f;
-    const float sy = py >= ay ? 1.0f : -1.0f;
-    float w = std::abs(px - ax), h = std::abs(py - ay);
-    if (a > 0.0f) {
-      w = std::max(w, h * a); // grow to whichever dimension asks for more
-      h = w / a;
-      const float maxW = sx > 0.0f ? W - ax : ax;
-      const float maxH = sy > 0.0f ? H - ay : ay;
-      if (w > maxW) {
-        w = maxW;
-        h = w / a;
-      }
-      if (h > maxH) {
-        h = maxH;
-        w = h * a;
-      }
-    }
-    const float x2 = ax + sx * w, y2 = ay + sy * h;
-    c.l = std::min(ax, x2);
-    c.r = std::max(ax, x2);
-    c.t = std::min(ay, y2);
-    c.b = std::max(ay, y2);
-  }
-
-  // Drags one edge or corner of the existing selection to the pointer.
-  void cropResize(int mask, float px, float py) {
-    CropUi &c = state_.editor.crop;
-    const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
-    const float minSz = std::min({kCropMinPx, W, H});
-    const bool horiz = (mask & (kEdgeL | kEdgeR)) != 0;
-    const bool vert = (mask & (kEdgeT | kEdgeB)) != 0;
-
-    if (horiz && vert) { // corner: the opposite corner stays put
-      cropDragCorner((mask & kEdgeL) ? c.r : c.l, (mask & kEdgeT) ? c.b : c.t,
-                     px, py);
-      return;
-    }
-
-    const float a = cropAspect();
-    if (a <= 0.0f) { // free-form edge
-      if (mask & kEdgeL)
-        c.l = std::clamp(px, 0.0f, c.r - minSz);
-      if (mask & kEdgeR)
-        c.r = std::clamp(px, c.l + minSz, W);
-      if (mask & kEdgeT)
-        c.t = std::clamp(py, 0.0f, c.b - minSz);
-      if (mask & kEdgeB)
-        c.b = std::clamp(py, c.t + minSz, H);
-      return;
-    }
-
-    // Aspect-locked edge: the dragged edge sets the primary dimension, and the
-    // other dimension follows, centered on where the selection was.
-    if (horiz) {
-      const float cy = (c.t + c.b) / 2.0f;
-      const bool left = (mask & kEdgeL) != 0;
-      const float room = left ? c.r : W - c.l;
-      const float roomByH = 2.0f * std::min(cy, H - cy) * a;
-      float w = left ? c.r - px : px - c.l;
-      w = std::clamp(w, minSz, std::max(minSz, std::min(room, roomByH)));
-      const float h = w / a;
-      if (left)
-        c.l = c.r - w;
-      else
-        c.r = c.l + w;
-      c.t = cy - h / 2.0f;
-      c.b = cy + h / 2.0f;
-    } else {
-      const float cx = (c.l + c.r) / 2.0f;
-      const bool top = (mask & kEdgeT) != 0;
-      const float room = top ? c.b : H - c.t;
-      const float roomByW = 2.0f * std::min(cx, W - cx) / a;
-      float h = top ? c.b - py : py - c.t;
-      h = std::clamp(h, minSz, std::max(minSz, std::min(room, roomByW)));
-      const float w = h * a;
-      if (top)
-        c.t = c.b - h;
-      else
-        c.b = c.t + h;
-      c.l = cx - w / 2.0f;
-      c.r = cx + w / 2.0f;
-    }
   }
 
   // "Snapshot 1", "Snapshot 2", ...: the first one no snapshot already uses.

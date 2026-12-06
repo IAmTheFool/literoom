@@ -26,6 +26,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/color_mix.inc"
 #include "cases/color_pass.inc"
 #include "cases/color_tag.inc"
+#include "cases/crop_geom.inc"
 #include "cases/curves.inc"
 #include "cases/detail_layer.inc"
 #include "cases/exif.inc"
@@ -68,6 +69,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/sidecar.inc"
 #include "cases/thumb_worker.inc"
 #include "cases/tone_table.inc"
+#include "cases/view_geo.inc"
 #include "cases/virtual_copy.inc"
 #include "cases/image16_convert.inc"
 #include "cases/decode_job.inc"    // after curves

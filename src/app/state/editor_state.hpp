@@ -31,14 +31,12 @@
 #include "engine/mask/mask_range.hpp"     // LuminosityShape
 
 #include "app/constants/layout.hpp" // kPlaceholderW/H
+#include "app/shared/crop_geom.hpp"  // CropSel, kEdge* (the crop math lives there)
 
 // ---------------- Crop tool state ----------------
 
-// Selection-drag "handle" bitmask: which edges of the selection a drag is
-// moving. Two bits (e.g. L|T) = a corner; one bit = an edge; kEdgeMove =
-// the whole rectangle.
-inline constexpr int kEdgeL = 1, kEdgeR = 2, kEdgeT = 4, kEdgeB = 8;
-inline constexpr int kEdgeMove = 16;
+// (The selection-drag handle bits kEdgeL ... kEdgeMove and the selection
+// rectangle CropSel are in app/shared/crop_geom.hpp.)
 
 // Aspect-ratio presets in the Crop pane. ratio (width / height): 0 = free,
 // negative = "same as the image being cropped".
@@ -55,11 +53,10 @@ inline const std::array<CropAspect, 6> kCropAspects = {{
     {"16:9", 16.0f / 9.0f},
 }};
 
-// The live (not yet applied) selection rectangle and the drag currently
-// editing it. Coordinates are in pixels of the image being shown
-// (EditorState::image), not the original.
-struct CropUi {
-  float l = 0, t = 0, r = 0, b = 0;
+// The live (not yet applied) selection rectangle (CropSel: l, t, r, b) and the
+// drag currently editing it. Coordinates are in pixels of the picture being
+// cropped (EditorState::source), not the original.
+struct CropUi : CropSel {
   size_t aspectIdx = 0; // index into kCropAspects
 
   enum class Drag { None, New, Move, Resize } drag = Drag::None;
