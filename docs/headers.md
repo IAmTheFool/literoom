@@ -2213,10 +2213,17 @@ Paths, extensions, folder listing, natural sort and atomic writes. Standard libr
 - Inputs: UTF-8 path, the most bytes to read, output buffer.
 - Returns: true if the file opened and at least one byte was read; false if unreadable or empty. `*out` holds the bytes actually read (all of the file if smaller than `maxBytes`). Note it allocates `maxBytes` up front.
 
+**`enum class AtomicWrite { Ok, WriteFailed, RenameFailed }`**: how an atomic write ended. `WriteFailed`: the temp file could not be written (missing folder, full disk). `RenameFailed`: it was written but could not replace the target. Either way the temp file is removed and the target is as it was.
+
+**`inline AtomicWrite writeBytesAtomic(const std::filesystem::path &target, const void *data, size_t size, std::string *renameErr = nullptr)`**
+- Inputs: the target as a filesystem path, a buffer and its size (may be empty), and an optional (may be null) string for the rename's reason.
+- Returns: the `AtomicWrite` outcome. On `RenameFailed`, `*renameErr` is the filesystem's message.
+- Details: **the one temp-file-then-rename write in the program** (`<target>.tmp`, binary, flushed, then renamed over the target), so an interrupted save never leaves a half-written file over a good one. It reports *what* failed and leaves the wording to the caller: `writeFileAtomic`, `writeTextAtomic` and the editor's `saveSidecar` are thin wrappers that each turn the outcome into their own message. Any thread. It does not `fsync`.
+
 **`inline bool writeFileAtomic(const std::string &path, const std::vector<uint8_t> &bytes, std::string *errorOut)`**
 - Inputs: UTF-8 target path, the bytes, and an optional (may be null) error string.
 - Returns: true on success.
-- Details: writes to `<path>.tmp`, then renames over the target, so an interrupted export never leaves a half-written picture over a good one. On failure the temp file is removed and `*errorOut` is set (`"couldn't write <name>"`, or the filesystem's message for a failed rename). It does not `fsync`.
+- Details: `writeBytesAtomic` on `fsPath(path)`, so an interrupted export never leaves a half-written picture over a good one. On failure `*errorOut` is set (`"couldn't write <name>"`, or the filesystem's message for a failed rename).
 
 **`inline std::vector<std::string> listImageFiles(const std::string &folder, size_t maxFiles)`**
 - Inputs: folder path (UTF-8), cap on the number of names.
@@ -2541,7 +2548,7 @@ It is a `LatestWorker` but **never cancelled**: a second sync is refused while o
 - `struct SyncOutcome { std::string path; bool ok = false; std::string error; PhotoMeta meta; }`: one per picture; `error` says why it was skipped; `meta` (metaOnly) is the picture's meta after the patch.
 - `struct SyncResult { bool metaOnly = false; std::vector<SyncOutcome> items; }`.
 
-**`inline bool writeTextAtomic(const std::filesystem::path &path, const std::string &text, std::string *err)`**: any thread. Writes `<path>.tmp` in binary mode, flushes, then renames it over `path`, like the editor's `saveSidecar`, so a crash never leaves half a file. On a failed write the temp file is removed and `*err` is *"couldn't write its saved edits"*; on a failed rename it is removed and `*err` is the system's message. `err` must not be null.
+**`inline bool writeTextAtomic(const std::filesystem::path &path, const std::string &text, std::string *err)`**: any thread. A wrapper over `writeBytesAtomic` (`file_utils.hpp`: temp file, flush, rename over `path`), like the editor's `saveSidecar`, so a crash never leaves half a file. On a failed write `*err` is *"couldn't write its saved edits"*; on a failed rename it is the system's message. `err` must not be null.
 
 **`inline SyncOutcome syncOne(SyncJob &job, const std::string &path)`**: one picture; worker thread only; **may throw** (`std::bad_alloc`, a library exception): `runSyncJob` is the boundary.
 1. `readSidecarFile(path, &old, &why)`. `Absent` and `Ok` are the only states it can rewrite from.

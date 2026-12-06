@@ -119,28 +119,35 @@ inline bool readFilePrefix(const std::string &path, size_t maxBytes,
   return !out->empty();
 }
 
-// Writes `bytes` to `path` via a temp file + rename, so an interrupted export
-// never leaves a half-written file (picture, preset, LUT) over a good one.
-inline bool writeFileAtomic(const std::string &path,
-                            const std::vector<uint8_t> &bytes,
-                            std::string *errorOut)
+// How an atomic write ended. WriteFailed: the temp file could not be written (missing
+// folder, full disk). RenameFailed: it was written but could not replace the target.
+// Either way the temp file is removed and the target is as it was.
+enum class AtomicWrite
 {
-  const std::filesystem::path target = fsPath(path);
+  Ok,
+  WriteFailed,
+  RenameFailed
+};
+
+// The one temp-file + rename write (`<target>.tmp`, binary), so an interrupted save never
+// leaves a half-written file (picture, preset, LUT, sidecar) over a good one. It says what
+// failed but not how to word it: each caller has its own message. On RenameFailed,
+// `*renameErr` (if given) is the system's reason. Any thread.
+inline AtomicWrite writeBytesAtomic(const std::filesystem::path &target, const void *data,
+                                    size_t size, std::string *renameErr = nullptr)
+{
   std::filesystem::path tmp = target;
   tmp += ".tmp";
   std::error_code ec;
   {
     std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-    f.write(reinterpret_cast<const char *>(bytes.data()),
-            static_cast<std::streamsize>(bytes.size()));
+    f.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
     f.flush();
     if (!f)
     {
       f.close();
       std::filesystem::remove(tmp, ec);
-      if (errorOut)
-        *errorOut = "couldn't write " + baseName(path);
-      return false;
+      return AtomicWrite::WriteFailed;
     }
   }
   std::filesystem::rename(tmp, target, ec); // replaces an existing file
@@ -148,11 +155,24 @@ inline bool writeFileAtomic(const std::string &path,
   {
     std::error_code ignore;
     std::filesystem::remove(tmp, ignore);
-    if (errorOut)
-      *errorOut = ec.message();
-    return false;
+    if (renameErr)
+      *renameErr = ec.message();
+    return AtomicWrite::RenameFailed;
   }
-  return true;
+  return AtomicWrite::Ok;
+}
+
+// Writes `bytes` to `path` with writeBytesAtomic. On failure `*errorOut` (if given) is
+// "couldn't write <name>", or the system's reason when only the rename failed.
+inline bool writeFileAtomic(const std::string &path,
+                            const std::vector<uint8_t> &bytes,
+                            std::string *errorOut)
+{
+  std::string renameErr;
+  const AtomicWrite r = writeBytesAtomic(fsPath(path), bytes.data(), bytes.size(), &renameErr);
+  if (r != AtomicWrite::Ok && errorOut)
+    *errorOut = r == AtomicWrite::WriteFailed ? "couldn't write " + baseName(path) : renameErr;
+  return r == AtomicWrite::Ok;
 }
 
 // ---------------- Folder listing ----------------

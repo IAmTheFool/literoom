@@ -34,14 +34,12 @@
 #pragma once
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <new>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <vector>
 
-#include "engine/io/file_utils.hpp"   // baseName
+#include "engine/io/file_utils.hpp"   // baseName, writeBytesAtomic, AtomicWrite
 #include "engine/io/image_meta.hpp"   // exifOrientationOf
 #include "engine/io/image_source.hpp" // uprightSize
 #include "engine/io/photo_meta.hpp"   // PhotoMeta
@@ -68,31 +66,21 @@ struct SyncResult {
   std::vector<SyncOutcome> items;
 };
 
-// Temp file, then rename, like saveSidecar. Any thread.
+// Temp file, then rename (writeBytesAtomic), like saveSidecar. Any thread.
 inline bool writeTextAtomic(const std::filesystem::path &path,
                             const std::string &text, std::string *err) {
-  std::filesystem::path tmp = path;
-  tmp += ".tmp";
-  std::error_code ec;
-  {
-    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-    f.write(text.data(), static_cast<std::streamsize>(text.size()));
-    f.flush();
-    if (!f) {
-      f.close();
-      std::filesystem::remove(tmp, ec);
-      *err = "couldn't write its saved edits";
-      return false;
-    }
-  }
-  std::filesystem::rename(tmp, path, ec);
-  if (ec) {
-    std::error_code ignore;
-    std::filesystem::remove(tmp, ignore);
-    *err = ec.message();
+  std::string renameErr;
+  switch (writeBytesAtomic(path, text.data(), text.size(), &renameErr)) {
+  case AtomicWrite::Ok:
+    return true;
+  case AtomicWrite::WriteFailed:
+    *err = "couldn't write its saved edits";
+    return false;
+  case AtomicWrite::RenameFailed:
+    *err = renameErr;
     return false;
   }
-  return true;
+  return false;
 }
 
 // One picture of a batch. Worker thread only. May throw (std::bad_alloc, a

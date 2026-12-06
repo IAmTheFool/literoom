@@ -7,12 +7,10 @@
 #include <cstddef>     // size_t
 #include <cstdint>     // uint8_t
 #include <exception>   // std::exception, std::rethrow_exception
-#include <filesystem>  // std::filesystem::path, rename, remove
-#include <fstream>     // std::ofstream
+#include <filesystem>  // std::filesystem::path
 #include <memory>      // std::shared_ptr, std::make_shared
 #include <stdexcept>   // std::logic_error, std::runtime_error
 #include <string>      // std::string, std::to_string
-#include <system_error> // std::error_code
 #include <utility>     // std::move
 #include <vector>      // std::vector
 
@@ -39,6 +37,7 @@
                                     // cropImage, makePreviewBase
 #include "engine/io/color_tag.hpp"         // color_tag::ColorTag, colorTagOf
 #include "engine/io/exif.hpp"              // exif::PhotoInfo
+#include "engine/io/file_utils.hpp"        // writeBytesAtomic, AtomicWrite, baseName
 #include "engine/io/image_meta.hpp"        // photoInfoOf
 #include "engine/io/minijson.hpp"          // mj::Json
 #include "engine/io/photo_meta.hpp"        // PhotoMeta, PhotoFlag, MetaPatch,
@@ -367,30 +366,11 @@ public:
   // Blocking: makes `image` current. For the few places that need the real
   // pixels NOW (export). Throws if the render was cancelled or failed.
   void finishFullRender() {
-    if (!workers_.render.outstanding())
-      return;
-
-    auto result = workers_.render.waitForLatest();
-
-    switch (result.status) {
-    case RenderWorker::WaitStatus::completed:
-      if (!result.value)
-        throw std::logic_error("RenderWorker completed without a result");
-      adoptFullRender(std::move(*result.value));
-      return;
-
-    case RenderWorker::WaitStatus::cancelled:
-      // Do not adopt an obsolete or abandoned render. The caller must not
-      // assume state.editor.image was refreshed.
-      throw std::runtime_error("Render was cancelled before it completed");
-
-    case RenderWorker::WaitStatus::failed:
-      if (result.error)
-        std::rethrow_exception(result.error);
-      throw std::runtime_error("RenderWorker failed without an exception");
-    }
-
-    throw std::logic_error("Unknown RenderWorker wait status");
+    waitAndAdopt(workers_.render, "RenderWorker",
+                 // An obsolete or abandoned render is never adopted, so the
+                 // caller must not assume state.editor.image was refreshed.
+                 "Render was cancelled before it completed",
+                 [this](RenderWorker::Result &&r) { adoptFullRender(std::move(r)); });
   }
 
   // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
@@ -417,31 +397,11 @@ public:
   // place that needs the real pixels NOW (export). Throws like
   // finishFullRender().
   void finishGeometryJob() {
-    if (!workers_.geometry.outstanding())
-      return;
-
-    auto result = workers_.geometry.waitForLatest();
-
-    switch (result.status) {
-    case GeometryWorker::WaitStatus::completed:
-      if (!result.value)
-        throw std::logic_error("GeometryWorker completed without a result");
-      adoptGeometryBundle(std::move(*result.value));
-      return;
-
-    case GeometryWorker::WaitStatus::cancelled:
-      // The bundle is obsolete or was abandoned. Do not partially update the
-      // geometry-related fields.
-      throw std::runtime_error(
-          "Geometry rebuild was cancelled before completion");
-
-    case GeometryWorker::WaitStatus::failed:
-      if (result.error)
-        std::rethrow_exception(result.error);
-      throw std::runtime_error("GeometryWorker failed without an exception");
-    }
-
-    throw std::logic_error("Unknown GeometryWorker wait status");
+    waitAndAdopt(workers_.geometry, "GeometryWorker",
+                 // The bundle is obsolete or was abandoned: none of the
+                 // geometry-related fields is partially updated.
+                 "Geometry rebuild was cancelled before completion",
+                 [this](GeometryWorker::Result &&r) { adoptGeometryBundle(std::move(r)); });
   }
 
   // Rebuilds oriented / source (and the preview base derived from it) when the
@@ -1463,30 +1423,22 @@ public:
         baseName(vcImageOf(e.imagePath)), e.original->width, e.original->height,
         e.adjust.latestToJson(), e.meta, e.snapshots);
 
-    const std::filesystem::path path = sidecarPath(e.imagePath);
-    std::filesystem::path tmp = path;
-    tmp += ".tmp";
-    std::error_code ec;
-    {
-      std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-      f.write(text.data(), static_cast<std::streamsize>(text.size()));
-      f.flush();
-      if (!f) {
-        f.close();
-        std::filesystem::remove(tmp, ec);
-        ui_.setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
-                  true);
-        return;
-      }
+    std::string renameErr;
+    switch (writeBytesAtomic(sidecarPath(e.imagePath), text.data(), text.size(),
+                             &renameErr)) {
+    case AtomicWrite::Ok:
+      if (editsChanged)
+        library_.markEdited(e.imagePath); // the strip's "has edits" dot (a rating
+                                          // alone doesn't set it)
+      break;
+    case AtomicWrite::WriteFailed:
+      ui_.setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
+                true);
+      break;
+    case AtomicWrite::RenameFailed:
+      ui_.setStatus("Couldn't save edits: " + renameErr, true);
+      break;
     }
-    std::filesystem::rename(tmp, path, ec); // replaces an existing file
-    if (ec) {
-      std::error_code ignore;
-      std::filesystem::remove(tmp, ignore);
-      ui_.setStatus("Couldn't save edits: " + ec.message(), true);
-    } else if (editsChanged)
-      library_.markEdited(e.imagePath); // the strip's "has edits" dot (a rating
-                                        // alone doesn't set it)
   }
 
   // Saves now if anything changed since the last save / load.
@@ -1559,6 +1511,38 @@ public:
   }
 
 private:
+  // The blocking tail of finishFullRender / finishGeometryJob. Returns at once
+  // with nothing outstanding; otherwise waits for the worker's latest request
+  // and hands a completed value to `adopt`. A cancelled request throws
+  // runtime_error(cancelledMsg) and adopts nothing; a failed one rethrows the
+  // job's own exception. `name` ("RenderWorker") words the can't-happen errors.
+  template <class Worker, class Adopt>
+  static void waitAndAdopt(Worker &worker, const char *name,
+                           const char *cancelledMsg, Adopt &&adopt) {
+    if (!worker.outstanding())
+      return;
+
+    auto result = worker.waitForLatest();
+
+    switch (result.status) {
+    case Worker::WaitStatus::completed:
+      if (!result.value)
+        throw std::logic_error(std::string(name) + " completed without a result");
+      adopt(std::move(*result.value));
+      return;
+
+    case Worker::WaitStatus::cancelled:
+      throw std::runtime_error(cancelledMsg);
+
+    case Worker::WaitStatus::failed:
+      if (result.error)
+        std::rethrow_exception(result.error);
+      throw std::runtime_error(std::string(name) + " failed without an exception");
+    }
+
+    throw std::logic_error(std::string("Unknown ") + name + " wait status");
+  }
+
   // Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
   // the logical scale everything else uses. Does not mark dirty.
   void applyZoomDev(float zoomDev) {
