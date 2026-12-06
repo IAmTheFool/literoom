@@ -12,8 +12,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -26,6 +28,7 @@
 #include "engine/io/lut_library.hpp" // LutEntry, LutStatus, LutResolved, clearLutCache,
 // lutDir, listLutEntries, acquireLut, importLutFile
 #include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
+#include "engine/workers/lut_resolve_job.hpp"   // LutResolveJob, LutResolveResult
 
 #include "app/services/status_fn.hpp" // StatusFn
 #include "app/state/state.hpp"
@@ -40,23 +43,105 @@
 // (The rows and the preview bookkeeping are state.lut: app/state/lut_state.hpp.)
 
 // Empties the library's cache: a LUT file may have changed (an import, another
-// picture).
+// picture). What the UI had resolved is forgotten with it.
 inline void dropLutCache(State &state) {
   clearLutCache();
   ++state.lut.cacheEpoch;
+  state.lut.current = LutState::Resolved{};
+  state.lut.requested = LutState::Resolved{};
 }
 
-// Where the open picture's LUT stands in the library. Looked up again only when
-// the edit state or the cache changed (the pane's text asks every frame).
-inline LutStatus currentLutStatus(State &state) {
+// What the UI thread knows of the open picture's LUT right now.
+struct LutNow {
+  std::shared_ptr<const Lut3D> table; // null: no LUT, one that can't be used, or not loaded yet
+  LutStatus status = LutStatus::None; // meaningful unless `pending`
+  bool pending = false;               // being loaded: the table will arrive, and the picture
+                                      // is rendered again then (collectLutResolve)
+};
+
+// The table for the open picture's LUT. NEVER READS A FILE: it uses what is already
+// resolved, or the library's cache (peekLut), and otherwise asks the LUT resolve worker
+// once and says `pending`. Until the answer comes the picture is rendered without the
+// LUT; collectLutResolve brings it in and the caller renders again.
+inline LutNow resolveCurrentLut(State &state, Workers &workers) {
+  const LutRef &ref = state.editor.adjust.lut();
   LutState &l = state.lut;
-  if (l.statusForVersion != state.editor.adjust.version() ||
-      l.statusForEpoch != l.cacheEpoch) {
-    l.statusCached = state.editor.adjust.lutStatus();
-    l.statusForVersion = state.editor.adjust.version();
-    l.statusForEpoch = l.cacheEpoch;
+  LutNow now;
+  if (ref.empty())
+    return now;
+  const std::string key = lutCacheKey(ref);
+  if (l.current.key != key || l.current.epoch != l.cacheEpoch) {
+    if (const auto hit = peekLut(ref)) {
+      l.current = LutState::Resolved{key, l.cacheEpoch, *hit};
+    } else {
+      if (l.requested.key != key || l.requested.epoch != l.cacheEpoch) {
+        workers.lutResolve.submit(LutResolveJob{ref, l.cacheEpoch});
+        l.requested = LutState::Resolved{key, l.cacheEpoch, LutResolved{}};
+      }
+      now.pending = true;
+      return now;
+    }
   }
-  return l.statusCached;
+  now.table = l.current.lut.lut;
+  now.status = lutStatusFor(l.current.lut, ref);
+  return now;
+}
+
+// Takes in a finished LUT resolve (once per frame, UI thread). True if the picture has to be
+// rendered again, now that its table is known.
+inline bool collectLutResolve(State &state, Workers &workers) {
+  LutState &l = state.lut;
+  std::optional<LutResolveResult> r;
+  try {
+    r = workers.lutResolve.collect();
+  } catch (const std::exception &) {
+    // Loading failed outright: count the LUT as unreadable rather than asking again forever.
+    if (l.requested.epoch == l.cacheEpoch && !l.requested.key.empty()) {
+      LutResolved bad;
+      bad.status = LutStatus::Unreadable;
+      l.current = LutState::Resolved{l.requested.key, l.cacheEpoch, bad};
+      l.requested = LutState::Resolved{};
+      return true;
+    }
+    return false;
+  }
+  if (!r)
+    return false;
+  l.requested = LutState::Resolved{};
+  if (r->epoch != l.cacheEpoch)
+    return true; // the cache was emptied meanwhile: ask again
+  l.current = LutState::Resolved{lutCacheKey(r->ref), r->epoch, std::move(r->resolved)};
+  return true;
+}
+
+// The table of the open picture's LUT if the UI already has it (resolved, or in the library's
+// cache), else null. Reads nothing and asks for nothing: for the code that only looks at the
+// picture (the mask samplers), which can do without the LUT for a moment.
+inline std::shared_ptr<const Lut3D> knownLutTable(const State &state) {
+  const LutRef &ref = state.editor.adjust.lut();
+  if (ref.empty())
+    return nullptr;
+  const LutState &l = state.lut;
+  if (l.current.key == lutCacheKey(ref) && l.current.epoch == l.cacheEpoch)
+    return l.current.lut.lut;
+  if (const auto hit = peekLut(ref))
+    return hit->lut;
+  return nullptr;
+}
+
+// Where the open picture's LUT stands in the library, as far as the UI knows: nothing is read
+// and nothing is asked for. Empty while the answer is not in yet (the caller treats that as "no
+// problem known").
+inline std::optional<LutStatus> currentLutStatus(const State &state) {
+  const LutRef &ref = state.editor.adjust.lut();
+  if (ref.empty())
+    return LutStatus::None;
+  const LutState &l = state.lut;
+  if (l.current.key == lutCacheKey(ref) && l.current.epoch == l.cacheEpoch)
+    return lutStatusFor(l.current.lut, ref);
+  if (const auto hit = peekLut(ref))
+    return lutStatusFor(*hit, ref);
+  return std::nullopt;
 }
 
 // Says so in the status bar when the picture's LUT can't be used as it was
@@ -64,7 +149,7 @@ inline LutStatus currentLutStatus(State &state) {
 // True if it said something.
 inline bool noteLutProblem(State &state, const StatusFn &status) {
   const std::string name = "\"" + state.editor.adjust.lut().name + "\"";
-  switch (currentLutStatus(state)) {
+  switch (currentLutStatus(state).value_or(LutStatus::None)) {
   case LutStatus::Missing:
     status("LUT " + name +
                " is not in the LUT library: the picture shows without it",
@@ -116,7 +201,7 @@ inline std::string lutCurrentText(State &state) {
   const LutRef &r = state.editor.adjust.lut();
   if (r.empty())
     return "No LUT on this picture";
-  switch (currentLutStatus(state)) {
+  switch (currentLutStatus(state).value_or(LutStatus::None)) {
   case LutStatus::Missing:
     return "LUT \"" + r.name + "\" is not in the library, so it has no effect";
   case LutStatus::Unreadable:

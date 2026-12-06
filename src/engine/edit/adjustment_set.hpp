@@ -1,12 +1,27 @@
-// adjustment_set.hpp - AdjustmentSet: the live value of every edit, its undo / redo history
-// and the labels the History panel shows, the JSON for the sidecar, and
-// the RenderParams built from it. No UI and no pixels.
+// adjustment_set.hpp - AdjustmentSet: the live value of every edit and the rules for turning
+// edits into undo steps, the JSON for the sidecar, and the RenderParams built from it. No UI and
+// no pixels.
+//
+// It is the thin layer over three smaller pieces:
+//   * the VALUES: one SidecarEdits (engine/io/sidecar.hpp), a plain struct of everything the
+//     user has done;
+//   * the HISTORY: UndoHistory<SidecarEdits> (undo_history.hpp), a generic list of states with a
+//     position and a cap, that knows nothing about edits;
+//   * the LABELS: history_label::describeStep (history_labels.hpp), pure functions that say in
+//     words what a step changed.
+// What stays here is what only an edit set can know: which calls fold into one step (a drag),
+// how values are sanitized, what a preset or a snapshot replaces.
+//
+// It does no I/O. The picture's LUT is only a reference here (lut(): a name and a hash);
+// the table it points at is looked up by the caller (engine/io/lut_library.hpp, on a
+// worker thread) and passed to buildRenderParams / buildColorPass.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,8 +34,9 @@
 #include "engine/core/adjustments.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/detail/neighbor_fx.hpp"
+#include "engine/edit/history_labels.hpp"
 #include "engine/edit/render_params.hpp"
-#include "engine/io/lut_library.hpp"
+#include "engine/edit/undo_history.hpp"
 #include "engine/io/minijson.hpp"
 #include "engine/io/preset.hpp"
 #include "engine/io/sidecar.hpp"
@@ -42,27 +58,27 @@ constexpr size_t kMaxUndoSteps = 200;
 class AdjustmentSet
 {
 public:
-  float get(AdjId id) const { return values_[static_cast<size_t>(id)]; }
-  const CropRect &crop() const { return crop_; }
-  const Orient &orient() const { return orient_; }
-  float angle() const { return angle_; }  // straighten angle, degrees CW
-  bool expand() const { return expand_; } // straighten: keep the full canvas?
+  float get(AdjId id) const { return cur_.values[static_cast<size_t>(id)]; }
+  const CropRect &crop() const { return cur_.crop; }
+  const Orient &orient() const { return cur_.orient; }
+  float angle() const { return cur_.angle; }  // straighten angle, degrees CW
+  bool expand() const { return cur_.expand; } // straighten: keep the full canvas?
   // One of the four tone curves (default: the master RGB curve).
   const CurvePoints &curve(CurveChannel ch = CurveChannel::Master) const
   {
-    return curves_[static_cast<size_t>(ch)];
+    return cur_.curves[static_cast<size_t>(ch)];
   }
 
   void set(AdjId id, float value)
   {
-    values_[static_cast<size_t>(id)] = value;
-    if (id == lastEdited_ && historyIndex_ + 1 == history_.size())
+    cur_.values[static_cast<size_t>(id)] = value;
+    if (id == lastEdited_ && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same drag: overwrite
+      history_.replaceCurrent(capture()); // still the same drag: overwrite
     }
     else
     {
-      appendSnapshot();
+      appendStep();
       lastEdited_ = id;
     }
   }
@@ -71,10 +87,10 @@ public:
   // removes the crop). Always its own undo step.
   void setCrop(const CropRect &c)
   {
-    if (c == crop_)
+    if (c == cur_.crop)
       return;
-    crop_ = c;
-    appendSnapshot();
+    cur_.crop = c;
+    appendStep();
     lastEdited_ = AdjId::Count; // never coalesce a slider drag into a crop
   }
 
@@ -84,11 +100,11 @@ public:
   // undo step.
   void setGeometry(const Orient &o, float angle, const CropRect &c)
   {
-    if (o == orient_ && angle == angle_ && c == crop_)
+    if (o == cur_.orient && angle == cur_.angle && c == cur_.crop)
       return;
-    orient_ = o;
-    angle_ = angle;
-    crop_ = c;
+    cur_.orient = o;
+    cur_.angle = angle;
+    cur_.crop = c;
     pushStep();
   }
 
@@ -98,14 +114,13 @@ public:
   // undo step. false for a discrete action (a nudge button, reset).
   void setAngle(float deg, bool coalesce)
   {
-    if (deg == angle_)
+    if (deg == cur_.angle)
       return;
-    angle_ = deg;
-    crop_ = CropRect{};
-    if (coalesce && lastEdited_ == kEditAngle &&
-        historyIndex_ + 1 == history_.size())
+    cur_.angle = deg;
+    cur_.crop = CropRect{};
+    if (coalesce && lastEdited_ == kEditAngle && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same drag: overwrite
+      history_.replaceCurrent(capture()); // still the same drag: overwrite
       return;
     }
     pushStep();
@@ -118,11 +133,11 @@ public:
   // undo step so undo/redo stays predictable.
   void setExpand(bool expand)
   {
-    if (expand == expand_)
+    if (expand == cur_.expand)
       return;
-    expand_ = expand;
-    if (angle_ != 0.0f)
-      crop_ = CropRect{}; // the picture just changed size
+    cur_.expand = expand;
+    if (cur_.angle != 0.0f)
+      cur_.crop = CropRect{}; // the picture just changed size
     pushStep();
   }
 
@@ -132,14 +147,13 @@ public:
   // discrete action (delete a point, reset the curve).
   void setCurve(CurveChannel ch, const CurvePoints &c, bool coalesce)
   {
-    CurvePoints &cur = curves_[static_cast<size_t>(ch)];
+    CurvePoints &cur = cur_.curves[static_cast<size_t>(ch)];
     if (c == cur)
       return;
     cur = c;
-    if (coalesce && lastEdited_ == kEditCurve && lastCurveCh_ == ch &&
-        historyIndex_ + 1 == history_.size())
+    if (coalesce && lastEdited_ == kEditCurve && lastCurveCh_ == ch && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same gesture
+      history_.replaceCurrent(capture()); // still the same gesture
       return;
     }
     pushStep();
@@ -157,11 +171,11 @@ public:
   {
     const CurvePoints id = identityCurve();
     bool any = false;
-    for (const auto &c : curves_)
+    for (const auto &c : cur_.curves)
       any = any || !(c == id);
     if (!any)
       return;
-    curves_ = identityCurves();
+    cur_.curves = identityCurves();
     pushStep();
   }
   // The point drag ended: the next curve edit starts a fresh undo step.
@@ -172,21 +186,20 @@ public:
   }
 
   // ---- Color Mixer ----
-  float mix(MixChan c, size_t band) const { return mix_[mixIndex(c, band)]; }
-  const MixValues &mixValues() const { return mix_; }
+  float mix(MixChan c, size_t band) const { return cur_.mix[mixIndex(c, band)]; }
+  const MixValues &mixValues() const { return cur_.mix; }
   // Sets one Color Mixer slider. Like set(): repeated calls for the SAME
   // slider (a drag) fold into one undo step; touching another slider, or any
   // other edit / undo / redo, starts a fresh one.
   void setMix(MixChan c, size_t band, float value)
   {
     const size_t idx = mixIndex(c, band);
-    if (value == mix_[idx])
+    if (value == cur_.mix[idx])
       return;
-    mix_[idx] = value;
-    if (lastEdited_ == kEditMix && lastMixIdx_ == idx &&
-        historyIndex_ + 1 == history_.size())
+    cur_.mix[idx] = value;
+    if (lastEdited_ == kEditMix && lastMixIdx_ == idx && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same drag: overwrite
+      history_.replaceCurrent(capture()); // still the same drag: overwrite
       return;
     }
     pushStep();
@@ -196,26 +209,25 @@ public:
   // Zeroes all 24 Color Mixer sliders as ONE undo step (no-op if already 0).
   void resetMix()
   {
-    if (!mixAnyNonZero(mix_))
+    if (!mixAnyNonZero(cur_.mix))
       return;
-    mix_.fill(0.0f);
+    cur_.mix.fill(0.0f);
     pushStep();
   }
 
   // ---- Color Grading ----
-  const ColorGrade &grade() const { return grade_; }
+  const ColorGrade &grade() const { return cur_.grade; }
   // Commits a new grade. `key` identifies the control being dragged: repeated
   // calls with the SAME key fold into one undo step (until endGradeEdit()).
   // key < 0 = a discrete action (eye toggle, reset): always its own step.
   void setGrade(const ColorGrade &g, int key)
   {
-    if (g == grade_)
+    if (g == cur_.grade)
       return;
-    grade_ = g;
-    if (key >= 0 && lastEdited_ == kEditGrade && lastGradeKey_ == key &&
-        historyIndex_ + 1 == history_.size())
+    cur_.grade = g;
+    if (key >= 0 && lastEdited_ == kEditGrade && lastGradeKey_ == key && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same drag: overwrite
+      history_.replaceCurrent(capture()); // still the same drag: overwrite
       return;
     }
     pushStep();
@@ -243,9 +255,9 @@ public:
   }
   GeoFrame geoFrame() const
   {
-    return makeGeoFrame(origW_, origH_, orient_, angle_, expand_, crop_);
+    return makeGeoFrame(origW_, origH_, cur_.orient, cur_.angle, cur_.expand, cur_.crop);
   }
-  const MaskSet &masks() const { return masks_; }
+  const MaskSet &masks() const { return cur_.masks; }
 
   // Bumped by every change to the edit state (an edit, undo, redo, reset).
   // The app compares it with its value at the last save / load to know
@@ -254,29 +266,21 @@ public:
 
   // Everything the user has done, as JSON for the sidecar file (the undo
   // history is not included).
-  mj::Json toJson() const { return sidecarEditsToJson(currentEdits()); }
+  mj::Json toJson() const { return sidecarEditsToJson(cur_); }
   // What the SIDECAR stores: the edits of the NEWEST history step, which is the
   // current state unless the user has stepped back (undo, a History click).
   // Stepping back is only a way of looking: closing the app on "Original" must
   // not lose the edits above it. The first new edit after stepping back
-  // discards those newer steps (appendSnapshot), and from then on the newest
+  // discards those newer steps (appendStep), and from then on the newest
   // step is that new edit, so it is what gets saved.
   SidecarEdits latestEdits() const
   {
-    if (historyIndex_ + 1 >= history_.size())
-      return currentEdits();
-    const Snapshot &s = history_.back();
-    return SidecarEdits{s.values, s.crop,  s.orient, s.angle, s.expand,
-                        s.curves, s.mix,   s.grade,  s.masks, s.lut};
+    return history_.atNewest() ? cur_ : history_.newest();
   }
   mj::Json latestToJson() const { return sidecarEditsToJson(latestEdits()); }
   // The whole edit state as a plain value: what toJson writes, and what a named
   // snapshot stores. Does not touch the history or version().
-  SidecarEdits currentEdits() const
-  {
-    return SidecarEdits{values_, crop_, orient_, angle_, expand_,
-                        curves_, mix_, grade_, masks_, lut_};
-  }
+  SidecarEdits currentEdits() const { return cur_; }
   // Replaces every edit with the saved ones in `j` (call after reset() and
   // setOriginalSize()); undo history restarts from them. False, with nothing
   // changed, if `j` isn't usable.
@@ -285,27 +289,17 @@ public:
     SidecarEdits e;
     if (!sidecarEditsFromJson(j, origW_, origH_, &e))
       return false;
-    values_ = e.values;
-    crop_ = e.crop;
-    orient_ = e.orient;
-    angle_ = e.angle;
-    expand_ = e.expand;
-    curves_ = e.curves;
-    mix_ = e.mix;
-    grade_ = e.grade;
-    masks_ = std::move(e.masks);
-    lut_ = std::move(e.lut);
+    cur_ = std::move(e);
     // Step 0 is the untouched picture. If the file holds real edits, step 1 is
     // "Saved edits" and the picture opens on it. A file with only a rating or
     // snapshots (neutral edits) stays a single step.
     if (toJson().dump() == sidecarNeutralEditsDump())
-      history_ = {snapshot()};
+      history_.reset(capture());
     else
     {
-      history_ = {Snapshot{}, snapshot()};
-      history_.back().label = "Saved edits";
+      history_.reset(SidecarEdits{});
+      history_.push(capture(), history_label::kSavedEdits);
     }
-    historyIndex_ = history_.size() - 1;
     lastEdited_ = AdjId::Count;
     return true;
   }
@@ -316,13 +310,12 @@ public:
   // the mask index into the key so two masks never share a step.
   void setMasks(const MaskSet &m, int key)
   {
-    if (m == masks_)
+    if (m == cur_.masks)
       return;
-    masks_ = m;
-    if (key >= 0 && lastEdited_ == kEditMask && lastMaskKey_ == key &&
-        historyIndex_ + 1 == history_.size())
+    cur_.masks = m;
+    if (key >= 0 && lastEdited_ == kEditMask && lastMaskKey_ == key && history_.atNewest())
     {
-      history_[historyIndex_] = snapshot(); // still the same drag: overwrite
+      history_.replaceCurrent(capture()); // still the same drag: overwrite
       return;
     }
     pushStep();
@@ -333,7 +326,7 @@ public:
     }
   }
   // The drag ended: the next mask edit starts a fresh undo step.
-  void endMaskEdit() 
+  void endMaskEdit()
   {
     if (lastEdited_ == kEditMask)
       lastEdited_ = AdjId::Count;
@@ -346,11 +339,11 @@ public:
   {
     Preset p;
     p.name = sanitizePresetName(name);
-    p.values = values_;
-    p.curves = curves_;
-    p.mix = mix_;
-    p.grade = grade_;
-    p.lut = lut_;
+    p.values = cur_.values;
+    p.curves = cur_.curves;
+    p.mix = cur_.mix;
+    p.grade = cur_.grade;
+    p.lut = cur_.lut;
     return p;
   }
   // Replaces the whole look with `p` as ONE undo step labelled "Preset: <name>".
@@ -366,26 +359,25 @@ public:
       v[k] = sanitizedValue(spec, v[k]);
     }
     const LutRef lut = cleanLut(p.lut);
-    if (v == values_ && p.curves == curves_ && p.mix == mix_ && p.grade == grade_ &&
-        lut == lut_)
+    if (v == cur_.values && p.curves == cur_.curves && p.mix == cur_.mix &&
+        p.grade == cur_.grade && lut == cur_.lut)
       return false;
-    values_ = v;
-    curves_ = p.curves;
-    mix_ = p.mix;
-    grade_ = p.grade;
-    lut_ = lut; // a preset without a LUT clears the picture's LUT
-    pushStep();
-    const std::string n = sanitizePresetName(p.name);
-    history_.back().label = n.empty() ? std::string("Preset") : "Preset: " + n;
+    cur_.values = v;
+    cur_.curves = p.curves;
+    cur_.mix = p.mix;
+    cur_.grade = p.grade;
+    cur_.lut = lut; // a preset without a LUT clears the picture's LUT
+    pushStep(history_label::preset(sanitizePresetName(p.name)));
     return true;
   }
 
   // ---- 3D LUT ----
   // The picture's LUT: a name (and the hash of the file's bytes when it was
-  // chosen) that the LUT library resolves to a table (engine/io/lut_library.hpp). How
+  // chosen) that the LUT library resolves to a table (engine/io/lut_library.hpp; the caller
+  // does that and passes the table to buildRenderParams). How
   // much of it is used is the LUT Amount slider (AdjId::LutAmount). Part of the
   // look: presets, Copy / Paste and Sync Settings carry both.
-  const LutRef &lut() const { return lut_; }
+  const LutRef &lut() const { return cur_.lut; }
   // Chooses the LUT (an empty ref, or a name with nothing left after cleaning,
   // removes it) as ONE undo step labelled "LUT: <name>" / "Remove LUT". Choosing
   // one while LUT Amount is 0 sets the amount to 100, so the pick is visible at
@@ -395,21 +387,18 @@ public:
   {
     const LutRef r = cleanLut(ref);
     const size_t k = static_cast<size_t>(AdjId::LutAmount);
-    float amount = values_[k];
+    float amount = cur_.values[k];
     if (r.empty())
       amount = 0.0f;
     else if (amount <= 0.0f)
       amount = 100.0f;
-    if (r == lut_ && amount == values_[k])
+    if (r == cur_.lut && amount == cur_.values[k])
       return false;
-    lut_ = r;
-    values_[k] = amount;
-    pushStep();
-    history_.back().label = r.empty() ? std::string("Remove LUT") : "LUT: " + r.name;
+    cur_.lut = r;
+    cur_.values[k] = amount;
+    pushStep(history_label::lut(r));
     return true;
   }
-  // Where the LUT stands in the library right now (None when there is no LUT).
-  LutStatus lutStatus() const { return acquireLut(lut_).status; }
 
   // ---- Named snapshots ----
   // Puts the picture back exactly as `e` describes it (every slider, curve, the
@@ -431,23 +420,14 @@ public:
       v[k] = sanitizedValue(spec, v[k]);
     }
     const LutRef lut = cleanLut(e.lut);
-    if (v == values_ && e.crop == crop_ && e.orient == orient_ &&
-        e.angle == angle_ && e.expand == expand_ && e.curves == curves_ &&
-        e.mix == mix_ && e.grade == grade_ && e.masks == masks_ && lut == lut_)
+    if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
+        e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
+        e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut)
       return false;
-    values_ = v;
-    crop_ = e.crop;
-    orient_ = e.orient;
-    angle_ = e.angle;
-    expand_ = e.expand;
-    curves_ = e.curves;
-    mix_ = e.mix;
-    grade_ = e.grade;
-    masks_ = e.masks;
-    lut_ = lut;
-    pushStep();
-    const std::string n = sanitizeSnapshotName(name);
-    history_.back().label = n.empty() ? std::string("Snapshot") : "Snapshot: " + n;
+    cur_ = e;
+    cur_.values = v;
+    cur_.lut = lut;
+    pushStep(history_label::snapshot(sanitizeSnapshotName(name)));
     return true;
   }
 
@@ -462,10 +442,9 @@ public:
     const float n = sanitizedValue(kAdjustmentSpecs[adjIndex(AdjId::Tint)], tint);
     if (t == get(AdjId::Temperature) && n == get(AdjId::Tint))
       return false;
-    values_[adjIndex(AdjId::Temperature)] = t;
-    values_[adjIndex(AdjId::Tint)] = n;
-    pushStep();
-    history_.back().label = "White Balance " + signedNum(t) + " / " + signedNum(n);
+    cur_.values[adjIndex(AdjId::Temperature)] = t;
+    cur_.values[adjIndex(AdjId::Tint)] = n;
+    pushStep(history_label::whiteBalance(t, n));
     return true;
   }
 
@@ -492,9 +471,8 @@ public:
     if (!changed)
       return false;
     for (int i = 0; i < 4; ++i)
-      values_[adjIndex(ids[i])] = v[i];
-    pushStep();
-    history_.back().label = "Auto Tone";
+      cur_.values[adjIndex(ids[i])] = v[i];
+    pushStep(history_label::kAutoTone);
     return true;
   }
 
@@ -502,43 +480,33 @@ public:
   // crop, no rotation/flip, no history to undo into.
   void reset()
   {
-    values_.fill(0.0f);
-    mix_.fill(0.0f);
-    grade_ = ColorGrade{};
-    masks_.clear();
-    lut_ = LutRef{};
-    crop_ = CropRect{};
-    orient_ = Orient{};
-    angle_ = 0.0f;
-    expand_ = false;
-    curves_ = identityCurves();
-    history_ = {snapshot()};
-    historyIndex_ = 0;
+    cur_ = SidecarEdits{};
+    history_.reset(capture());
     lastEdited_ = AdjId::Count; // sentinel: no in-progress edit
   }
 
-  bool canUndo() const { return historyIndex_ > 0; }
-  bool canRedo() const { return historyIndex_ + 1 < history_.size(); }
+  bool canUndo() const { return history_.canUndo(); }
+  bool canRedo() const { return history_.canRedo(); }
 
   void undo()
   {
-    if (!canUndo())
+    if (!history_.stepBack())
       return;
-    restore(history_[--historyIndex_]);
+    restore(history_.current());
     lastEdited_ = AdjId::Count; // next slider touch starts a new entry
   }
   void redo()
   {
-    if (!canRedo())
+    if (!history_.stepForward())
       return;
-    restore(history_[++historyIndex_]);
+    restore(history_.current());
     lastEdited_ = AdjId::Count;
   }
 
   // ---- History panel ----
-  size_t historySize() const { return history_.size(); }  
-  size_t historyIndex() const { return historyIndex_; }
-  // What step `i` changed compared with step i-1 ("Original" for step 0).
+  size_t historySize() const { return history_.size(); }
+  size_t historyIndex() const { return history_.index(); }
+  // What step `i` changed compared with step i-1 (history_label::kOriginal for step 0).
   // Cached per version(), so polling it every frame is cheap.
   const std::string &historyLabel(size_t i) const
   {
@@ -549,10 +517,9 @@ public:
   // Jumps to step `i`: the same as pressing Undo / Redo until you get there.
   void goToHistory(size_t i)
   {
-    if (i >= history_.size() || i == historyIndex_)
+    if (!history_.goTo(i))
       return;
-    historyIndex_ = i;
-    restore(history_[i]);
+    restore(history_.current());
     lastEdited_ = AdjId::Count; // next slider touch starts a new entry
   }
 
@@ -568,9 +535,9 @@ public:
     // The master curve runs after the tone sliders (Lightroom's order). It's
     // skipped outright when it rounds to identity, so the untouched-curve
     // result stays bit-identical to before the curve existed.
-    const auto curveLut = curveToLut(curves_[0]);
+    const auto curveLut = curveToLut(cur_.curves[0]);
     const bool useCurve = !curveIsIdentity(curveLut);
-    return toneLutFromValues(values_, useCurve ? &curveLut : nullptr);
+    return toneLutFromValues(cur_.values, useCurve ? &curveLut : nullptr);
   }
 
   // Per-channel R/G/B tables: buildLut() (tone sliders + master curve), then
@@ -583,7 +550,7 @@ public:
     std::array<std::array<uint8_t, 256>, 3> out{};
     for (size_t c = 0; c < 3; ++c)
     {
-      const auto cl = curveToLut(curves_[1 + c]);
+      const auto cl = curveToLut(cur_.curves[1 + c]);
       if (curveIsIdentity(cl))
       {
         out[c] = base;
@@ -597,74 +564,47 @@ public:
   }
 
   // Freezes the current edit state (sliders, curves, Mixer, Grading, 3D LUT, masks) into a self-contained value that
-  // another thread can use (see RenderParams).
-  RenderParams buildRenderParams() const
+  // another thread can use (see RenderParams). `lut` is the table lut() resolves to (null: none,
+  // or not available: the picture then shows without it); it is used with the LUT Amount slider.
+  RenderParams buildRenderParams(std::shared_ptr<const Lut3D> lut) const
   {
     RenderParams rp;
     rp.luts = buildChannelLuts();
-    rp.toneF = makeToneSet(values_, curves_); // the float pipeline's tone tables
-    rp.color = buildColorPass();
+    rp.toneF = makeToneSet(cur_.values, cur_.curves); // the float pipeline's tone tables
+    rp.color = buildColorPass(std::move(lut));
     rp.fx = neighbor_fx::gainsFromValues(get(AdjId::Texture), get(AdjId::Clarity),
                                          get(AdjId::Sharpness), get(AdjId::Dehaze),
                                          get(AdjId::NoiseLuma),
                                          get(AdjId::NoiseColor),
                                          get(AdjId::Blur));
-    if (!masks_.empty())
-      rp.masks = buildMaskPasses(masks_, geoFrame());
-    rp.film = filmFromAdj(values_); // Vignette / Grain: global, after the masks
+    if (!cur_.masks.empty())
+      rp.masks = buildMaskPasses(cur_.masks, geoFrame());
+    rp.film = filmFromAdj(cur_.values); // Vignette / Grain: global, after the masks
     return rp;
   }
 
-  ColorPass buildColorPass() const
+  ColorPass buildColorPass(std::shared_ptr<const Lut3D> lut) const
   {
     return makeColorPass(get(AdjId::Temperature), get(AdjId::Tint),
-                         get(AdjId::Vibrance), get(AdjId::Saturation), mix_,
-                         grade_, get(AdjId::Hue), get(AdjId::ColorizeHue),
+                         get(AdjId::Vibrance), get(AdjId::Saturation), cur_.mix,
+                         cur_.grade, get(AdjId::Hue), get(AdjId::ColorizeHue),
                          get(AdjId::ColorizeAmount),
-                         filterValuesFromAdj(values_),
-                         makeLutPass(acquireLut(lut_).lut, get(AdjId::LutAmount)));
+                         filterValuesFromAdj(cur_.values),
+                         makeLutPass(std::move(lut), get(AdjId::LutAmount)));
   }
 
 private:
-  // Everything one undo step restores: slider values, crop, orientation,
-  // straighten angle and corner mode, curves, Color Mixer, Color Grading,
-  // masks and the 3D LUT.
-  struct Snapshot
-  {
-    std::array<float, static_cast<size_t>(AdjId::Count)> values{};
-    CropRect crop;
-    Orient orient;
-    float angle = 0.0f;
-    bool expand = false;
-    CurveSet curves = identityCurves();
-    MixValues mix{};
-    ColorGrade grade;
-    MaskSet masks;
-    LutRef lut;
-    // Non-empty only for steps that carry their own History label (a preset,
-    // a white-balance pick, an Auto Tone, a LUT choice, a snapshot restore);
-    // every other step is labelled by diffing it against the one before.
-    std::string label;
-  };
-  Snapshot snapshot() const
-  {
-    ++version_; // every state change passes through here (or restore)
-    return {values_, crop_, orient_, angle_, expand_,
-            curves_, mix_, grade_, masks_, lut_};
-  }
-  void restore(const Snapshot &s)
+  // A copy of the live value, for the history. Every state change passes through
+  // here or restore(), which is what moves version().
+  SidecarEdits capture() const
   {
     ++version_;
-    values_ = s.values;
-    crop_ = s.crop;
-    orient_ = s.orient;
-    angle_ = s.angle;
-    expand_ = s.expand;
-    curves_ = s.curves;
-    mix_ = s.mix;
-    grade_ = s.grade;
-    masks_ = s.masks;
-    lut_ = s.lut;
+    return cur_;
+  }
+  void restore(const SidecarEdits &s)
+  {
+    ++version_;
+    cur_ = s;
   }
 
   // A LutRef as the edit stores it: the name cleaned to a safe file-name stem
@@ -675,124 +615,8 @@ private:
     return o.name.empty() ? LutRef{} : o;
   }
 
-  // ---- History panel labels ----
-  // A step is described by diffing it against the one before, so the
-  // setters don't need to know about labels, and a coalesced drag that
-  // overwrites a step can't leave a stale one behind.
-  static std::string signedNum(float v)
-  {
-    char buf[32];
-    if (std::fabs(v - std::round(v)) < 0.05f)
-      std::snprintf(buf, sizeof buf, "%+d", static_cast<int>(std::lround(v)));
-    else
-      std::snprintf(buf, sizeof buf, "%+.1f", v);
-    return buf;
-  }
-  static std::string describeStep(const Snapshot &a, const Snapshot &b)
-  {
-    if (!b.label.empty())
-      return b.label;
-    if (!(a.lut == b.lut))
-      return b.lut.empty() ? std::string("Remove LUT") : "LUT: " + b.lut.name;
-    for (const auto &s : kAdjustmentSpecs)
-    {
-      const size_t k = static_cast<size_t>(s.id);
-      if (a.values[k] != b.values[k])
-        return std::string(s.label) + " " + signedNum(b.values[k]);
-    }
-    if (!(a.orient == b.orient))
-      return "Rotate / Flip";
-    if (a.angle != b.angle)
-    {
-      char buf[40];
-      std::snprintf(buf, sizeof buf, "Straighten %+.1f\xC2\xB0", b.angle);
-      return buf;
-    }
-    if (a.expand != b.expand)
-      return b.expand ? "Straighten: Keep Canvas" : "Straighten: Auto-Crop";
-    if (!(a.crop == b.crop))
-      return b.crop.empty() ? "Remove Crop" : "Crop";
-    static const char *const chn[kCurveChannelCount] = {"RGB", "Red", "Green", "Blue"};
-    for (size_t c = 0; c < kCurveChannelCount; ++c)
-      if (!(a.curves[c] == b.curves[c]))
-        return std::string("Tone Curve: ") + chn[c];
-    int mixDiffs = 0;
-    size_t mixIdx = 0;
-    for (size_t k = 0; k < b.mix.size(); ++k)
-      if (a.mix[k] != b.mix[k])
-      {
-        if (!mixDiffs)
-          mixIdx = k;
-        ++mixDiffs;
-      }
-    if (mixDiffs > 1)
-      return "Color Mix: Reset";
-    if (mixDiffs == 1)
-    {
-      static const char *const cn[kMixChanCount] = {"Hue", "Saturation", "Luminance"};
-      return std::string("Color Mix: ") + mixBandName(mixIdx % kMixBandCount) +
-             " " + cn[mixIdx / kMixBandCount] + " " + signedNum(b.mix[mixIdx]);
-    }
-    if (!(a.grade == b.grade))
-    {
-      static const char *const rn[kGradeRangeCount] = {"Shadows", "Midtones", "Highlights", "Global"};
-      for (size_t w = 0; w < kGradeRangeCount; ++w)
-        if (!(a.grade.wheel[w] == b.grade.wheel[w]))
-          return std::string("Color Grading: ") + rn[w];
-      return a.grade.blending != b.grade.blending ? "Color Grading: Blending"
-                                                  : "Color Grading: Balance";
-    }
-    if (b.masks.size() > a.masks.size())
-      return std::string("Add ") + maskTypeName(b.masks.back().type()) + " Mask";
-    if (b.masks.size() < a.masks.size())
-      return "Delete Mask";
-    // Reorder: exactly two positions differ and each mask now sits where the
-    // other was (moveSelectedMask swaps neighbors). Checked before the
-    // per-mask loop, which would blame the first differing mask's sliders.
-    {
-      size_t d[3] = {0, 0, 0};
-      size_t nd = 0;
-      for (size_t m = 0; m < b.masks.size() && nd < 3; ++m)
-        if (!(a.masks[m] == b.masks[m]))
-          d[nd++] = m;
-      if (nd == 2 && a.masks[d[0]] == b.masks[d[1]] &&
-          a.masks[d[1]] == b.masks[d[0]])
-        return "Reorder Masks";
-    }
-    for (size_t m = 0; m < b.masks.size(); ++m)
-    {
-      const Mask &x = a.masks[m], &y = b.masks[m];
-      if (x == y)
-        continue;
-      const std::string n = "Mask " + std::to_string(m + 1) + ": ";
-      if (x.name != y.name)
-        return n + "Rename";
-      for (const auto &s : kAdjustmentSpecs)
-      {
-        const size_t k = static_cast<size_t>(s.id);
-        if (x.adj[k] != y.adj[k])
-          return n + std::string(s.label) + " " + signedNum(y.adj[k]);
-      }
-      if (x.amount != y.amount)
-        return n + "Amount " + std::to_string(static_cast<int>(std::lround(y.amount)));
-      if (!(x.mix == y.mix))
-        return n + "Color Mix";
-      if (!(x.grade == y.grade))
-        return n + "Color Grading";
-      if (!(x.curves == y.curves))
-        return n + "Curve";
-      if (x.enabled != y.enabled)
-        return n + (y.enabled ? "On" : "Off");
-      if (x.invert != y.invert)
-        return n + "Invert";
-      if (x.parts.size() != y.parts.size())
-        return n + "Parts";
-      return n + "Edit";
-    }
-    return "Edit";
-  }
   // Rebuilds the label cache when anything changed since it was built.
-  // version_ moves on every snapshot / restore, so this covers edits,
+  // version_ moves on every capture / restore, so this covers edits,
   // undo / redo, jumps, reset and trimming of the oldest steps.
   void refreshLabels() const
   {
@@ -800,33 +624,30 @@ private:
       return;
     labels_.resize(history_.size());
     for (size_t i = 0; i < history_.size(); ++i)
-      labels_[i] = i == 0 ? std::string("Original")
-                          : describeStep(history_[i - 1], history_[i]);
+    {
+      const auto &step = history_.step(i);
+      if (i == 0)
+        labels_[i] = history_label::kOriginal;
+      else if (!step.label.empty())
+        labels_[i] = step.label;
+      else
+        labels_[i] = history_label::describeStep(history_.step(i - 1).state, step.state);
+    }
     labelsVersion_ = version_;
   }
   // The single place a new undo step is added: drops any redo tail, appends
-  // the current state, and forgets the oldest steps beyond kMaxUndoSteps
-  // (history_ holds the baseline plus at most that many steps). Leaves
-  // lastEdited_ to the caller, since slider drags set it and everything
-  // else clears it.
-  void appendSnapshot()
+  // the current state, and (inside UndoHistory) forgets the oldest steps beyond
+  // kMaxUndoSteps. Leaves lastEdited_ to the caller, since slider drags set it and
+  // everything else clears it. `label` is for a step that names itself.
+  void appendStep(std::string label = std::string())
   {
-    history_.resize(historyIndex_ + 1); // discard any redo tail
-    history_.push_back(snapshot());
-    ++historyIndex_;
-    if (history_.size() > kMaxUndoSteps + 1)
-    {
-      const size_t drop = history_.size() - (kMaxUndoSteps + 1);
-      history_.erase(history_.begin(),
-                     history_.begin() + static_cast<std::ptrdiff_t>(drop));
-      historyIndex_ -= drop;
-    }
+    history_.push(capture(), std::move(label));
   }
   // Appends the current state as a new undo step (dropping any redo tail)
   // and ends any in-progress slider/angle drag coalescing.
-  void pushStep()
+  void pushStep(std::string label = std::string())
   {
-    appendSnapshot();
+    appendStep(std::move(label));
     lastEdited_ = AdjId::Count;
   }
 
@@ -848,24 +669,14 @@ private:
   static constexpr AdjId kEditMask =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 5);
 
-  std::array<float, static_cast<size_t>(AdjId::Count)> values_{};
-  CropRect crop_;
-  Orient orient_;
-  float angle_ = 0.0f;
-  bool expand_ = false;
-  CurveSet curves_ = identityCurves();
+  SidecarEdits cur_;                          // the live value of every edit
+  UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
       CurveChannel::Master; // channel of the open curve drag
-  MixValues mix_{};
-  size_t lastMixIdx_ = 0; // slider of the open Color Mixer drag
-  ColorGrade grade_;
-  int lastGradeKey_ = -1; // control of the open Color Grading drag
-  MaskSet masks_;
-  LutRef lut_;                // the 3D LUT (empty = none)
-  int lastMaskKey_ = -1;      // control of the open mask drag
+  size_t lastMixIdx_ = 0;   // slider of the open Color Mixer drag
+  int lastGradeKey_ = -1;   // control of the open Color Grading drag
+  int lastMaskKey_ = -1;    // control of the open mask drag
   int origW_ = 0, origH_ = 0; // see setOriginalSize
-  std::vector<Snapshot> history_{Snapshot{}};
-  size_t historyIndex_ = 0;
   mutable uint64_t version_ = 0;
   mutable std::vector<std::string> labels_; // historyLabel() cache
   mutable uint64_t labelsVersion_ = ~uint64_t{0};

@@ -212,7 +212,7 @@ static std::shared_ptr<CanvasImage> reference(const CanvasImage &base, const Adj
   AdjustmentSet s = look;
   s.setLut(LutRef{lutName, hash});
   s.set(AdjId::LutAmount, 100.0f);
-  RenderParams p = s.buildRenderParams();
+  RenderParams p = paramsOf(s);
   p.fx = neighbor_fx::Gains{};
   for (MaskPass &m : p.masks)
     m.fx = neighbor_fx::Gains{};
@@ -266,7 +266,7 @@ TEST_CASE("lut_preview_worker: previewsAreTheRealRender", "[lut_preview_worker][
   LutPreviewJob job;
   job.serial = 5;
   job.base = wideOf(base);
-  job.params = look.buildRenderParams();
+  job.params = paramsOf(look);
   job.items = items;
   w.submit(job);
   std::vector<LutPreviewResult> got;
@@ -293,7 +293,7 @@ TEST_CASE("lut_preview_worker: previewsAreTheRealRender", "[lut_preview_worker][
   {
     CHECK((got[0].thumb->pixels != got[1].thumb->pixels));
     const auto plain = renderWith(*reduced, [&]
-                                  { RenderParams p = look.buildRenderParams(); p.fx = {}; for (auto &m : p.masks) m.fx = {}; return p; }());
+                                  { RenderParams p = paramsOf(look); p.fx = {}; for (auto &m : p.masks) m.fx = {}; return p; }());
     CHECK((plain && got[0].thumb->pixels != plain->pixels && got[1].thumb->pixels != plain->pixels));
     CHECK(maxDiff(*got[2].thumb, *plain) <= 1); // "C same" is an identity LUT
   }
@@ -313,7 +313,7 @@ TEST_CASE("lut_preview_worker: looksWithNoColorPassAndWithItsOwnLut", "[lut_prev
     LutPreviewJob job;
     job.serial = 1;
     job.base = wideOf(base);
-    job.params = look.buildRenderParams();
+    job.params = paramsOf(look);
     job.items = lib.entries();
     w.submit(job);
     std::vector<LutPreviewResult> got;
@@ -334,7 +334,7 @@ TEST_CASE("lut_preview_worker: looksWithNoColorPassAndWithItsOwnLut", "[lut_prev
     LutPreviewJob job;
     job.serial = 2;
     job.base = wideOf(base);
-    job.params = look.buildRenderParams();
+    job.params = paramsOf(look);
     CHECK(job.params.color.lut.any());
     job.items = lib.entries();
     w.submit(job);
@@ -361,7 +361,7 @@ TEST_CASE("lut_preview_worker: unusableFilesAndNoPicture", "[lut_preview_worker]
   LutPreviewJob job;
   job.serial = 3;
   job.base = wideOf(base);
-  job.params = look.buildRenderParams();
+  job.params = paramsOf(look);
   job.items = lib.entries();
   CHECK(job.items.size() == 6);
   w.submit(job);
@@ -427,7 +427,7 @@ TEST_CASE("lut_preview_worker: newJobReplacesTheOld", "[lut_preview_worker][thre
   LutPreviewJob first;
   first.serial = 1;
   first.base = wideOf(base);
-  first.params = look.buildRenderParams();
+  first.params = paramsOf(look);
   first.items = lib.entries();
   CHECK(first.items.size() == 34);
   w.submit(first);
@@ -458,7 +458,7 @@ TEST_CASE("lut_preview_worker: cancelAndShutdown", "[lut_preview_worker][threade
   LutPreviewJob job;
   job.serial = 1;
   job.base = wideOf(base);
-  job.params = look.buildRenderParams();
+  job.params = paramsOf(look);
   job.items = lib.entries();
   {
     LutPreviewWorker w;
@@ -505,7 +505,7 @@ TEST_CASE("lut_preview_worker: previewsLeaveTheCacheAlone", "[lut_preview_worker
   LutPreviewJob job;
   job.serial = 1;
   job.base = wideOf(base);
-  job.params = look.buildRenderParams();
+  job.params = paramsOf(look);
   job.items = lib.entries();
   w.submit(job);
   std::vector<LutPreviewResult> got;
@@ -521,7 +521,7 @@ TEST_CASE("lut_preview_worker: helperAndEmptyParams", "[lut_preview_worker]")
   AdjustmentSet look = fresh(50, 50);
   look.set(AdjId::Exposure, 10.0f);
   look.set(AdjId::Texture, 30.0f);
-  RenderParams in = look.buildRenderParams();
+  RenderParams in = paramsOf(look);
   CHECK(in.fx.any());
   const auto table = std::make_shared<const Lut3D>(identityLut(3));
   const RenderParams out = lutPreviewParams(in, makeLutPass(table, 100.0f));
@@ -548,7 +548,7 @@ TEST_CASE("lut_preview_worker: replaceWhileRunning", "[lut_preview_worker][threa
   LutPreviewJob first;
   first.serial = 1;
   first.base = wideOf(base);
-  first.params = look.buildRenderParams();
+  first.params = paramsOf(look);
   first.items = lib.entries();
   CHECK(first.items.size() == 4);
   w.submit(first);
@@ -576,7 +576,7 @@ TEST_CASE("lut_preview_worker: listIsCappedAtMaxFiles", "[lut_preview_worker][th
   LutPreviewJob job;
   job.serial = 1;
   job.base = nullptr; // no thumbnails: the files are only read
-  job.params = fresh(50, 50).buildRenderParams();
+  job.params = paramsOf(fresh(50, 50));
   const LutEntry one = lib.entries()[0];
   job.items.assign(kLutMaxFiles + 7, one);
   w.submit(job);
@@ -600,7 +600,7 @@ TEST_CASE("lut_preview_worker: throwingNotifyAndRestart", "[lut_preview_worker][
   LutPreviewJob job;
   job.serial = 1;
   job.base = nullptr;
-  job.params = fresh(50, 50).buildRenderParams();
+  job.params = paramsOf(fresh(50, 50));
   job.items = lib.entries();
   job.items.resize(2);
   w.submit(job);
@@ -624,7 +624,7 @@ TEST_CASE("lut_preview_worker: setNotifyWhileRunning", "[lut_preview_worker][thr
   LutPreviewJob job;
   job.serial = 1;
   job.base = nullptr;
-  job.params = fresh(50, 50).buildRenderParams();
+  job.params = paramsOf(fresh(50, 50));
   const size_t n = std::min<size_t>(60, kLutMaxFiles);
   job.items.assign(n, lib.entries()[0]); // enough results for the swaps to overlap the wake-ups
   w.submit(job);

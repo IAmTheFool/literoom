@@ -23,7 +23,7 @@
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/shared/film_list.hpp"          // starsText, kLabelDisplay
-#include "app/services/lut_queries.hpp"         // dropLutCache, noteLutProblem,
+#include "app/services/lut_queries.hpp"         // dropLutCache, resolveCurrentLut,
                                     // backUpIgnoredSidecar
 #include "app/services/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
@@ -179,6 +179,8 @@ public:
     collectGeometryJob(); // a finished background geometry rebuild, if any
     collectDecodeJob();   // a finished background file decode, if any
     collectSyncJob();     // a finished Sync Settings / batch rating, if any
+    if (collectLutResolve(state_, workers_))
+      state_.editor.adjustDirty = true; // the LUT's table is in: render with it
     autosaveSidecar();    // a finished change, once the mouse is released
 
     EditorState &e = state_.editor;
@@ -319,14 +321,21 @@ public:
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
       workers_.render.submit(
-          RenderJob{e.source, e.adjust.buildRenderParams()});
+          RenderJob{e.source, e.adjust.buildRenderParams(lutTable())});
       return;
     }
-    e.image = renderAdjusted(e.adjust, *e.source);
+    e.image = renderAdjusted(e.adjust, *e.source, lutTable());
     e.previewImage.reset(); // superseded by the full-resolution result
     e.previewDocW = e.previewDocH = 0.0f;
     markHistogramStale();
     e.invalidate();
+  }
+
+  // The table of the picture's LUT for a render being built right now. Never reads a file: while
+  // the LUT is still being loaded this is null (the picture renders without it) and pump() renders
+  // again when it arrives. See resolveCurrentLut.
+  std::shared_ptr<const Lut3D> lutTable() {
+    return resolveCurrentLut(state_, workers_).table;
   }
 
   // Like refreshImage(), but on the small preview. Only touches previewImage:
@@ -336,7 +345,7 @@ public:
     EditorState &e = state_.editor;
     if (!e.previewBase)
       return;
-    e.previewImage = renderAdjusted(e.adjust, *e.previewBase);
+    e.previewImage = renderAdjusted(e.adjust, *e.previewBase, lutTable());
     markHistogramStale();
     e.invalidate();
   }
@@ -352,7 +361,7 @@ public:
     const float a = e.adjust.angle();
     const bool ex = e.adjust.expand();
     auto turned = rotateArbitrary(*e.orientedPreview, a, ex);
-    e.previewImage = renderAdjusted(e.adjust, *turned);
+    e.previewImage = renderAdjusted(e.adjust, *turned, lutTable());
     markHistogramStale();
     const Dims d = rotatedDims(e.oriented->width, e.oriented->height, a, ex);
     e.previewDocW = static_cast<float>(d.w);
@@ -376,7 +385,7 @@ public:
     const EditorState &e = state_.editor;
     workers_.geometry.submit(GeometryJob{
         e.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams()});
+        e.adjust.crop(), e.adjust.buildRenderParams(lutTable())});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -1327,8 +1336,6 @@ public:
                                            e.original->width, e.original->height);
     if (edits->dump() != sidecarNeutralEditsDump()) // a rating alone isn't "edits"
       ui_.setStatus("Restored saved edits", false);
-    noteLutProblem(state_, ui_.statusSink()); // a LUT the library no longer has (or has changed) is
-                      // worth a word
   }
 
   // Writes the sidecar for the open picture. On failure (read-only folder...)

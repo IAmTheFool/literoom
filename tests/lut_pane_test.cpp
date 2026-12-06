@@ -181,6 +181,20 @@ static uint64_t fileHash(const std::string &path)
   return readLutBytes(path, &b, &err) ? lutHashBytes(b.data(), b.size()) : 0;
 }
 
+// What the frame pump does for the picture's LUT: asks, lets the worker read the file, takes the answer in.
+static LutNow resolveNow(App &app)
+{
+  const auto t0 = std::chrono::steady_clock::now();
+  for (;;)
+  {
+    const LutNow n = resolveCurrentLut(app.state, app.workers);
+    if (!n.pending || std::chrono::steady_clock::now() - t0 > kWait)
+      return n;
+    collectLutResolve(app.state, app.workers);
+    std::this_thread::sleep_for(2ms);
+  }
+}
+
 // ---------------------------------------------------------------- the test
 static void testLutPane(App &app)
 {
@@ -238,11 +252,11 @@ static void testLutPane(App &app)
   app.state.editor.damage->take(); // drop any pending repaint request
   app.controller.look.applyLutRow(indexOf(app.state, "B warm"));
   CHECK(app.state.editor.adjust.lut().name == "B warm" && app.state.editor.adjust.lut().hash == fileHash(b->entry.path));
-  CHECK(app.state.editor.adjust.get(AdjId::LutAmount) == 100.0f && app.state.editor.adjust.lutStatus() == LutStatus::Ok);
+  CHECK(app.state.editor.adjust.get(AdjId::LutAmount) == 100.0f && acquireLut(app.state.editor.adjust.lut()).status == LutStatus::Ok);
   CHECK(app.state.ui.statusMsg == "Applied LUT: B warm" && !app.state.ui.statusIsError);
   CHECK(app.state.editor.adjustDirty && app.state.editor.damage->take().any); // the render and the repaint are asked for
   CHECK(lutCurrentText(app.state) == "LUT: B warm");
-  CHECK(app.state.editor.adjust.buildRenderParams().color.lut.any());
+  CHECK(resolveNow(app).table != nullptr);
   app.controller.look.pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
   CHECK(app.state.lut.serial == serial0);
 
@@ -254,6 +268,15 @@ static void testLutPane(App &app)
   app.controller.look.applyLutRow(indexOf(app.state, "D broken"));
   CHECK(app.state.ui.statusIsError && app.state.ui.statusMsg.rfind("Can't use D broken: ", 0) == 0 &&
         app.state.editor.adjust.lut().name == "B warm");
+  // A row whose preview has not come back has no hash yet: nothing is applied (the UI thread reads no file).
+  {
+    const size_t ia = indexOf(app.state, "A invert");
+    const uint64_t keepHash = app.state.lut.rows[ia].entry.hash;
+    app.state.lut.rows[ia].entry.hash = 0;
+    app.controller.look.applyLutRow(ia);
+    CHECK(app.state.ui.statusMsg.find("still loading") != std::string::npos && app.state.editor.adjust.lut().name == "B warm");
+    app.state.lut.rows[ia].entry.hash = keepHash;
+  }
   // Out-of-range rows and a busy drag are ignored.
   app.controller.look.applyLutRow(1000);
   app.state.editor.dragging = true;
@@ -381,24 +404,54 @@ static void testLutPane(App &app)
   AdjustmentSet keep = app.state.editor.adjust;
   app.state.editor.adjust.setLut(LutRef{"Gone", 7});
   dropLutCache(app.state);
-  CHECK(currentLutStatus(app.state) == LutStatus::Missing);
+  CHECK(resolveNow(app).status == LutStatus::Missing && currentLutStatus(app.state) == LutStatus::Missing);
   CHECK(lutCurrentText(app.state) == "LUT \"Gone\" is not in the library, so it has no effect");
   CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && app.state.ui.statusIsError && app.state.ui.statusMsg.find("is not in the LUT library") != std::string::npos);
   writeText(lutPath(lib.root(), "Gone"), "LUT_3D_SIZE 2\n1 2\n");
   dropLutCache(app.state);
-  CHECK(currentLutStatus(app.state) == LutStatus::Unreadable);
+  CHECK(resolveNow(app).status == LutStatus::Unreadable && currentLutStatus(app.state) == LutStatus::Unreadable);
   CHECK(lutCurrentText(app.state).find("can't be read") != std::string::npos);
   CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && app.state.ui.statusMsg.find("can't be read") != std::string::npos);
   app.state.editor.adjust.setLut(LutRef{"A invert", fileHash(lutPath(lib.root(), "A invert")) + 1});
   dropLutCache(app.state);
-  CHECK(currentLutStatus(app.state) == LutStatus::HashChanged);
+  CHECK(resolveNow(app).status == LutStatus::HashChanged && currentLutStatus(app.state) == LutStatus::HashChanged);
   CHECK(lutCurrentText(app.state) == "LUT: A invert (the file has changed since it was chosen)");
   CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && !app.state.ui.statusIsError && app.state.ui.statusMsg.find("has changed since it was chosen") != std::string::npos);
   app.state.editor.adjust.setLut(LutRef{"A invert", 0});
   dropLutCache(app.state);
-  CHECK(currentLutStatus(app.state) == LutStatus::Ok && !noteLutProblem(app.state, app.controller.ui.statusSink()));
+  CHECK(resolveNow(app).status == LutStatus::Ok && currentLutStatus(app.state) == LutStatus::Ok && !noteLutProblem(app.state, app.controller.ui.statusSink()));
   app.state.editor.adjust.setLut(LutRef{});
   CHECK(!noteLutProblem(app.state, app.controller.ui.statusSink()) && currentLutStatus(app.state) == LutStatus::None);
+
+  // ---- the render path never reads a LUT: it renders without, then the table arrives ----
+  {
+    EditorState &e = app.state.editor;
+    e.adjust.setLut(LutRef{"A invert", 0}); // the amount becomes 100
+    const AdjustmentSet adj = e.adjust;
+    const auto with = renderAdjusted(adj, *e.source, acquireLut(adj.lut()).lut); // (reads it here: the test is no UI)
+    const auto without = renderAdjusted(adj, *e.source, nullptr);
+    CHECK(with && without && with->pixels != without->pixels);
+
+    dropLutCache(app.state); // as opening another picture does
+    CHECK(!peekLut(adj.lut()).has_value());
+    e.image.reset();
+    app.controller.editor.refreshImage(); // the first render after that
+    CHECK(e.image && e.image->pixels == without->pixels); // shown without the LUT: it was not in memory, and not read here
+    // The pump takes the worker's answer in and renders again with the table.
+    const auto t0 = std::chrono::steady_clock::now();
+    while ((!e.image || e.image->pixels != with->pixels) && std::chrono::steady_clock::now() - t0 < kWait)
+    {
+      app.controller.editor.pump();
+      std::this_thread::sleep_for(2ms);
+    }
+    CHECK(e.image && e.image->pixels == with->pixels);
+    CHECK(currentLutStatus(app.state) == LutStatus::Ok);
+    CHECK(knownLutTable(app.state) != nullptr);
+    // What the UI resolved survives the cache being pushed out (it keeps its own reference).
+    clearLutCache();
+    CHECK(resolveCurrentLut(app.state, app.workers).table != nullptr);
+    e.adjust.setLut(LutRef{});
+  }
 
   // ---- clean up ----
   app.workers.lutPreview.cancel();

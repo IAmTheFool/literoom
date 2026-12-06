@@ -1314,7 +1314,7 @@ namespace golden
 
     // The background path (latest / generation) must give the same bytes as
     // the synchronous one, and bail out once superseded.
-    const RenderParams rp = s.buildRenderParams();
+    const RenderParams rp = paramsOf(s);
     resetAllCaches();
     std::atomic<uint64_t> latest{5};
     auto a = renderWith(img, rp, &latest, 5);

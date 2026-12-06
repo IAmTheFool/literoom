@@ -47,6 +47,7 @@
 #include "engine/io/image_codec16.hpp"
 #include "engine/io/image_meta.hpp"
 #include "engine/io/image_source.hpp"
+#include "engine/io/lut_library.hpp"
 #include "engine/io/minijson.hpp"
 #include "engine/io/sidecar.hpp"
 #include "engine/io/sidecar_file.hpp"
@@ -187,8 +188,11 @@ inline std::string exportTargetPath(const std::string &folder,
 // ERROR here, unlike in the editor, which opens such a picture clean: silently
 // exporting an unedited picture in the middle of a batch would be worse than
 // skipping it with a reason.
+// Worker thread: this reads the picture's LUT from the library (acquireLut), and hands the
+// table back in *lut (null when it has none, or none that can be used).
 inline bool exportLoadEdits(const std::string &path, int w, int h, 
-                            AdjustmentSet *adj, std::string *err) {
+                            AdjustmentSet *adj, std::shared_ptr<const Lut3D> *lut,
+                            std::string *err) {
   std::string text;
   switch (readSidecarFile(path, &text)) {
   case SidecarRead::Absent:
@@ -226,8 +230,10 @@ inline bool exportLoadEdits(const std::string &path, int w, int h,
   // The same strictness for its LUT: a LUT that is in use (amount above 0) but
   // gone from the library (or damaged) would export the picture without its
   // look. A file that has changed since the LUT was chosen is used as it is.
-  if (!adj->lut().empty() && adj->get(AdjId::LutAmount) > 0.0f) {
-    const LutStatus st = adj->lutStatus();
+  if (!adj->lut().empty()) {
+    const LutResolved res = acquireLut(adj->lut());
+    *lut = res.lut;
+    const LutStatus st = adj->get(AdjId::LutAmount) > 0.0f ? res.status : LutStatus::None;
     if (st == LutStatus::Missing) {
       *err = "its LUT \"" + adj->lut().name + "\" is not in the LUT library";
       return false;
@@ -379,10 +385,11 @@ exportPicture(const std::string &path, const ExportSettings &s,
   AdjustmentSet adj; // LOCAL: the editor's set is never touched
   adj.setOriginalSize(ow, oh);
   std::string eerr;
-  if (!exportLoadEdits(path, ow, oh, &adj, &eerr))
+  std::shared_ptr<const Lut3D> lut; // read here, on the worker thread
+  if (!exportLoadEdits(path, ow, oh, &adj, &lut, &eerr))
     return fail(eerr);
   mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
-  mem.params = adj.buildRenderParams();
+  mem.params = adj.buildRenderParams(std::move(lut));
   return exportRendered(path, std::move(mem), s, used, latest, gen);
 }
 

@@ -16,6 +16,7 @@
 #include "liteui.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/image16_convert.hpp"
+#include "engine/io/lut_library.hpp"
 #include "engine/render/render.hpp"
 
 // An RGBA8 picture to RGBA8 through the Image16 pipeline.
@@ -25,10 +26,22 @@ inline std::shared_ptr<CanvasImage> renderWith(const CanvasImage &src, const Ren
   return renderToDisplay(widenImage(src), rp, latest, gen);
 }
 
+// The parameters of an edit set, with its LUT's table looked up in the library the way a worker
+// does (acquireLut: it reads the file, or the test's lutCachePut entry). The engine's
+// buildRenderParams / buildColorPass take the table and do no I/O themselves.
+inline RenderParams paramsOf(const AdjustmentSet &set)
+{
+  return set.buildRenderParams(acquireLut(set.lut()).lut);
+}
+inline ColorPass colorPassOf(const AdjustmentSet &set)
+{
+  return set.buildColorPass(acquireLut(set.lut()).lut);
+}
+
 // The same with the parameters taken from an edit set.
 inline std::shared_ptr<CanvasImage> renderAdjusted(const AdjustmentSet &set, const CanvasImage &src)
 {
-  return renderWith(src, set.buildRenderParams());
+  return renderWith(src, paramsOf(set));
 }
 
 // An RGBA8 picture to 16 bits.

@@ -8,12 +8,15 @@
 // file name without ".cube"; an edit refers to it by that name plus a hash of
 // the file's bytes (LutRef, lut3d.hpp).
 //
-// THE CACHE. The pixel pipeline never reads files: AdjustmentSet turns a LutRef
-// into a shared Lut3D through acquireLut(), which keeps the last few tables in
-// memory (and remembers failures, so a missing file costs one file check, not
-// one per slider frame). It is a global guarded by a mutex because the UI
-// thread and the export worker both resolve LUTs. A table is parsed on the
-// calling thread the first time it is needed. Call clearLutCache() whenever the
+// THE CACHE. The pixel pipeline never reads files, and neither does AdjustmentSet:
+// buildRenderParams / buildColorPass are handed the table. Whoever builds the
+// params turns a LutRef into a shared Lut3D with acquireLut(), which keeps the last
+// few tables in memory (and remembers failures, so a missing file costs one file
+// check, not one per slider frame). acquireLut READS AND PARSES THE FILE on a
+// miss, on the calling thread: call it from a worker (LutResolveWorker, the
+// export worker), never from the UI thread. The UI thread uses peekLut(), which
+// only looks in the cache. The cache is a global guarded by a mutex because
+// several threads resolve LUTs. Call clearLutCache() whenever the
 // folder's content may have changed (after an import, when a picture is opened).
 // Listing the folder again does not touch the cache.
 // Previews of every LUT in the list use loadLutFile() instead, which never
@@ -27,6 +30,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -320,6 +324,19 @@ struct LutResolved
   uint64_t hash = 0; // hash of the file's bytes as it is now (what a new LutRef should store); 0 if none
 };
 
+// Where `ref` stands against what the library resolved for its name. Pure: the hash
+// in `ref` is compared with the one in `r`, so the same table can be looked at again
+// for a reference whose hash changed without reading anything.
+inline LutStatus lutStatusFor(const LutResolved &r, const LutRef &ref)
+{
+  if (ref.empty())
+    return LutStatus::None;
+  if (!r.lut)
+    return r.status == LutStatus::Missing || r.status == LutStatus::Unreadable ? r.status
+                                                                              : LutStatus::None;
+  return (ref.hash == 0 || ref.hash == r.hash) ? LutStatus::Ok : LutStatus::HashChanged;
+}
+
 namespace lutlib_detail
 {
   struct CacheEntry
@@ -358,21 +375,41 @@ namespace lutlib_detail
   inline LutResolved resultOf(const CacheEntry &e, const LutRef &ref)
   {
     LutResolved r;
-    if (!e.lut)
-    {
-      r.status = e.fail;
-      return r;
-    }
-    r.lut = e.lut;
-    r.hash = e.hash;
-    r.status = (ref.hash == 0 || ref.hash == e.hash) ? LutStatus::Ok
-                                                     : LutStatus::HashChanged;
+    r.lut = e.lut; // null: a remembered failure
+    r.hash = e.lut ? e.hash : 0;
+    r.status = e.lut ? LutStatus::Ok : e.fail;
+    r.status = lutStatusFor(r, ref);
     return r;
   }
 } // namespace lutlib_detail
 
+// What the cache already holds for `ref`, or nothing if acquireLut would have to read
+// the file. Never touches the file system, so the UI thread may call it. An empty
+// reference is "resolved" (to no table).
+inline std::optional<LutResolved> peekLut(const LutRef &ref)
+{
+  using namespace lutlib_detail;
+  if (ref.empty())
+    return LutResolved{};
+  const std::string key = keyOf(lutDir(), ref.name);
+  Cache &c = cache();
+  std::lock_guard lk(c.m);
+  for (const CacheEntry &e : c.v)
+    if (e.key == key)
+      return resultOf(e, ref);
+  return std::nullopt;
+}
+
+// Names the cache entry `ref` resolves to: two references with the same key get
+// the same table (the hash only decides the status). Case-insensitive, like the file system.
+inline std::string lutCacheKey(const LutRef &ref)
+{
+  return lutlib_detail::keyOf(lutDir(), ref.name);
+}
+
 // The table `ref` points at, from the cache or (the first time) from the
-// library folder. Safe to call from any thread.
+// library folder: READS THE FILE on a miss, so never from the UI thread (see the top of
+// this file; peekLut is the non-blocking one). Safe to call from any thread.
 inline LutResolved acquireLut(const LutRef &ref)
 {
   using namespace lutlib_detail;

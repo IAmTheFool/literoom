@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -433,10 +434,10 @@ TEST_CASE("adjustment_set: buildTables", "[adjustment_set]")
   const auto id = s.buildLut();
   for (int i = 0; i < 256; ++i)
     CHECK(id[static_cast<size_t>(i)] == i);
-  RenderParams rp = s.buildRenderParams();
+  RenderParams rp = paramsOf(s);
   CHECK((rp.luts[0] == id && rp.luts[1] == id && rp.luts[2] == id));
   CHECK((!rp.color.active && !rp.fx.any() && rp.masks.empty()));
-  CHECK(!s.buildColorPass().active);
+  CHECK(!colorPassOf(s).active);
 
   // Tone sliders, then the master curve, then each channel's curve.
   s.set(AdjId::Exposure, 40.0f);
@@ -456,22 +457,22 @@ TEST_CASE("adjustment_set: buildTables", "[adjustment_set]")
     CHECK((ch[1][static_cast<size_t>(i)] == base[static_cast<size_t>(i)] && ch[2][static_cast<size_t>(i)] == base[static_cast<size_t>(i)]));
     CHECK(ch[0][static_cast<size_t>(i)] == std::clamp(static_cast<int>(std::lround(redLut[base[static_cast<size_t>(i)]])), 0, 255));
   }
-  CHECK(s.buildRenderParams().luts == ch);
+  CHECK(paramsOf(s).luts == ch);
 
   // Color and detail sliders land in their own parts of the parameters.
   AdjustmentSet t;
   fresh(t);
   t.set(AdjId::Temperature, 30.0f);
   t.set(AdjId::Clarity, 40.0f);
-  const RenderParams r2 = t.buildRenderParams();
+  const RenderParams r2 = paramsOf(t);
   CHECK((r2.color.active && r2.fx.any() && r2.luts[0] == id && r2.masks.empty()));
-  CHECK(t.buildColorPass().active);
+  CHECK(colorPassOf(t).active);
   AdjustmentSet u;
   fresh(u);
   u.setMix(MixChan::Hue, 1, 20.0f);
-  CHECK((u.buildColorPass().mix && u.buildRenderParams().color.active));
+  CHECK((colorPassOf(u).mix && paramsOf(u).color.active));
   u.setMasks(MaskSet{radialMask()}, -1);
-  CHECK(u.buildRenderParams().masks.size() == 1);
+  CHECK(paramsOf(u).masks.size() == 1);
 }
 
 TEST_CASE("adjustment_set: filterSlidersReachTheColorPass", "[adjustment_set]")
@@ -480,15 +481,15 @@ TEST_CASE("adjustment_set: filterSlidersReachTheColorPass", "[adjustment_set]")
   AdjustmentSet s;
   fresh(s);
   s.set(AdjId::Greyscale, 100.0f);
-  const ColorPass cp = s.buildColorPass();
+  const ColorPass cp = colorPassOf(s);
   CHECK((cp.active && cp.filters.any && cp.filters.grey == 1.0f));
   CHECK((!cp.mix && !cp.grade && !cp.hue && !cp.colorize));
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   CHECK((rp.color.active && rp.color.filters.any && !rp.fx.any() && rp.masks.empty()));
   for (int i = 0; i < 256; ++i)
     CHECK(rp.luts[0][static_cast<size_t>(i)] == i); // the tone tables are untouched
   s.set(AdjId::Greyscale, 0.0f);
-  CHECK(!s.buildColorPass().active); // back to neutral: the fast path again
+  CHECK(!colorPassOf(s).active); // back to neutral: the fast path again
 
   // The global edit and a mask must read the Filters the same way (two call sites of makeColorPass).
   AdjustmentSet t;
@@ -504,7 +505,7 @@ TEST_CASE("adjustment_set: filterSlidersReachTheColorPass", "[adjustment_set]")
     v += 8.0f; // 15 ... 87: ten different strengths, none clamped
   }
   t.setMasks(MaskSet{m}, -1);
-  const RenderParams r2 = t.buildRenderParams();
+  const RenderParams r2 = paramsOf(t);
   CHECK((r2.masks.size() == 1 && r2.masks[0].color.active));
   const FilterPass &g = r2.color.filters, &l = r2.masks[0].color.filters;
   CHECK((g.any && l.any && g.grey == l.grey && g.sepia == l.sepia && g.vintage == l.vintage && g.fade == l.fade));
@@ -523,10 +524,10 @@ TEST_CASE("adjustment_set: masksFollowTheGeometry", "[adjustment_set]")
   r.cy = 0.1f;
   m.parts[0].shape = r;
   s.setMasks(MaskSet{m}, -1);
-  const RadialShape flat = std::get<RadialShape>(s.buildRenderParams().masks[0].parts[0].shape);
+  const RadialShape flat = std::get<RadialShape>(paramsOf(s).masks[0].parts[0].shape);
   CHECK((flat.cx == 0.1f && flat.cy == 0.1f)); // no geometry: stored as drawn
   s.setGeometry(Orient{1, false}, 0.0f, CropRect{}); // a quarter turn clockwise: top-left -> top-right
-  const RadialShape turned = std::get<RadialShape>(s.buildRenderParams().masks[0].parts[0].shape);
+  const RadialShape turned = std::get<RadialShape>(paramsOf(s).masks[0].parts[0].shape);
   CHECK((turned.cx > 0.8f && turned.cy < 0.2f));
   CHECK((s.geoFrame().srcW == 300 && s.geoFrame().srcH == 400));
 }
@@ -551,7 +552,7 @@ TEST_CASE("adjustment_set: maskTablesMatchTheGlobalOnes", "[adjustment_set]")
   m.curves[0] = master;
   m.curves[2] = green;
   s.setMasks(MaskSet{m}, -1);
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   CHECK((rp.masks.size() == 1 && rp.masks[0].tone));
   CHECK(rp.masks[0].luts == rp.luts);
 }
@@ -854,10 +855,10 @@ TEST_CASE("adjustment_set: effectSliders", "[adjustment_set]")
 {
   AdjustmentSet s;
   fresh(s);
-  CHECK(!s.buildRenderParams().film.any());
+  CHECK(!paramsOf(s).film.any());
   s.set(AdjId::Vignette, -40.0f);
   CHECK(lastLabel(s) == "Vignette -40");
-  RenderParams rp = s.buildRenderParams();
+  RenderParams rp = paramsOf(s);
   CHECK((rp.film.hasVignette() && !rp.film.hasGrain() && rp.film == film_fx::paramsFromValues(-40, 0, 0, 0, 0, 0)));
   // They are global: nothing else in the parameters moves.
   CHECK((!rp.color.active && !rp.fx.any() && rp.masks.empty()));
@@ -866,12 +867,12 @@ TEST_CASE("adjustment_set: effectSliders", "[adjustment_set]")
   s.set(AdjId::GrainRoughness, -20.0f);
   s.set(AdjId::VignetteMidpoint, 10.0f);
   s.set(AdjId::VignetteFeather, -30.0f);
-  rp = s.buildRenderParams();
+  rp = paramsOf(s);
   CHECK(rp.film == film_fx::paramsFromValues(-40, 10, -30, 30, 50, -20));
   // Undo takes them back, one slider drag = one step.
   const size_t n = s.historySize();
   s.undo();
-  CHECK((s.historySize() == n && s.get(AdjId::VignetteFeather) == 0.0f && s.buildRenderParams().film.hasGrain()));
+  CHECK((s.historySize() == n && s.get(AdjId::VignetteFeather) == 0.0f && paramsOf(s).film.hasGrain()));
   // They are saved in the sidecar under their label, and zero ones are left out.
   AdjustmentSet t;
   fresh(t);
@@ -885,7 +886,7 @@ TEST_CASE("adjustment_set: effectSliders", "[adjustment_set]")
   AdjustmentSet u;
   fresh(u);
   CHECK((mj::Json::parse(text, &j, &err) && u.loadJson(j)));
-  CHECK((u.get(AdjId::Vignette) == 25.0f && u.get(AdjId::Grain) == 15.0f && u.buildRenderParams().film == t.buildRenderParams().film));
+  CHECK((u.get(AdjId::Vignette) == 25.0f && u.get(AdjId::Grain) == 15.0f && paramsOf(u).film == paramsOf(t).film));
   // A look (preset) carries them too, and applying it replaces the whole look.
   const Preset p = t.currentPreset("Film");
   AdjustmentSet v;
@@ -919,14 +920,54 @@ struct LutEnv
   }
 };
 
+TEST_CASE("adjustment_set: lutTableIsAnArgument", "[adjustment_set]")
+{
+  // The set holds only the reference. The table is handed in, and building params reads no file
+  // and fills no cache (the folder here has a real LUT file, to prove it).
+  const auto dir = std::filesystem::temp_directory_path() / "literoom_adjset_lut_arg";
+  std::filesystem::create_directories(dir);
+  {
+    std::ofstream f(dir / "Real.cube");
+    f << "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+  }
+  lutDirOverride() = dir.string();
+  clearLutCache();
+  AdjustmentSet s;
+  fresh(s);
+  CHECK(s.setLut(LutRef{"Real", 0}));
+  const auto inv = LutEnv::inverting();
+
+  // The given table is the one used, whatever the library holds (or doesn't).
+  CHECK(s.buildColorPass(inv).lut.lut == inv);
+  CHECK((s.buildRenderParams(inv).color.lut.lut == inv && s.buildRenderParams(inv).color.active));
+  // No table: the picture shows without the LUT, although a LUT is chosen and its file exists.
+  CHECK((!s.buildColorPass(nullptr).lut.any() && !s.buildColorPass(nullptr).active));
+  CHECK(s.lut().name == "Real"); // the choice itself is untouched
+  // The amount still decides: 0 is "chosen, but does nothing".
+  s.set(AdjId::LutAmount, 0.0f);
+  CHECK(!s.buildColorPass(inv).lut.any());
+  s.set(AdjId::LutAmount, 100.0f);
+
+  // Nothing above read the folder: the cache is still empty.
+  CHECK(!peekLut(LutRef{"Real", 0}).has_value());
+  // The one that does read is acquireLut, and only that fills it.
+  CHECK(acquireLut(LutRef{"Real", 0}).status == LutStatus::Ok);
+  CHECK(peekLut(LutRef{"Real", 0}).has_value());
+
+  lutDirOverride().clear();
+  clearLutCache();
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}
+
 TEST_CASE("adjustment_set: lut", "[adjustment_set]")
 {
   LutEnv env;
   AdjustmentSet s;
   fresh(s);
   const size_t kAmount = adjIndex(AdjId::LutAmount);
-  CHECK((s.lut().empty() && s.lutStatus() == LutStatus::None && s.get(AdjId::LutAmount) == 0.0f));
-  CHECK((!s.buildColorPass().lut.any() && !s.buildColorPass().active));
+  CHECK((s.lut().empty() && acquireLut(s.lut()).status == LutStatus::None && s.get(AdjId::LutAmount) == 0.0f));
+  CHECK((!colorPassOf(s).lut.any() && !colorPassOf(s).active));
   CHECK(s.toJson().find("lut") == nullptr); // a picture without a LUT writes no "lut" key
   const size_t base = s.historySize();
   CHECK((!s.setLut(LutRef{}) && s.historySize() == base)); // nothing to remove: no step
@@ -936,15 +977,15 @@ TEST_CASE("adjustment_set: lut", "[adjustment_set]")
   lutCachePut("Warm", inv, 7);
   CHECK(s.setLut(LutRef{"Warm", 7}));
   CHECK((s.historySize() == base + 1 && lastLabel(s) == "LUT: Warm"));
-  CHECK((s.lut() == LutRef{"Warm", 7} && s.get(AdjId::LutAmount) == 100.0f && s.lutStatus() == LutStatus::Ok));
+  CHECK((s.lut() == LutRef{"Warm", 7} && s.get(AdjId::LutAmount) == 100.0f && acquireLut(s.lut()).status == LutStatus::Ok));
   const uint64_t v1 = s.version();
   CHECK((!s.setLut(LutRef{"Warm", 7}) && s.version() == v1 && s.historySize() == base + 1)); // same again: nothing
 
   // It reaches the color pass (and so every render, preview and export) as the shared table.
   {
-    const ColorPass cp = s.buildColorPass();
+    const ColorPass cp = colorPassOf(s);
     CHECK((cp.active && cp.lut.any() && cp.lut.lut == inv && cp.lut.amount == 1.0f));
-    const RenderParams rp = s.buildRenderParams();
+    const RenderParams rp = paramsOf(s);
     CHECK((rp.color.lut.lut == inv && rp.masks.empty()));
   }
 
@@ -953,9 +994,9 @@ TEST_CASE("adjustment_set: lut", "[adjustment_set]")
   s.set(AdjId::LutAmount, 40.0f);
   s.set(AdjId::LutAmount, 60.0f);
   CHECK((s.historySize() == base + 2 && lastLabel(s) == "LUT Amount +60"));
-  CHECK(s.buildColorPass().lut.amount == 0.6f);
+  CHECK(colorPassOf(s).lut.amount == 0.6f);
   s.set(AdjId::LutAmount, 0.0f); // amount 0: the LUT stays chosen but does nothing
-  CHECK((s.lut() == LutRef{"Warm", 7} && !s.buildColorPass().lut.any() && !s.buildColorPass().active));
+  CHECK((s.lut() == LutRef{"Warm", 7} && !colorPassOf(s).lut.any() && !colorPassOf(s).active));
   s.set(AdjId::LutAmount, 60.0f);
 
   // Another LUT while an amount is set keeps the amount.
@@ -968,10 +1009,10 @@ TEST_CASE("adjustment_set: lut", "[adjustment_set]")
   const size_t n = s.historySize();
   CHECK(s.setLut(LutRef{}));
   CHECK((s.historySize() == n + 1 && lastLabel(s) == "Remove LUT"));
-  CHECK((s.lut().empty() && s.get(AdjId::LutAmount) == 0.0f && s.lutStatus() == LutStatus::None));
-  CHECK((!s.buildColorPass().active && s.toJson().find("lut") == nullptr));
+  CHECK((s.lut().empty() && s.get(AdjId::LutAmount) == 0.0f && acquireLut(s.lut()).status == LutStatus::None));
+  CHECK((!colorPassOf(s).active && s.toJson().find("lut") == nullptr));
   s.undo(); // ...and undo brings both back
-  CHECK((s.lut() == LutRef{"Cool", 9} && s.get(AdjId::LutAmount) == 50.0f && s.buildColorPass().lut.any()));
+  CHECK((s.lut() == LutRef{"Cool", 9} && s.get(AdjId::LutAmount) == 50.0f && colorPassOf(s).lut.any()));
   s.redo();
   CHECK((s.lut().empty() && s.get(AdjId::LutAmount) == 0.0f));
   s.undo();
@@ -990,12 +1031,12 @@ TEST_CASE("adjustment_set: lut", "[adjustment_set]")
   // A LUT the library can't supply: Missing (no effect, picture still opens), or a changed file (used).
   AdjustmentSet m;
   fresh(m);
-  CHECK((m.setLut(LutRef{"Gone", 1}) && m.lutStatus() == LutStatus::Missing));
-  CHECK((!m.buildColorPass().lut.any() && !m.buildColorPass().active));
+  CHECK((m.setLut(LutRef{"Gone", 1}) && acquireLut(m.lut()).status == LutStatus::Missing));
+  CHECK((!colorPassOf(m).lut.any() && !colorPassOf(m).active));
   CHECK((m.lut() == LutRef{"Gone", 1} && m.get(AdjId::LutAmount) == 100.0f)); // the reference is kept
   lutCachePut("Warm", inv, 7);
-  CHECK((m.setLut(LutRef{"Warm", 8}) && m.lutStatus() == LutStatus::HashChanged && m.buildColorPass().lut.any()));
-  CHECK((m.setLut(LutRef{"Warm", 0}) && m.lutStatus() == LutStatus::Ok)); // hash 0 = unknown: accepts the file
+  CHECK((m.setLut(LutRef{"Warm", 8}) && acquireLut(m.lut()).status == LutStatus::HashChanged && colorPassOf(m).lut.any()));
+  CHECK((m.setLut(LutRef{"Warm", 0}) && acquireLut(m.lut()).status == LutStatus::Ok)); // hash 0 = unknown: accepts the file
 
   // Save + load: the reference and the amount come back; history is the untouched picture, then them.
   const mj::Json j = s.toJson();

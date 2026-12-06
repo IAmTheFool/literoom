@@ -372,7 +372,8 @@ public:
     LutPreviewJob job;
     job.serial = ++state_.lut.serial;
     job.base = state_.editor.previewBase ? state_.editor.previewBase : state_.editor.source;
-    job.params = state_.editor.adjust.buildRenderParams();
+    // No table: every row's preview brings its own (lutPreviewParams replaces the LUT).
+    job.params = state_.editor.adjust.buildRenderParams(nullptr);
     for (const LutRow &row : state_.lut.rows)
       job.items.push_back(row.entry);
     workers_.lutPreview.submit(std::move(job));
@@ -391,15 +392,16 @@ public:
                 true);
       return;
     }
-    // The hash that goes into the edit is the file's own, as the library reads it
-    // now.
-    const LutResolved res = acquireLut(LutRef{row.entry.name, 0});
-    if (!res.lut) {
-      ui_.setStatus("Couldn't read the LUT " + row.entry.name, true);
+    // The hash that goes into the edit is the file's own, which the row's preview worker
+    // computed when it read the file (the UI thread reads no LUT). No hash yet means
+    // that preview has not come back, so there is nothing to apply for a moment.
+    if (row.entry.hash == 0) {
+      ui_.setStatus("The LUT " + row.entry.name + " is still loading, try again in a moment",
+                false);
       return;
     }
     const bool current = lutPreviewsCurrent(state_);
-    if (!state_.editor.adjust.setLut(LutRef{row.entry.name, res.hash})) {
+    if (!state_.editor.adjust.setLut(LutRef{row.entry.name, row.entry.hash})) {
       ui_.setStatus("Already using the LUT " + row.entry.name, false);
       return;
     }

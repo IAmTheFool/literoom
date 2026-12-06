@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -321,6 +322,53 @@ TEST_CASE("lut_library: loadFile", "[lut_library]")
   write(lutPath(lib.root(), "x"), cubeText(7));
   const LutResolved fresh = acquireLut(LutRef{"x", 0});
   CHECK((fresh.lut && fresh.lut->size == 7)); // the cache had nothing for it
+  lutDirOverride().clear();
+  clearLutCache();
+}
+TEST_CASE("lut_library: peekAndStatus", "[lut_library]")
+{
+  TempDir lib;
+  lutDirOverride() = lib.root();
+  clearLutCache();
+  write(lutPath(lib.root(), "Good"), cubeText(5));
+
+  // peekLut never reads: with the file right there, a cold cache still answers "not here".
+  CHECK(!peekLut(LutRef{"Good", 0}).has_value());
+  CHECK(!peekLut(LutRef{"Good", 0}).has_value()); // and asking did not fill it
+  CHECK((peekLut(LutRef{}).has_value() && !peekLut(LutRef{})->lut && peekLut(LutRef{})->status == LutStatus::None));
+
+  const LutResolved r = acquireLut(LutRef{"Good", 0});
+  const auto hit = peekLut(LutRef{"Good", 0});
+  CHECK((hit && hit->lut == r.lut && hit->hash == r.hash && hit->status == LutStatus::Ok));
+  CHECK(peekLut(LutRef{"good", 0})->lut == r.lut); // names compare without case
+  // The hash of the reference only changes the status, exactly as acquireLut says.
+  CHECK(peekLut(LutRef{"Good", r.hash + 1})->status == LutStatus::HashChanged);
+  CHECK(peekLut(LutRef{"Good", r.hash})->status == LutStatus::Ok);
+  CHECK(lutCacheKey(LutRef{"Good", 1}) == lutCacheKey(LutRef{"GOOD", 2}));
+  CHECK(lutCacheKey(LutRef{"Good", 1}) != lutCacheKey(LutRef{"Other", 1}));
+
+  // Failures are remembered, so peek sees them too.
+  CHECK(acquireLut(LutRef{"nope", 0}).status == LutStatus::Missing);
+  CHECK((peekLut(LutRef{"nope", 0}) && peekLut(LutRef{"nope", 0})->status == LutStatus::Missing && !peekLut(LutRef{"nope", 0})->lut));
+  clearLutCache();
+  CHECK(!peekLut(LutRef{"Good", 0}).has_value());
+
+  // lutStatusFor: the same answer from a resolved table and a reference, without the cache.
+  LutResolved ok;
+  ok.lut = r.lut;
+  ok.hash = 42;
+  ok.status = LutStatus::Ok;
+  CHECK(lutStatusFor(ok, LutRef{"x", 0}) == LutStatus::Ok);
+  CHECK(lutStatusFor(ok, LutRef{"x", 42}) == LutStatus::Ok);
+  CHECK(lutStatusFor(ok, LutRef{"x", 43}) == LutStatus::HashChanged);
+  CHECK(lutStatusFor(ok, LutRef{}) == LutStatus::None);
+  LutResolved gone;
+  gone.status = LutStatus::Missing;
+  CHECK((lutStatusFor(gone, LutRef{"x", 1}) == LutStatus::Missing && lutStatusFor(gone, LutRef{}) == LutStatus::None));
+  gone.status = LutStatus::Unreadable;
+  CHECK(lutStatusFor(gone, LutRef{"x", 1}) == LutStatus::Unreadable);
+  CHECK(lutStatusFor(LutResolved{}, LutRef{"x", 1}) == LutStatus::None); // nothing known
+
   lutDirOverride().clear();
   clearLutCache();
 }

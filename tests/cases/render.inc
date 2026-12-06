@@ -64,7 +64,7 @@ TEST_CASE("render: identity", "[render]")
     CHECK((edited->pixels[i] == src.pixels[i]));
   CHECK((src.pixels == before.pixels));
   // renderAdjusted is renderWith on the frozen parameters.
-  CHECK((renderWith(src, s.buildRenderParams())->pixels == edited->pixels));
+  CHECK((renderWith(src, paramsOf(s))->pixels == edited->pixels));
 }
 
 TEST_CASE("render: toneTablesAreExactLookups", "[render]")
@@ -74,7 +74,7 @@ TEST_CASE("render: toneTablesAreExactLookups", "[render]")
   s.set(AdjId::Contrast, 35.0f);
   s.setCurve(CurveChannel::Master, CurvePoints{{0, 0}, {100, 140}, {255, 255}}, false);
   s.setCurve(CurveChannel::Blue, CurvePoints{{0, 30}, {255, 200}}, false); // per-channel tables differ
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   CHECK((!(rp.luts[0] == rp.luts[2]) && !rp.color.active && !rp.fx.any() && rp.masks.empty()));
   CHECK((rp.toneF && !rp.toneF->shared)); // the float tables: a per-channel curve gives that channel its own table
   const auto out = renderWith(src, rp);
@@ -95,7 +95,7 @@ TEST_CASE("render: toneTablesAreExactLookups", "[render]")
   // One stage on its own is exactly the byte table too, through the shared-table fast path.
   AdjustmentSet same = setFor(33, 21);
   same.set(AdjId::Contrast, 35.0f);
-  const RenderParams shared = same.buildRenderParams();
+  const RenderParams shared = paramsOf(same);
   CHECK((shared.toneF && shared.toneF->shared));
   const auto a = renderWith(src, shared);
   for (size_t i = 0; i + 3 < src.pixels.size(); i += 4)
@@ -112,7 +112,7 @@ TEST_CASE("render: blocksDoNotChangeTheResult", "[render]")
   s.set(AdjId::Saturation, -30.0f);
   s.set(AdjId::Tint, 20.0f);
   s.setCurve(CurveChannel::Green, CurvePoints{{0, 0}, {128, 150}, {255, 255}}, false);
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   CHECK((rp.color.active && !rp.fx.any() && rp.masks.empty()));
   for (int h : {1, 2, 127, 128, 129, 255, 256, 257, 300})
   {
@@ -144,7 +144,7 @@ TEST_CASE("render: cancellation", "[render]")
   const Img src = scene(50, 400);
   AdjustmentSet s = setFor(50, 400);
   s.set(AdjId::Exposure, 30.0f);
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   std::atomic<uint64_t> latest{5};
   const auto ok = renderWith(src, rp, &latest, 5);
   CHECK((ok && ok->pixels == renderWith(src, rp)->pixels)); // the current request runs to the end, same bytes
@@ -154,7 +154,7 @@ TEST_CASE("render: cancellation", "[render]")
   // Also when the neighbor planes have to be built first.
   AdjustmentSet f = setFor(50, 400);
   f.set(AdjId::Clarity, 50.0f);
-  const RenderParams fx = f.buildRenderParams();
+  const RenderParams fx = paramsOf(f);
   CHECK(fx.fx.any());
   CHECK(renderWith(src, fx, &latest, 5) == nullptr);
   CHECK(renderWith(src, fx, &latest, 6) != nullptr);
@@ -199,7 +199,7 @@ static void checkExposureMask(const Mask &mask, int W, int H, const char *tag)
   const Img src = scene(W, H, 9);
   AdjustmentSet s = setFor(W, H);
   s.setMasks(MaskSet{mask}, -1);
-  const RenderParams rp = s.buildRenderParams();
+  const RenderParams rp = paramsOf(s);
   CHECK(rp.masks.size() == 1);
   const auto out = renderWith(src, rp);
   const RadialShape shape = std::get<RadialShape>(mask.parts[0].shape);
@@ -320,7 +320,7 @@ TEST_CASE("render: filmEffects", "[render]")
     s.set(AdjId::Grain, 40.0f);
     s.set(AdjId::GrainSize, 30.0f);
     s.set(AdjId::GrainRoughness, 25.0f);
-    const RenderParams rp = s.buildRenderParams();
+    const RenderParams rp = paramsOf(s);
     CHECK((rp.film.any() && !rp.color.active && !rp.fx.any() && rp.masks.empty()));
     const auto out = renderWith(src, rp);
     std::vector<uint8_t> want = src.pixels; // identity tables: only the film is left
@@ -347,7 +347,7 @@ TEST_CASE("render: filmEffects", "[render]")
       a.set(AdjId::Vignette, 60.0f);
       a.set(AdjId::Grain, 25.0f);
     }
-    return a.buildRenderParams();
+    return paramsOf(a);
   };
   const RenderParams rpBase = edited(false), rpBoth = edited(true);
   CHECK((!rpBase.film.any() && rpBoth.film.any() && rpBoth.masks.size() == 1));

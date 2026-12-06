@@ -138,7 +138,7 @@ TEST_CASE("lut_render: nothingToDoMeansNothingChanges", "[lut_render]")
 
   AdjustmentSet missing = fresh(W, H); // not in the library
   missing.setLut(LutRef{"Nowhere", 1});
-  CHECK(missing.lutStatus() == LutStatus::Missing);
+  CHECK(acquireLut(missing.lut()).status == LutStatus::Missing);
   const auto m = renderAdjusted(missing, src);
   CHECK((m && m->pixels == src.pixels));
 

@@ -42,12 +42,17 @@ struct LutState {
   uint64_t serial = 0;       // the job whose results are taken in
   LutBuilt built;
   uint64_t cacheEpoch = 1; // bumped when the LUT cache is emptied (see
-                           // currentLutStatus)
+                           // resolveCurrentLut)
 
-  // currentLutStatus()'s memo: the edit version and cache epoch the answer was
-  // looked up for, and the answer. (Function statics before: one memo per
-  // program, whatever State it was asked about.)
-  uint64_t statusForVersion = 0;
-  uint64_t statusForEpoch = 0;
-  LutStatus statusCached = LutStatus::None;
+  // The open picture's LUT as the library resolved it, so the render paths can use
+  // the table without reading a file. Filled from the cache or by the LUT resolve
+  // worker (resolveCurrentLut / collectLutResolve in lut_queries.hpp); it keeps the table
+  // alive, so the cache pushing it out later changes nothing.
+  struct Resolved {
+    std::string key;     // lutCacheKey of the reference it was resolved for; "" = nothing
+    uint64_t epoch = 0;  // cacheEpoch when it was resolved
+    LutResolved lut;
+  };
+  Resolved current;
+  Resolved requested; // the job in flight (key and epoch only): so it is asked for once
 };

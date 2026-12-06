@@ -212,7 +212,7 @@ TEST_CASE("export_worker: editsGeometryAndRender", "[export_worker][threaded]")
   CHECK((o.width == 40 && o.height == 30));
   // Exactly what the editor would show: crop first, then render.
   auto cropped = cropImage(makeImage(64, 48), CropRect{8, 4, 40, 30});
-  auto want = renderWith(*cropped, adj.buildRenderParams());
+  auto want = renderWith(*cropped, paramsOf(adj));
   auto back = readBack(o.outFile);
   CHECK(back.has_value());
   if (back && want)
@@ -244,7 +244,7 @@ TEST_CASE("export_worker: straightenAndOrient", "[export_worker][threaded]")
     auto back = readBack(o.outFile);
     CHECK(back.has_value());
     if (back)
-      CHECK((back->pixels == renderWith(*rotated, adj.buildRenderParams())->pixels));
+      CHECK((back->pixels == renderWith(*rotated, paramsOf(adj))->pixels));
   }
 }
 
@@ -346,7 +346,7 @@ TEST_CASE("export_worker: singlePictureFromMemory", "[export_worker][threaded]")
   ExportInMemory mem;
   mem.original = std::make_shared<Image16>(widenImage(makeImage(64, 48)));
   mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
-  mem.params = adj.buildRenderParams();
+  mem.params = paramsOf(adj);
 
   ExportSettings s = pngSettings(out);
   s.targetFile = out.path("chosen name.png");
@@ -365,7 +365,7 @@ TEST_CASE("export_worker: singlePictureFromMemory", "[export_worker][threaded]")
   CHECK((o.width == 40 && o.height == 30));
   CHECK((o.fullWidth == 40 && o.fullHeight == 30));
   auto cropped = cropImage(makeImage(64, 48), CropRect{8, 4, 40, 30});
-  auto want = renderWith(*cropped, adj.buildRenderParams());
+  auto want = renderWith(*cropped, paramsOf(adj));
   auto back = readBack(o.outFile);
   CHECK(back.has_value());
   if (back && want)
@@ -472,7 +472,7 @@ TEST_CASE("export_worker: lutExport", "[export_worker][threaded]")
   CHECK((o.ok && o.width == 30 && o.height == 20));
   // The batch renders exactly what the editor would: crop, then the render with the LUT.
   auto cropped = cropImage(makeImage(48, 36), CropRect{4, 3, 30, 20});
-  auto want = renderWith(*cropped, adj.buildRenderParams());
+  auto want = renderWith(*cropped, paramsOf(adj));
   auto back = readBack(o.outFile);
   CHECK((back.has_value() && want != nullptr));
   if (back && want)
@@ -480,7 +480,7 @@ TEST_CASE("export_worker: lutExport", "[export_worker][threaded]")
     CHECK((back->pixels == want->pixels));
     AdjustmentSet noLut = adj;
     noLut.setLut(LutRef{});
-    CHECK((back->pixels != renderWith(*cropped, noLut.buildRenderParams())->pixels)); // the LUT really did something
+    CHECK((back->pixels != renderWith(*cropped, paramsOf(noLut))->pixels)); // the LUT really did something
   }
 
   // A LUT file that has changed since it was chosen (a different hash) is used as it is.

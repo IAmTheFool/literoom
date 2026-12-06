@@ -16,6 +16,7 @@
 #include "app/services/saved_edits.hpp"     // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"     // State
+#include "app/services/lut_queries.hpp"     // resolveCurrentLut
 #include "app/services/workers.hpp"         // Workers (.exporter)
 #include "engine/core/geometry.hpp"       // Dims
 #include "engine/io/color_tag.hpp"        // color_tag::colorTagOf, carryColorToPng,
@@ -281,11 +282,19 @@ public:
     s.jpeg = jpeg;
     s.png16 = !jpeg && state_.exportCfg.png16;
     s.targetFile = out;
+    // The LUT's table comes from the resolve worker, never from the file here. If the
+    // picture uses a LUT that is still loading, exporting now would leave its look out
+    // without a word, so ask for another try (the table arrives within moments).
+    const LutNow lutNow = resolveCurrentLut(state_, workers_);
+    if (lutNow.pending && e.adjust.get(AdjId::LutAmount) > 0.0f) {
+      ui_.setStatus("Export failed: the LUT is still loading, try again in a moment", true);
+      return;
+    }
     ExportInMemory mem;
     mem.original = e.original;
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop()};
-    mem.params = e.adjust.buildRenderParams();
+    mem.params = e.adjust.buildRenderParams(lutNow.table);
     const bool png16 = s.png16;
     if (!workers_.exporter.startPicture(e.imagePath, std::move(mem),
                                         std::move(s))) {

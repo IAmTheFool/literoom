@@ -17,6 +17,7 @@
 #include "engine/workers/export_worker.hpp"
 #include "engine/workers/geometry_job.hpp"
 #include "engine/workers/lut_preview_worker.hpp"
+#include "engine/workers/lut_resolve_job.hpp"
 #include "engine/workers/render_job.hpp"
 #include "engine/workers/segment_job.hpp"
 #include "engine/workers/sync_job.hpp"
@@ -50,8 +51,9 @@ struct Workers {
     return exifOrientationOf(path);
   }};
   LutPreviewWorker lutPreview;
+  LutResolveWorker lutResolve{runLutResolveJob}; // the open picture's LUT table
 
-  // One callback for all eight: a finished job wakes the (otherwise sleeping)
+  // One callback for all nine: a finished job wakes the (otherwise sleeping)
   // event loop. Safe to call at any time (each worker copies it under its own
   // lock); normally once at startup.
   void setNotify(const std::function<void()> &wake) {
@@ -63,6 +65,7 @@ struct Workers {
     exporter.setNotify(wake);
     thumb.setNotify(wake);
     lutPreview.setNotify(wake);
+    lutResolve.setNotify(wake);
   }
 
   // Stops and joins every worker thread. After this no notify callback runs
@@ -76,6 +79,7 @@ struct Workers {
     sync.shutdown();       // finishes the batch it is writing
     exporter.shutdown();   // abandons the picture it is rendering
     lutPreview.shutdown();
+    lutResolve.shutdown(); // finishes the file it is reading
   }
 };
 

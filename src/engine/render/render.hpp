@@ -14,9 +14,11 @@
 // the adjustments in `set`, as the 8-bit picture the screen shows.
 // Non-destructive: always starts from `original`'s untouched pixels, so
 // re-running after any value change never compounds onto a prior result.
+// `lut` is the table of the set's LUT (see AdjustmentSet::buildRenderParams).
 // Synchronous; the full-resolution path for big images goes through
 // RenderWorker instead (see updateImageFromAdjustments).
 inline std::shared_ptr<CanvasImage>
-renderAdjusted(const AdjustmentSet &set, const Image16 &original) {
-  return renderToDisplay(original, set.buildRenderParams());
+renderAdjusted(const AdjustmentSet &set, const Image16 &original,
+               std::shared_ptr<const Lut3D> lut) {
+  return renderToDisplay(original, set.buildRenderParams(std::move(lut)));
 }
