@@ -12,11 +12,55 @@
 // the same as CanvasImage but with uint16_t samples. Alpha is 16-bit too (0 = transparent,
 // 65535 = opaque).
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "engine/core/pixel_math.hpp"
+
+// ---- identity for the caches ----
+// The next serial number: 1, 2, 3, ... never repeated, never 0 (0 means "no identity"). Thread safe.
+inline uint64_t nextImageSerial() noexcept
+{
+  static std::atomic<uint64_t> counter{0};
+  return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+// The serial an Image16 carries, and what copying and moving do to it. A serial names ONE set of
+// pixels, which is what the plane caches (detail_layer::Cache, neighbor_fx::Store) key on:
+//  - a new picture gets a new serial;
+//  - a COPY gets a new serial (it is a different buffer that may be edited on its own);
+//  - a MOVE hands the serial over with the buffer (same pixels, so cached planes stay valid) and
+//    the moved-from picture gets a new one, so refilling it cannot hit the old picture's planes;
+//  - an in-place edit must call Image16::touch() (renew() here), which makes every plane built
+//    from the old pixels unreachable.
+class ImageSerial
+{
+public:
+  ImageSerial() = default;
+  ImageSerial(const ImageSerial &) noexcept : v_(nextImageSerial()) {}
+  ImageSerial(ImageSerial &&o) noexcept : v_(o.v_) { o.v_ = nextImageSerial(); }
+  ImageSerial &operator=(const ImageSerial &) noexcept
+  {
+    v_ = nextImageSerial();
+    return *this;
+  }
+  ImageSerial &operator=(ImageSerial &&o) noexcept
+  {
+    if (this != &o)
+    {
+      v_ = o.v_;
+      o.v_ = nextImageSerial();
+    }
+    return *this;
+  }
+  uint64_t value() const noexcept { return v_; }
+  void renew() noexcept { v_ = nextImageSerial(); }
+
+private:
+  uint64_t v_ = nextImageSerial();
+};
 
 struct Image16
 {
@@ -30,6 +74,16 @@ struct Image16
   }
   bool empty() const { return width <= 0 || height <= 0; }
   size_t pixelCount() const { return static_cast<size_t>(width) * static_cast<size_t>(height); }
+
+  // The picture's identity for the plane caches (see ImageSerial). Never 0.
+  uint64_t serial() const noexcept { return serial_.value(); }
+  // Call after changing `pixels` in place (a retouch tool, say), once per edit and before the
+  // next render: planes cached for the old pixels are then never used again. Not needed when a
+  // new Image16 is built or copied (those get their own serial).
+  void touch() noexcept { serial_.renew(); }
+
+private:
+  ImageSerial serial_;
 };
 
 // ---- 8-bit <-> 16-bit ----

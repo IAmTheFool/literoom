@@ -459,6 +459,46 @@ TEST_CASE("render_core: widenedPictureGivesTheSameResult", "[render_core]")
   neighbor_fx::clearCaches();
 }
 
+// The retouch trap: the neighbor planes are cached per picture (Image16::serial()), so a picture that is
+// edited must not be served the planes of what it was. An edited COPY has a new serial by itself; an
+// edit in place says so with touch().
+TEST_CASE("render_core: editedPictureGetsItsOwnPlanes", "[render_core]")
+{
+  neighbor_fx::clearCaches();
+  const RenderParams rp = makeParams(only(AdjId::Clarity, 60.0f));
+  CHECK(rp.fx.any());
+  Image16 a = widen(scene(90, 70, 21));
+  auto retouch = [](Image16 &im)
+  {
+    for (int y = 20; y < 40; ++y)
+      for (int x = 30; x < 60; ++x)
+      {
+        uint16_t *p = &im.pixels[(static_cast<size_t>(y) * static_cast<size_t>(im.width) + static_cast<size_t>(x)) * 4];
+        p[0] = p[1] = p[2] = 65535;
+      }
+  };
+  const auto first = renderToDisplay(a, rp); // builds and caches a's planes
+  CHECK(first);
+
+  // An edited copy: its own serial, so its own planes.
+  Image16 b = a;
+  retouch(b);
+  const auto viaCopy = renderToDisplay(b, rp);
+  neighbor_fx::clearCaches();
+  const auto coldCopy = renderToDisplay(b, rp); // the same picture with nothing cached
+  CHECK((viaCopy && coldCopy && same(*viaCopy, *coldCopy)));
+  CHECK(!same(*viaCopy, *first)); // the retouch shows
+
+  // An edit in place, then touch(): the planes cached for the old pixels are not used.
+  const auto warm = renderToDisplay(a, rp);
+  CHECK((warm && same(*warm, *first)));
+  retouch(a);
+  a.touch();
+  const auto viaTouch = renderToDisplay(a, rp);
+  CHECK((viaTouch && same(*viaTouch, *coldCopy)));
+  neighbor_fx::clearCaches();
+}
+
 TEST_CASE("render_core: sixteenBitPrecision", "[render_core]")
 {
   // Identity keeps every 16-bit sample, alpha included.

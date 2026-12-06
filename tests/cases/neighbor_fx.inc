@@ -47,7 +47,7 @@ static Img run(const Img &src, int w, int h, const Gains &g)
 {
   clearCaches();
   Planes pl;
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   Img dst = src;
   apply(pl, g, src.data(), dst.data(), static_cast<size_t>(w) * h, 0, w);
   return dst;
@@ -119,7 +119,7 @@ TEST_CASE("neighbor_fx: detailPartMatchesDetailLayer", "[neighbor_fx]")
   const Img a = run(src, w, h, g);
   dl::cache().clear();
   dl::Planes pl;
-  CHECK(dl::acquire(pl, src.data(), w, h, g.detail.need(), nullptr, 0));
+  CHECK(dl::acquire(pl, src.data(), nextImageSerial(), w, h, g.detail.need(), nullptr, 0));
   Img b = src;
   dl::addPixels(pl, g.detail, src.data(), b.data(), static_cast<size_t>(w) * h, 0);
   CHECK(a == b);
@@ -328,9 +328,10 @@ TEST_CASE("neighbor_fx: cachesAndCancel", "[neighbor_fx]")
   for (auto &v : src)
     v = static_cast<uint8_t>(r.next(256));
   const Gains g = gainsFromValues(0, 0, 0, 50, 50, 50, 50);
+  const uint64_t sn = nextImageSerial();
   Planes a, b;
-  CHECK(acquire(a, src.data(), w, h, g.need(), nullptr, 0));
-  CHECK(acquire(b, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(a, src.data(), sn, w, h, g.need(), nullptr, 0));
+  CHECK(acquire(b, src.data(), sn, w, h, g.need(), nullptr, 0));
   CHECK((a.chroma[0] && a.chroma[0] == b.chroma[0] && a.chroma[1] == b.chroma[1]));
   CHECK((a.veil && a.veil == b.veil));
   CHECK((a.blur[0] && a.blur[0] == b.blur[0] && a.blur[1] == b.blur[1]));
@@ -339,17 +340,53 @@ TEST_CASE("neighbor_fx: cachesAndCancel", "[neighbor_fx]")
   // A slider drag (different gains, same need) builds nothing new.
   const size_t n1 = chromaStore().size() + mapStore().size();
   Planes c;
-  CHECK(acquire(c, src.data(), w, h, gainsFromValues(0, 0, 0, 80, 20, 70, 60).need(), nullptr, 0));
+  CHECK(acquire(c, src.data(), sn, w, h, gainsFromValues(0, 0, 0, 80, 20, 70, 60).need(), nullptr, 0));
   CHECK(chromaStore().size() + mapStore().size() == n1);
 
   // Cancelled build: returns false and caches nothing.
   clearCaches();
   std::atomic<uint64_t> latest{2};
   Planes d;
-  CHECK(!acquire(d, src.data(), w, h, g.need(), &latest, 1));
+  CHECK(!acquire(d, src.data(), sn, w, h, g.need(), &latest, 1));
   CHECK((chromaStore().size() == 0 && mapStore().size() == 0 && dl::cache().size() == 0));
   Planes e;
-  CHECK(acquire(e, src.data(), w, h, g.need(), &latest, 2));
+  CHECK(acquire(e, src.data(), sn, w, h, g.need(), &latest, 2));
+  clearCaches();
+}
+
+// The caches find a picture by its serial and nothing else: another serial is another picture
+// (even for the same pixels at the same address), serial 0 is never stored.
+TEST_CASE("neighbor_fx: serialKeysTheCaches", "[neighbor_fx]")
+{
+  clearCaches();
+  const int w = 64, h = 48;
+  Rng r(12);
+  Img src(static_cast<size_t>(w) * h * 4);
+  for (auto &v : src)
+    v = static_cast<uint8_t>(r.next(256));
+  const Gains g = gainsFromValues(0, 0, 0, 50, 50, 50, 50);
+  const auto stored = [] { return chromaStore().size() + mapStore().size() + dl::cache().size(); };
+  const uint64_t s1 = nextImageSerial(), s2 = nextImageSerial();
+  Planes a, b, c, d;
+  CHECK(acquire(a, src.data(), s1, w, h, g.need(), nullptr, 0));
+  CHECK((a.chroma[0] && a.veil && a.blur[0]));
+  const size_t n1 = stored();
+  // Same serial: the same planes, whatever the pointer or the pixels are (nothing is compared).
+  Img other = src;
+  for (auto &v : other)
+    v = static_cast<uint8_t>(v ^ 0x55);
+  CHECK(acquire(b, other.data(), s1, w, h, g.need(), nullptr, 0));
+  CHECK((b.chroma[0] == a.chroma[0] && b.chroma[1] == a.chroma[1] && b.veil == a.veil && b.blur[0] == a.blur[0]));
+  CHECK(stored() == n1);
+  // Another serial for the very same pixels: new planes, with the same content.
+  CHECK(acquire(c, src.data(), s2, w, h, g.need(), nullptr, 0));
+  CHECK((c.chroma[0] && c.chroma[0] != a.chroma[0] && c.veil != a.veil && *c.chroma[0] == *a.chroma[0]));
+  CHECK(stored() > n1);
+  // Serial 0 = no identity: planes are built and returned, nothing is stored.
+  const size_t n2 = stored();
+  CHECK(acquire(d, src.data(), 0, w, h, g.need(), nullptr, 0));
+  CHECK((d.chroma[0] && d.veil && d.blur[0] && *d.chroma[0] == *a.chroma[0]));
+  CHECK(stored() == n2);
   clearCaches();
 }
 
@@ -384,7 +421,7 @@ TEST_CASE("neighbor_fx: partialRangesMatchWhole", "[neighbor_fx]")
   const Gains g = gainsFromValues(30, 20, 30, 60, 40, 40, 70);
   clearCaches();
   Planes pl;
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   Img whole = src, pieces = src;
   apply(pl, g, src.data(), whole.data(), static_cast<size_t>(w) * h, 0, w);
   // uneven pieces that start and end mid-row
@@ -411,13 +448,14 @@ TEST_CASE("neighbor_fx: threads", "[neighbor_fx][threaded]")
   for (auto &v : src)
     v = static_cast<uint8_t>(r.next(256));
   const Gains g = gainsFromValues(10, 10, 10, 50, 50, 50, 90);
+  const uint64_t sn = nextImageSerial();
   std::vector<std::thread> ts;
   std::vector<Img> outs(6);
   for (int t = 0; t < 6; ++t)
     ts.emplace_back([&, t]
                     {
       Planes pl;
-      if (!acquire(pl, src.data(), w, h, g.need(), nullptr, 0))
+      if (!acquire(pl, src.data(), sn, w, h, g.need(), nullptr, 0))
         return;
       Img dst = src;
       apply(pl, g, src.data(), dst.data(), static_cast<size_t>(w) * h, 0, w);
@@ -488,7 +526,7 @@ TEST_CASE("neighbor_fx: floatAgreesWithBytes", "[neighbor_fx]")
         const Gains g = randomGains(r, mode);
         clearCaches();
         Planes pl;
-        CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+        CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
         // The picture after "tone and color": the source nudged, so dst differs from src.
         Img bytes = src;
         for (size_t i = 0; i < bytes.size(); i += 4)
@@ -528,7 +566,7 @@ TEST_CASE("neighbor_fx: floatPartialRangesMatchWhole", "[neighbor_fx]")
   const Gains g = gainsFromValues(30, 20, 30, 60, 40, 40, 70);
   clearCaches();
   Planes pl;
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   std::vector<float> whole(src.begin(), src.end()), pieces = whole;
   const size_t total = static_cast<size_t>(w) * h;
   apply(pl, g, src.data(), whole.data(), total, 0, w);
@@ -574,7 +612,7 @@ TEST_CASE("neighbor_fx: floatKeepsPrecisionAndClamps", "[neighbor_fx]")
   const Gains sh = gainsFromValues(0, 0, 100);
   clearCaches();
   Planes pl;
-  CHECK(acquire(pl, step.data(), w, h, sh.need(), nullptr, 0));
+  CHECK(acquire(pl, step.data(), nextImageSerial(), w, h, sh.need(), nullptr, 0));
   std::vector<float> f(step.begin(), step.end());
   apply(pl, sh, step.data(), f.data(), static_cast<size_t>(w) * h, 0, w);
   float lo = 1e9f, hi = -1e9f;

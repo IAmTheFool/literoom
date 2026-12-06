@@ -103,8 +103,8 @@ inline size_t byteSize(const dl::Plane &p) { return p.size() * sizeof(uint16_t);
 inline size_t byteSize(const Map &m) { return m.v.size() * sizeof(uint16_t); }
 
 // Same idea as detail_layer::Cache, for any plane type: keyed on the picture
-// (pointer, size, fingerprint) and a kind number, LRU with a byte cap, built
-// outside the lock, never caches a cancelled build.
+// (its serial, Image16::serial(), and its size) and a kind number, LRU with a byte cap, built
+// outside the lock, never caches a cancelled build. Serial 0 = no identity: built, never stored.
 template <class T>
 class Store
 {
@@ -113,31 +113,32 @@ public:
   Store(size_t maxBytes, size_t maxEntries)
       : maxBytes_(maxBytes), maxEntries_(maxEntries) {}
 
-  // `build` returns a std::shared_ptr<T>, or null when cancelled. `rgba` is the 8-bit or the
-  // 16-bit source (S is deduced).
-  template <class S, class Build>
-  Ptr get(const S *rgba, int w, int h, int kind, Build &&build)
+  // `build` returns a std::shared_ptr<T>, or null when cancelled. It captures the source
+  // pixels itself (8-bit or 16-bit); the store only needs the picture's identity.
+  template <class Build>
+  Ptr get(uint64_t serial, int w, int h, int kind, Build &&build)
   {
-    const uint64_t fp = dl::fingerprint(rgba, w, h);
+    const bool storable = serial != 0;
+    if (storable)
     {
       std::lock_guard<std::mutex> lock(m_);
-      if (Entry *e = find(rgba, w, h, kind, fp))
+      if (Entry *e = find(serial, w, h, kind))
       {
         e->used = ++tick_;
         return e->v;
       }
     }
     std::shared_ptr<T> made = build();
-    if (!made)
-      return nullptr;
+    if (!made || !storable)
+      return made;
     std::lock_guard<std::mutex> lock(m_);
-    if (Entry *e = find(rgba, w, h, kind, fp))
+    if (Entry *e = find(serial, w, h, kind))
     {
       e->used = ++tick_;
       return e->v;
     }
     bytes_ += byteSize(*made);
-    entries_.push_back(Entry{rgba, w, h, kind, fp, made, ++tick_});
+    entries_.push_back(Entry{serial, w, h, kind, made, ++tick_});
     evict();
     return made;
   }
@@ -156,17 +157,15 @@ public:
 private:
   struct Entry
   {
-    const void *rgba;
+    uint64_t serial;
     int w, h, kind;
-    uint64_t fp;
     Ptr v;
     uint64_t used;
   };
-  Entry *find(const void *rgba, int w, int h, int kind, uint64_t fp)
+  Entry *find(uint64_t serial, int w, int h, int kind)
   {
     for (Entry &e : entries_)
-      if (e.rgba == rgba && e.w == w && e.h == h && e.kind == kind &&
-          e.fp == fp)
+      if (e.serial == serial && e.w == w && e.h == h && e.kind == kind)
         return &e;
     return nullptr;
   }
@@ -519,22 +518,23 @@ struct Planes
   MapPtr blur[3];
 };
 
-// Fetches (or builds, the first time) what `need` asks for, from the RGBA8 or the 16-bit source.
+// Fetches (or builds, the first time) what `need` asks for, from the RGBA8 or the 16-bit source
+// (`rgba`), which is identified by `serial` (Image16::serial()).
 // False = cancelled. (No pixels or a non-positive size means nothing to do: true, planes null.)
 template <class S>
-inline bool acquireT(Planes &out, const S *rgba, int w, int h,
+inline bool acquireT(Planes &out, const S *rgba, uint64_t serial, int w, int h,
                      uint32_t need, const std::atomic<uint64_t> *latest,
                      uint64_t gen)
 {
   if (!rgba || w <= 0 || h <= 0)
     return true;
-  if (!dl::acquire(out.luma, rgba, w, h, need & 7u, latest, gen))
+  if (!dl::acquire(out.luma, rgba, serial, w, h, need & 7u, latest, gen))
     return false;
   if (need & (1u << 3))
     for (int k = 0; k < 2; ++k)
     {
       out.chroma[k] = chromaStore().get(
-          rgba, w, h, 10 + k,
+          serial, w, h, 10 + k,
           [&]() -> std::shared_ptr<dl::Plane>
           {
             auto p = std::make_shared<dl::Plane>();
@@ -545,7 +545,7 @@ inline bool acquireT(Planes &out, const S *rgba, int w, int h,
     }
   if (need & (1u << 4))
   {
-    out.veil = mapStore().get(rgba, w, h, 20,
+    out.veil = mapStore().get(serial, w, h, 20,
                               [&]() -> std::shared_ptr<Map>
                               { return buildVeil(rgba, w, h, latest, gen); });
     if (!out.veil)
@@ -555,7 +555,7 @@ inline bool acquireT(Planes &out, const S *rgba, int w, int h,
     if (need & (1u << (5 + k)))
     {
       out.blur[k] = mapStore().get(
-          rgba, w, h, 30 + k,
+          serial, w, h, 30 + k,
           [&]() -> std::shared_ptr<Map>
           { return buildBlurLevel(rgba, w, h, k, latest, gen); });
       if (!out.blur[k])
@@ -564,15 +564,15 @@ inline bool acquireT(Planes &out, const S *rgba, int w, int h,
   return true;
 }
 // The 8-bit one is a plain function (a null pointer still finds it); the 16-bit one is its twin.
-inline bool acquire(Planes &out, const uint8_t *rgba, int w, int h, uint32_t need,
+inline bool acquire(Planes &out, const uint8_t *rgba, uint64_t serial, int w, int h, uint32_t need,
                     const std::atomic<uint64_t> *latest, uint64_t gen)
 {
-  return acquireT<uint8_t>(out, rgba, w, h, need, latest, gen);
+  return acquireT<uint8_t>(out, rgba, serial, w, h, need, latest, gen);
 }
-inline bool acquire(Planes &out, const uint16_t *rgba, int w, int h, uint32_t need,
+inline bool acquire(Planes &out, const uint16_t *rgba, uint64_t serial, int w, int h, uint32_t need,
                     const std::atomic<uint64_t> *latest, uint64_t gen)
 {
-  return acquireT<uint16_t>(out, rgba, w, h, need, latest, gen);
+  return acquireT<uint16_t>(out, rgba, serial, w, h, need, latest, gen);
 }
 
 // ---- applying ----

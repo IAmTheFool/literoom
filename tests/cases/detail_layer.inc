@@ -113,26 +113,34 @@ TEST_CASE("detail_layer: cache", "[detail_layer]")
   using namespace detail_layer;
   cache().clear();
   Img img = makeImg(64, 64, pattern);
-  auto a = cache().get(img.data(), 64, 64, Texture, nullptr, 0);
-  auto b = cache().get(img.data(), 64, 64, Texture, nullptr, 0);
+  const uint64_t sn = nextImageSerial();
+  auto a = cache().get(img.data(), sn, 64, 64, Texture, nullptr, 0);
+  auto b = cache().get(img.data(), sn, 64, 64, Texture, nullptr, 0);
   CHECK((a && a == b)); // second request is a hit: the very same plane
-  auto c = cache().get(img.data(), 64, 64, Clarity, nullptr, 0);
+  auto c = cache().get(img.data(), sn, 64, 64, Clarity, nullptr, 0);
   CHECK((c && c != a));
   CHECK(cache().size() == 2);
 
-  // Same address, different picture (what happens when a buffer is freed and
-  // reallocated): the fingerprint must tell them apart.
+  // Same address, same size, another serial = another picture (a buffer that was freed and
+  // reallocated, or edited in place and touch()ed): the old plane is not served.
   for (size_t i = 0; i < img.size(); ++i)
     img[i] = static_cast<uint8_t>(img[i] ^ 0x55);
-  auto d = cache().get(img.data(), 64, 64, Texture, nullptr, 0);
+  const uint64_t sn2 = nextImageSerial();
+  auto d = cache().get(img.data(), sn2, 64, 64, Texture, nullptr, 0);
   CHECK((d && d != a));
+  // The serial alone says which picture it is: no pixel is read to find a plane, so the same
+  // serial gives the old plane back even though the pixels changed. That is what touch() is for.
+  CHECK(cache().get(img.data(), sn, 64, 64, Texture, nullptr, 0) == a);
+  // A different size is a different plane even under one serial.
+  auto e = cache().get(img.data(), sn, 64, 32, Texture, nullptr, 0);
+  CHECK((e && e != a && e->size() == 64u * 32u));
 
   // Cancelled build: null, and nothing is cached.
   cache().clear();
   std::atomic<uint64_t> latest{2};
-  CHECK(!cache().get(img.data(), 64, 64, Texture, &latest, 1));
+  CHECK(!cache().get(img.data(), sn, 64, 64, Texture, &latest, 1));
   CHECK(cache().size() == 0);
-  CHECK(cache().get(img.data(), 64, 64, Texture, &latest, 2));
+  CHECK(cache().get(img.data(), sn, 64, 64, Texture, &latest, 2));
   CHECK(cache().size() == 1);
 }
 
@@ -144,7 +152,7 @@ TEST_CASE("detail_layer: cacheEvicts", "[detail_layer]")
   for (int i = 0; i < 12; ++i)
     imgs.push_back(makeImg(32 + i, 32, pattern));
   for (auto &im : imgs)
-    CHECK(cache().get(im.data(), static_cast<int>(im.size() / 4 / 32), 32,
+    CHECK(cache().get(im.data(), nextImageSerial(), static_cast<int>(im.size() / 4 / 32), 32,
                       Texture, nullptr, 0));
   CHECK(cache().size() <= 9); // entry cap; the newest is always kept
   cache().clear();
@@ -158,10 +166,11 @@ TEST_CASE("detail_layer: addPixels", "[detail_layer]")
   const int w = 80, h = 20;
   const Img src = makeImg(w, h, [](int x, int, int) -> uint8_t
                           { return x < 40 ? 60 : 180; });
+  const uint64_t sn = nextImageSerial();
   auto run = [&](float tex, float cla, float shp)
   {
     Planes pl;
-    CHECK(acquire(pl, src.data(), w, h, gainsFromValues(tex, cla, shp).need(),
+    CHECK(acquire(pl, src.data(), sn, w, h, gainsFromValues(tex, cla, shp).need(),
                   nullptr, 0));
     Img dst = src;
     addPixels(pl, gainsFromValues(tex, cla, shp), src.data(), dst.data(),
@@ -216,7 +225,7 @@ TEST_CASE("detail_layer: clarityLeavesEndsAlone", "[detail_layer]")
                           { return x < 40 ? 250 : 255; });
   Planes pl;
   const Gains g = gainsFromValues(0, 100, 0);
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   Img dst = src;
   addPixels(pl, g, src.data(), dst.data(), static_cast<size_t>(w) * h, 0);
   int maxChange = 0;
@@ -231,12 +240,13 @@ TEST_CASE("detail_layer: threads", "[detail_layer][threaded]")
   using namespace detail_layer;
   cache().clear();
   const Img img = makeImg(300, 200, pattern);
+  const uint64_t sn = nextImageSerial();
   std::vector<std::thread> ts;
   std::vector<Cache::PlanePtr> got(8);
   for (int t = 0; t < 8; ++t)
     ts.emplace_back([&, t]
                     { got[static_cast<size_t>(t)] = cache().get(
-                          img.data(), 300, 200, t % 3, nullptr, 0); });
+                          img.data(), sn, 300, 200, t % 3, nullptr, 0); });
   for (auto &t : ts)
     t.join();
   for (int t = 0; t < 8; ++t)
@@ -280,6 +290,7 @@ TEST_CASE("detail_layer: invalidArguments", "[detail_layer]")
   using namespace detail_layer;
   cache().clear();
   const Img img = makeImg(8, 8, pattern);
+  const uint64_t sn = nextImageSerial();
   const uint8_t *none = nullptr;
   Plane p;
   CHECK(!blurLuma(none, 8, 8, 1, p, nullptr, 0));
@@ -288,20 +299,23 @@ TEST_CASE("detail_layer: invalidArguments", "[detail_layer]")
   CHECK(!blurLuma(img.data(), 8, 8, 0, p, nullptr, 0));
   CHECK(!blurLuma(img.data(), 8, 8, -3, p, nullptr, 0));
   // The cache refuses them too, and caches nothing.
-  CHECK(!cache().get(none, 8, 8, Texture, nullptr, 0));
-  CHECK(!cache().get(img.data(), 0, 8, Texture, nullptr, 0));
-  CHECK(!cache().get(img.data(), 8, 0, Texture, nullptr, 0));
-  CHECK(!cache().get(img.data(), 8, 8, -1, nullptr, 0));
-  CHECK(!cache().get(img.data(), 8, 8, kKindCount, nullptr, 0));
+  CHECK(!cache().get(none, sn, 8, 8, Texture, nullptr, 0));
+  CHECK(!cache().get(img.data(), sn, 0, 8, Texture, nullptr, 0));
+  CHECK(!cache().get(img.data(), sn, 8, 0, Texture, nullptr, 0));
+  CHECK(!cache().get(img.data(), sn, 8, 8, -1, nullptr, 0));
+  CHECK(!cache().get(img.data(), sn, 8, 8, kKindCount, nullptr, 0));
+  CHECK(cache().size() == 0);
+  // Serial 0 = "no identity": the plane is built and returned, but never stored.
+  CHECK(cache().get(img.data(), 0, 8, 8, Texture, nullptr, 0));
   CHECK(cache().size() == 0);
   // acquire(): no pixels or no size is "nothing to do" (true, planes left null), not a failure.
   Planes pl;
-  CHECK(acquire(pl, none, 8, 8, 7u, nullptr, 0));
-  CHECK(acquire(pl, img.data(), 0, 8, 7u, nullptr, 0));
-  CHECK(acquire(pl, img.data(), 8, -1, 7u, nullptr, 0));
+  CHECK(acquire(pl, none, sn, 8, 8, 7u, nullptr, 0));
+  CHECK(acquire(pl, img.data(), sn, 0, 8, 7u, nullptr, 0));
+  CHECK(acquire(pl, img.data(), sn, 8, -1, 7u, nullptr, 0));
   CHECK((!pl.p[0] && !pl.p[1] && !pl.p[2] && cache().size() == 0));
   // need = 0 builds nothing.
-  CHECK((acquire(pl, img.data(), 8, 8, 0u, nullptr, 0) && cache().size() == 0));
+  CHECK((acquire(pl, img.data(), sn, 8, 8, 0u, nullptr, 0) && cache().size() == 0));
   cache().clear();
 }
 
@@ -315,7 +329,7 @@ TEST_CASE("detail_layer: addPixelsPiecesMatchWhole", "[detail_layer]")
   const Img src = makeImg(w, h, pattern);
   const Gains g = gainsFromValues(40, -30, 50);
   Planes pl;
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   const size_t steps[] = {1, 60, 61, 300, 7, 1000}; // pieces that start and end mid-row
 
   Img whole = src, pieces = src;
@@ -360,7 +374,7 @@ TEST_CASE("detail_layer: claritySoftLimit", "[detail_layer]")
                           { return x < 40 ? 40 : 230; });
   const Gains g = gainsFromValues(0, 100, 0);
   Planes pl;
-  CHECK(acquire(pl, src.data(), w, h, g.need(), nullptr, 0));
+  CHECK(acquire(pl, src.data(), nextImageSerial(), w, h, g.need(), nullptr, 0));
   std::vector<float> dst(src.begin(), src.end());
   addPixels(pl, g, src.data(), dst.data(), static_cast<size_t>(w) * h, 0);
   const Plane &blur = *pl.p[Clarity];

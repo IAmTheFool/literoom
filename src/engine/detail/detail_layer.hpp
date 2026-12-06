@@ -337,42 +337,16 @@ inline bool blurLuma(const uint16_t *rgba, int w, int h, int r, Plane &out,
   return blurLumaT<uint16_t>(rgba, w, h, r, out, latest, gen);
 }
 
-// About 1024 samples (bytes, or 16-bit values) spread over the picture: cheap, and two different
-// pictures will almost surely differ at some sampled value. It is NOT a full hash: a
-// small edit that falls between the samples goes unnoticed, which is why the
-// Cache below assumes pixels are never edited in place.
-template <class S>
-inline uint64_t fingerprint(const S *rgba, int w, int h)
-{
-  uint64_t hash = 1469598103934665603ULL ^
-                  (static_cast<uint64_t>(static_cast<uint32_t>(w)) << 32 |
-                   static_cast<uint32_t>(h));
-  if (sizeof(S) != 1) // a 16-bit picture never shares a key with an 8-bit one
-    hash ^= static_cast<uint64_t>(sizeof(S)) * 0x9e3779b97f4a7c15ULL;
-  const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
-  if (n == 0)
-    return hash;
-  const size_t stride = (n / 1024) | 1; // odd, so every channel gets sampled
-  for (size_t i = 0; i < n; i += stride)
-  {
-    hash ^= static_cast<uint64_t>(rgba[i]);
-    hash *= 1099511628211ULL;
-  }
-  hash ^= static_cast<uint64_t>(rgba[n - 1]);
-  hash *= 1099511628211ULL;
-  return hash;
-}
-
 // Remembers blurred planes so they are built once per picture, not once per
-// render. Keyed on the picture (its pixel pointer, size and a fingerprint, so
-// a new image that happens to reuse a freed buffer's address is still told
-// apart) and the layer kind; the radius follows from size + kind. Shared by
-// the UI thread (drag preview) and the render workers, hence the mutex.
+// render. Keyed on the picture's serial (Image16::serial(), see image16.hpp), its size and the
+// layer kind; the radius follows from size + kind. Shared by the UI thread (drag preview) and
+// the render workers, hence the mutex.
 //
-// ASSUMPTION: a picture's pixels (CanvasImage or Image16) are not edited in place once it is
-// being rendered (the app builds a new image for every orient / straighten / crop).
-// An in-place edit (a retouch brush, say) would leave stale planes: call
-// clear() after one.
+// A serial names one set of pixels: a new or copied Image16 has its own, so building a new
+// picture (orient / straighten / crop) never meets another picture's planes, and an in-place
+// edit (a retouch brush, say) calls Image16::touch(), after which the old planes can no longer
+// be hit (they age out of the LRU). Nothing is sampled or hashed: the pixels are never read to
+// find a plane. Serial 0 means "no identity": the plane is built and returned but never stored.
 class Cache
 {
 public:
@@ -380,29 +354,31 @@ public:
 
   // Null when cancelled (nothing is cached then) or when the arguments are
   // invalid (no pixels, non-positive size, unknown kind). The picture is RGBA8 or 16-bit RGBA:
-  // the plane is built from whatever it is handed (see SrcTraits).
-  PlanePtr get(const uint8_t *rgba, int w, int h, int kind,
+  // the plane is built from whatever it is handed (see SrcTraits). `serial` is the picture's
+  // identity (Image16::serial()); `rgba` is only read when the plane has to be built.
+  PlanePtr get(const uint8_t *rgba, uint64_t serial, int w, int h, int kind,
                const std::atomic<uint64_t> *latest, uint64_t gen)
   {
-    return getT<uint8_t>(rgba, w, h, kind, latest, gen);
+    return getT<uint8_t>(rgba, serial, w, h, kind, latest, gen);
   }
-  PlanePtr get(const uint16_t *rgba, int w, int h, int kind,
+  PlanePtr get(const uint16_t *rgba, uint64_t serial, int w, int h, int kind,
                const std::atomic<uint64_t> *latest, uint64_t gen)
   {
-    return getT<uint16_t>(rgba, w, h, kind, latest, gen);
+    return getT<uint16_t>(rgba, serial, w, h, kind, latest, gen);
   }
 
 private:
   template <class S>
-  PlanePtr getT(const S *rgba, int w, int h, int kind,
+  PlanePtr getT(const S *rgba, uint64_t serial, int w, int h, int kind,
                 const std::atomic<uint64_t> *latest, uint64_t gen)
   {
     if (!rgba || w <= 0 || h <= 0 || kind < 0 || kind >= kKindCount)
       return nullptr;
-    const uint64_t fp = fingerprint(rgba, w, h);
+    const bool storable = serial != 0;
+    if (storable)
     {
       std::lock_guard<std::mutex> lock(m_);
-      if (Entry *e = find(rgba, w, h, kind, fp))
+      if (Entry *e = find(serial, w, h, kind))
       {
         e->used = ++tick_;
         return e->plane;
@@ -413,14 +389,16 @@ private:
     auto plane = std::make_shared<Plane>();
     if (!blurLumaT<S>(rgba, w, h, boxRadius(kind, w, h), *plane, latest, gen))
       return nullptr;
+    if (!storable)
+      return plane;
     std::lock_guard<std::mutex> lock(m_);
-    if (Entry *e = find(rgba, w, h, kind, fp))
+    if (Entry *e = find(serial, w, h, kind))
     {
       e->used = ++tick_;
       return e->plane;
     }
     bytes_ += plane->size() * sizeof(uint16_t);
-    entries_.push_back(Entry{rgba, w, h, kind, fp, plane, ++tick_});
+    entries_.push_back(Entry{serial, w, h, kind, plane, ++tick_});
     evict();
     return plane;
   }
@@ -442,20 +420,18 @@ public:
 private:
   struct Entry
   {
-    const void *rgba;
+    uint64_t serial;
     int w, h, kind;
-    uint64_t fp;
     PlanePtr plane;
     uint64_t used;
   };
   static constexpr size_t kMaxBytes = 384u * 1024u * 1024u;
   static constexpr size_t kMaxEntries = 9;
 
-  Entry *find(const void *rgba, int w, int h, int kind, uint64_t fp)
+  Entry *find(uint64_t serial, int w, int h, int kind)
   {
     for (Entry &e : entries_)
-      if (e.rgba == rgba && e.w == w && e.h == h && e.kind == kind &&
-          e.fp == fp)
+      if (e.serial == serial && e.w == w && e.h == h && e.kind == kind)
         return &e;
     return nullptr;
   }
@@ -529,11 +505,12 @@ struct Planes
   Cache::PlanePtr p[kKindCount];
 };
 
-// Fetches the planes in `need` for the picture at `rgba`. False = cancelled.
+// Fetches the planes in `need` for the picture with pixels `rgba` and identity `serial`
+// (Image16::serial()). False = cancelled.
 // (No pixels or a non-positive size means there is nothing to do: true, with
 // the planes left null.)
 template <class S>
-inline bool acquireT(Planes &out, const S *rgba, int w, int h, unsigned need,
+inline bool acquireT(Planes &out, const S *rgba, uint64_t serial, int w, int h, unsigned need,
                      const std::atomic<uint64_t> *latest, uint64_t gen)
 {
   if (!rgba || w <= 0 || h <= 0)
@@ -541,21 +518,21 @@ inline bool acquireT(Planes &out, const S *rgba, int w, int h, unsigned need,
   for (int k = 0; k < kKindCount; ++k)
     if ((need >> k) & 1u)
     {
-      out.p[k] = cache().get(rgba, w, h, k, latest, gen);
+      out.p[k] = cache().get(rgba, serial, w, h, k, latest, gen);
       if (!out.p[k])
         return false;
     }
   return true;
 }
-inline bool acquire(Planes &out, const uint8_t *rgba, int w, int h, unsigned need,
+inline bool acquire(Planes &out, const uint8_t *rgba, uint64_t serial, int w, int h, unsigned need,
                     const std::atomic<uint64_t> *latest, uint64_t gen)
 {
-  return acquireT<uint8_t>(out, rgba, w, h, need, latest, gen);
+  return acquireT<uint8_t>(out, rgba, serial, w, h, need, latest, gen);
 }
-inline bool acquire(Planes &out, const uint16_t *rgba, int w, int h, unsigned need,
+inline bool acquire(Planes &out, const uint16_t *rgba, uint64_t serial, int w, int h, unsigned need,
                     const std::atomic<uint64_t> *latest, uint64_t gen)
 {
-  return acquireT<uint16_t>(out, rgba, w, h, need, latest, gen);
+  return acquireT<uint16_t>(out, rgba, serial, w, h, need, latest, gen);
 }
 
 // Stores one channel of a finished pixel: a byte gets the value clamped to 0..255 and rounded

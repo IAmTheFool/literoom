@@ -9,6 +9,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <set>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace image16_cases
@@ -87,5 +90,62 @@ TEST_CASE("image16: image16", "[image16]")
   CHECK((neg.width == 0 && neg.height == 4 && neg.pixels.empty() && neg.empty()));
   const Image16 neg2(4, -1);
   CHECK((neg2.empty() && neg2.pixels.empty()));
+}
+
+// The serial is the picture's identity for the plane caches (detail_layer::Cache,
+// neighbor_fx::Store): one per set of pixels, never 0, never repeated.
+TEST_CASE("image16: serial", "[image16]")
+{
+  const Image16 a(4, 4), b(4, 4), none;
+  CHECK((a.serial() != 0 && b.serial() != 0 && none.serial() != 0));
+  CHECK((a.serial() != b.serial() && a.serial() != none.serial()));
+  CHECK(a.serial() == a.serial()); // reading it changes nothing
+
+  // A copy is another picture: it may be edited on its own.
+  Image16 c = a;
+  CHECK((c.serial() != a.serial() && c.pixels == a.pixels));
+  Image16 d(2, 2);
+  const uint64_t dOld = d.serial();
+  d = a;
+  CHECK((d.serial() != dOld && d.serial() != a.serial() && d.serial() != c.serial() && d.pixels == a.pixels));
+
+  // A move hands the serial over with the buffer (cached planes stay valid); the moved-from
+  // picture gets a new one, so refilling it cannot reach the old picture's planes.
+  Image16 m(4, 4);
+  const uint64_t ms = m.serial();
+  Image16 n = std::move(m);
+  CHECK((n.serial() == ms && m.serial() != ms && m.serial() != 0));
+  Image16 e;
+  e = std::move(n);
+  CHECK((e.serial() == ms && n.serial() != ms && n.serial() != 0));
+
+  // touch() = "my pixels changed in place": a new serial, the pixels untouched.
+  const std::vector<uint16_t> before = e.pixels;
+  e.touch();
+  CHECK((e.serial() > ms && e.pixels == before));
+
+  // Serials only go up, and threads never get the same one.
+  bool up = true;
+  uint64_t last = nextImageSerial();
+  for (int i = 0; i < 1000; ++i)
+  {
+    const uint64_t s = nextImageSerial();
+    up = up && s > last;
+    last = s;
+  }
+  CHECK(up);
+  std::vector<std::vector<uint64_t>> got(4);
+  std::vector<std::thread> ts;
+  for (size_t t = 0; t < got.size(); ++t)
+    ts.emplace_back([&got, t]
+                    {
+      for (int i = 0; i < 2000; ++i)
+        got[t].push_back(nextImageSerial()); });
+  for (auto &t : ts)
+    t.join();
+  std::set<uint64_t> all;
+  for (const auto &v : got)
+    all.insert(v.begin(), v.end());
+  CHECK(all.size() == 4u * 2000u);
 }
 } // namespace image16_cases

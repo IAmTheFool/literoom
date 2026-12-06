@@ -90,15 +90,20 @@ The small numeric helpers used everywhere: a smoothstep, the rounding rules from
 
 Why 16 bits and not float for storage: a 24 MP picture is 192 MB at 16 bits and 384 MB as float, and the editor keeps several stages of it (original, oriented, rotated, source). 16 bits holds everything a 16-bit PNG or a 12-14 bit RAW can say; the passes themselves compute in float, a block of rows at a time (`render_core.hpp`).
 
-**Depends on:** `pixel_math.hpp` (`u16ToLevels`, `toU8Clamped`, `toU16Clamped`). No UI. **Test:** `cases/image16.inc`.
+**Depends on:** `pixel_math.hpp` (`u16ToLevels`, `toU8Clamped`, `toU16Clamped`). No UI. **Test:** `cases/image16.inc` (the serial rules too).
 
 **Types**
 
-- `struct Image16 { int width = 0, height = 0; std::vector<uint16_t> pixels; }`: R, G, B, A interleaved, **straight** (not premultiplied) alpha, row-major, no padding; the same layout as `CanvasImage` with `uint16_t` samples. Alpha is 16-bit too (0 = transparent, 65535 = opaque). `pixels.size()` is `width * height * 4`.
+- `struct Image16 { int width = 0, height = 0; std::vector<uint16_t> pixels; /* + a private serial */ }`: R, G, B, A interleaved, **straight** (not premultiplied) alpha, row-major, no padding; the same layout as `CanvasImage` with `uint16_t` samples. Alpha is 16-bit too (0 = transparent, 65535 = opaque). `pixels.size()` is `width * height * 4`.
   - `Image16()`: empty. `Image16(int w, int h)`: a zero-filled (transparent black) picture; a negative `w` or `h` counts as 0.
   - `bool empty() const`: true when `width <= 0 || height <= 0`. `size_t pixelCount() const`: `width * height`.
+  - `uint64_t serial() const`: the picture's identity for the plane caches (`detail_layer::Cache`, `neighbor_fx::Store`). Never 0. A new `Image16` gets a new serial and so does a **copy** (copy construction and copy assignment); a **move** hands the serial over together with the buffer (the cached planes are still right for it) and the moved-from picture gets a new one.
+  - `void touch()`: gives the picture a new serial. **Call it after changing `pixels` in place** (a retouch tool), once per edit and before the next render; the planes cached for the old pixels are then never used again (they age out of the LRU). Not needed after building a new picture or editing a copy.
+- `class ImageSerial`: the member that implements the copy / move rules above (`value()`, `renew()`); `Image16` is its only user.
 
 **Functions**
+
+**`inline uint64_t nextImageSerial() noexcept`**: the next serial: 1, 2, 3, ..., never repeated, never 0 (0 means "no identity" to the caches). Thread safe (a relaxed atomic counter). Not the same thing as the editor's `state.imageSerial`, which counts opened photos.
 
 **`inline uint16_t widen8(uint8_t v)`**: `v * 257`, which spreads 0..255 over 0..65535 exactly (255 × 257 = 65535).
 
@@ -876,13 +881,10 @@ Texture, Clarity and Sharpness, which share one idea, the **detail layer**: `det
 - Returns: true on success. False if `rgba` is null, a size is non-positive, `r < 1`, or it was cancelled; `out` is then garbage.
 - Details: luma × `kFix` (16 for 8-bit, 64 for 16-bit sources), then 3 horizontal passes, then 3 vertical passes.
 
-**`template <class S> inline uint64_t fingerprint(const S *rgba, int w, int h)`** (S = `uint8_t` or `uint16_t`; the sample size is mixed in, so a 16-bit picture never shares a key with an 8-bit one)
-- Returns: a 64-bit FNV-1a hash seeded with the size, over about 1024 samples (bytes, or 16-bit values) spread across the picture plus the last one. **Not a full hash**: a small edit between the samples goes unnoticed, which is why the cache assumes pixels are never edited in place.
-
 **`class Cache`** (shared by the UI thread and render workers; internally locked)
 - `using PlanePtr = std::shared_ptr<const Plane>`.
-- `PlanePtr get(const uint8_t *rgba, ...)` / `get(const uint16_t *rgba, ...)` (`int w, int h, int kind, const std::atomic<uint64_t> *latest, uint64_t gen`): the plane for this picture and layer, built if absent (from the source at its own precision). Returns **null** if cancelled (nothing is cached then) or if an argument is invalid (null pixels, non-positive size, kind outside 0..2). The key is pixel pointer + size + kind + fingerprint. The blur runs outside the lock; two threads may rarely build the same plane and one wins.
-- `void clear()`: drops everything. Call it after any in-place edit of pixels.
+- `PlanePtr get(const uint8_t *rgba, uint64_t serial, ...)` / `get(const uint16_t *rgba, uint64_t serial, ...)` (`int w, int h, int kind, const std::atomic<uint64_t> *latest, uint64_t gen`): the plane for this picture and layer, built if absent (from the source at its own precision). `serial` is the picture's identity (`Image16::serial()`); `rgba` is only read when the plane has to be built. Returns **null** if cancelled (nothing is cached then) or if an argument is invalid (null pixels, non-positive size, kind outside 0..2). The key is serial + size + kind: **no pixel is read to find a plane**, so the same serial always gives the same plane, and an edit in place must give the picture a new serial (`Image16::touch()`). **Serial 0** means "no identity": the plane is built and returned but never stored. The blur runs outside the lock; two threads may rarely build the same plane and one wins.
+- `void clear()`: drops everything. No longer needed after an in-place edit (`touch()` does it for that one picture); the tests use it to start from empty caches.
 - `size_t size() const`: number of cached planes.
 - Limits: 9 entries and 384 MiB. The least recently used are evicted, never the newest. A plane still held by a render stays alive through its `shared_ptr`.
 
@@ -892,7 +894,7 @@ Texture, Clarity and Sharpness, which share one idea, the **detail layer**: `det
 - Inputs: slider values; texture and clarity -100..100, sharpness 0..100. Each is clamped; NaN/infinity count as 0.
 - Returns: `g = value/100 × kGain[kind]`. Always finite.
 
-**`inline bool acquire(Planes &out, const uint8_t *rgba, int w, int h, unsigned need, const std::atomic<uint64_t> *latest, uint64_t gen)`** and its twin with `const uint16_t *rgba` (both are one-line wrappers of `template <class S> acquireT`)
+**`inline bool acquire(Planes &out, const uint8_t *rgba, uint64_t serial, int w, int h, unsigned need, const std::atomic<uint64_t> *latest, uint64_t gen)`** and its twin with `const uint16_t *rgba` (both are one-line wrappers of `template <class S> acquireT`)
 - Inputs: `need` is the bitmask from `Gains::need()`. Fills `out.p[k]` for each requested layer from the cache.
 - Returns: false if cancelled. Returns **true** with the planes left null if `rgba` is null or a size is non-positive (nothing to do).
 
@@ -948,7 +950,7 @@ Dehaze, noise reduction (luminance and color) and Blur, built on the same idea a
 - `struct Map { int w, h, ch = 1; float scale = 1; float aux = 0; float fix = 16; std::vector<uint16_t> v; }`: a small multi-channel map at reduced resolution. Values are stored × `fix` (16 for an 8-bit source, 64 for a 16-bit one; 4 or 6 fractional bits), so a value in levels is `v / fix`. `scale` = reduced px per source px; `aux` holds the estimated airlight `A` for a veil map. `using MapPtr = std::shared_ptr<const Map>`.
 - `template <class T> class Store`: a keyed, byte-capped LRU cache for any plane type (`Ptr` = `std::shared_ptr<const T>`).
   - `Store(size_t maxBytes, size_t maxEntries)`.
-  - `template <class S, class Build> Ptr get(const S *rgba, int w, int h, int kind, Build &&build)` (`S` = `uint8_t` or `uint16_t`): returns the cached item or builds it. `build` is a callable returning `std::shared_ptr<T>` or null if cancelled; a cancelled build is never cached. Key = pixel pointer + size + `detail_layer::fingerprint` + `kind`. The build runs outside the lock.
+  - `template <class Build> Ptr get(uint64_t serial, int w, int h, int kind, Build &&build)`: returns the cached item or builds it. `build` is a callable returning `std::shared_ptr<T>` or null if cancelled (it captures the source pixels itself); a cancelled build is never cached. Key = `serial` (`Image16::serial()`) + size + `kind`; nothing is read from the pixels. Serial 0 = no identity: the item is built and returned, never stored. The build runs outside the lock.
   - `void clear()`, `size_t size() const`. Eviction drops the least recently used, never the newest.
 - `struct Gains`: slider values as multipliers.
 
@@ -999,7 +1001,7 @@ With `detail_layer`'s own cache (384 MiB) the worst case is about 700 MB of cach
 **`inline Gains gainsFromValues(float texture, float clarity, float sharpness, float dehaze = 0, float noiseLuma = 0, float noiseColor = 0, float blur = 0)`**
 - Inputs are UI values: texture, clarity, dehaze in -100..100; the rest 0..100. Each is clamped and NaN/infinity count as 0, so every gain is finite. Returns the `Gains` (values divided by 100; the three detail values go through `dl::gainsFromValues`).
 
-**`inline bool acquire(Planes &out, const uint8_t *rgba, int w, int h, uint32_t need, const std::atomic<uint64_t> *latest, uint64_t gen)`** and its twin with `const uint16_t *rgba` (both call `template <class S> acquireT`; the 8-bit one is a plain function so a null pointer still finds it)
+**`inline bool acquire(Planes &out, const uint8_t *rgba, uint64_t serial, int w, int h, uint32_t need, const std::atomic<uint64_t> *latest, uint64_t gen)`** and its twin with `const uint16_t *rgba` (both call `template <class S> acquireT`; the 8-bit one is a plain function so a null pointer still finds it)
 - Fetches (or builds, the first time) the planes in `need`. Returns false if cancelled. With null pixels or a non-positive size it returns **true** and leaves the planes null.
 
 **`inline uint8_t toU8(float v)`**: the `toU8Clamped` rule without `std::` calls (NaN → 0, over 255 → 255, otherwise `v + 0.5` truncated).
@@ -1655,11 +1657,11 @@ For a picture that started as 8-bit the result is the old result up to the round
 **`template <class SrcImg, class OutImg> inline std::shared_ptr<OutImg> renderPipeline(const SrcImg &src, const RenderParams &rp, const std::atomic<uint64_t> *latest, uint64_t gen)`**
 - Inputs: `SrcImg` is `CanvasImage` or `Image16`; `OutImg` is what is produced (`CanvasImage` for the screen, `Image16` for a 16-bit export). `src` is **never modified**. `latest` / `gen`: the usual cancellation pair (`latest` may be null).
 - Returns: a new `W × H` picture, or **null if cancelled** (between blocks, or while building the neighbor planes). An empty source, or one whose `pixels` is shorter than `W * H * 4`, returns an empty / zero-filled picture of the same size, not null.
-- The neighbor effects read the source itself, at its own precision (RGBA8 or 16-bit, `SrcTraits`). Their planes are cached per buffer address, so a source that lives as long as a slider drag keeps them cached.
+- The neighbor effects read the source itself, at its own precision (RGBA8 or 16-bit, `SrcTraits`). Their planes are cached under the source's serial (`Image16::serial()`), so a source that lives as long as a slider drag keeps them cached.
 - Order per block of 128 rows: load samples to levels (`samplesToLevels`) → tone (float tables `rp.toneF`, else `rp.luts` through `applyByteLuts`; skipped when `rp.toneF->identity`; with no float tables the byte tables are **always** applied, even if they are the identity) → color pass (`applyColorPassF` then `clampRgb`, only if `rp.color.active`) → neighbor effects (`neighbor_fx::apply`, if `rp.fx.any()`) → each mask (`applyMaskToBlock`) → Vignette and Grain (`film_fx::applyF`, if any; global only, on the finished pixel) → round once into the output (`levelsToSamples`).
 - How it works:
   - Masks are resolved against **this** image's size (`prepareComposite`), so preview and full-size renders agree. Vignette and Grain likewise (`film_fx::prepare`), and are handed the index of a block's first pixel (`off / 4`), so a block gives the same pixels as the whole picture in one go.
-  - Neighbor planes for the global effects **and every mask** are acquired once up front, from the source itself, only if some effect needs planes (`fxNeed != 0`). A negative Dehaze needs no planes but still gets the source pointer, which is why the pointer is set whenever any effect is in use.
+  - Neighbor planes for the global effects **and every mask** are acquired once up front, from the source itself, only if some effect needs planes (`fxNeed != 0`). A negative Dehaze needs no planes but still gets the source pointer, which is why the pointer is set whenever any effect is in use. The planes are cached under `src.serial()`.
   - One float buffer of up to 128 rows is reused for every block.
 
 **Entry points** (global, not in `render_core`)

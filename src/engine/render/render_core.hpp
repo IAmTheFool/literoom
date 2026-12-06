@@ -173,7 +173,7 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
 // Image16 only); `OutImg` is what is produced
 // (CanvasImage for the screen, Image16 for a 16-bit export). `src` is never
 // modified. The neighbor effects read the source itself (their planes are
-// cached per buffer address, so a source that lives as long as the slider drag
+// cached under the source's serial, so a source that lives as long as the slider drag
 // keeps them cached).
 //
 // `latest` / `gen`: when `latest` is given it is re-read before every block,
@@ -226,7 +226,7 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
   {
     ref = src.pixels.data();
     if (fxNeed != 0 &&
-        !neighbor_fx::acquire(fxPlanes, ref, W, H, fxNeed, latest, gen))
+        !neighbor_fx::acquire(fxPlanes, ref, src.serial(), W, H, fxNeed, latest, gen))
       return nullptr;
   }
 
