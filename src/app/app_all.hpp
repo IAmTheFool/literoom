@@ -16,9 +16,9 @@
 #include "app/app.hpp"                    // App: owns state, workers, controller
 #include "app/canvas/canvas_view.hpp"     // ViewGeo, paintViewBars
 #include "app/controller/controller.hpp"  // controller, pumpFrame()
-#include "app/runtime/saved_edits.hpp"    // sidecarPath, pictureLabel
-#include "app/runtime/startup_checks.hpp" // verifyAdjustmentSpecs
-#include "app/runtime/workers.hpp"        // Workers
+#include "app/services/saved_edits.hpp"    // sidecarPath, pictureLabel
+#include "app/services/startup_checks.hpp" // verifyAdjustmentSpecs
+#include "app/services/workers.hpp"        // Workers
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // applyClickCursors
 

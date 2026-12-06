@@ -196,8 +196,8 @@ inline View buildCenterColumn(App &app) {
         return app.controller.library.shown() ? Display::Flex : Display::None;
       });
   filmstrip.onPaint = [&app](CanvasContext &ctx) {
-    app.controller.library.setFilmViewWidth(ctx.width()); // paintFilmstrip only reads
-    paintFilmstrip(app.state, ctx);
+    app.controller.library.setFilmViewWidth(ctx.width()); // paintFilmstrip only reads state
+    paintFilmstrip(app.state, app.runtime, ctx);
   };
   filmstrip.style.cursor = Cursor::Pointer;
   filmstrip.canvasDamage = app.state.library.film.damage.shared();

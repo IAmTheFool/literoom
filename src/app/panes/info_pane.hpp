@@ -12,7 +12,7 @@
 #include "app/constants/theme.hpp"       // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor.currentPhotoInfo,
                                          // currentColorTag
-#include "app/runtime/saved_edits.hpp"   // pictureLabel
+#include "app/services/saved_edits.hpp"   // pictureLabel
 #include "app/state/state.hpp"
 #include "engine/io/exif.hpp" // exif::describeCamera, describeExposure,
                               // describeFocalLength

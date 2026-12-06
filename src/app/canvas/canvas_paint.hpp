@@ -19,7 +19,7 @@
 #include "app/canvas/crop_overlay.hpp"  // paintCropOverlay
 #include "app/masks/masks.hpp"         // maskToolActive
 #include "app/masks/mask_overlays.hpp" // paintMaskOverlay
-#include "app/runtime/preview.hpp"   // showPreview
+#include "app/services/preview.hpp"   // showPreview
 
 // Red/blue clipping warning over the edited picture. The overlay image is
 // in document space (stretched to docW x docH like the preview), so it

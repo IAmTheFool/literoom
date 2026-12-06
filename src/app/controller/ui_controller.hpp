@@ -14,8 +14,9 @@
 #include "app/constants/activity.hpp" // kColorGradingActivity, kInfoActivity, kNoActivity
 #include "app/constants/layout.hpp" // kDividerW, kGradePaneW, kHistTriHitPx, kMaxMaskPanelW,
                                     // kMaxSidebarW, kMinMaskPanelW, kMinSidebarW
-#include "app/runtime/preview.hpp"     // showPreview
-#include "app/runtime/workers.hpp"     // Workers
+#include "app/services/status_fn.hpp"  // StatusFn
+#include "app/services/preview.hpp"     // showPreview
+#include "app/services/workers.hpp"     // Workers
 #include "app/state/state.hpp" // State
 #include "engine/color/color_mix.hpp" // MixChan
 #include "engine/color/curves.hpp"    // CurveChannel
@@ -82,8 +83,9 @@ public:
   void toggleMaximized() { state_.ui.maximized = !state_.ui.maximized; }
 
   // ---------------- Status line ----------------
-  // The one-line message in the status bar. The other controllers and the
-  // runtime helpers reach these through the UiController they were given.
+  // The one-line message in the status bar. The other controllers reach these
+  // through the UiController they were given; the helpers in app/services/ get
+  // statusSink() instead, so they never name UiController.
 
   // Shows `msg` in the status bar. Kept to one short line: newlines (library
   // error strings sometimes have them) become spaces, and long text is cut on
@@ -106,6 +108,13 @@ public:
   void clearStatus() {
     state_.ui.statusMsg.clear();
     state_.ui.statusIsError = false;
+  }
+  // setStatus as a callback, for the app/services/ helpers (syncBusy,
+  // noteLutProblem). It captures `this`, so it must not outlive this controller.
+  StatusFn statusSink() {
+    return [this](std::string msg, bool isError) {
+      setStatus(std::move(msg), isError);
+    };
   }
 
   // ---------------- Pane tabs ----------------

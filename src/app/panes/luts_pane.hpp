@@ -14,8 +14,8 @@
 #include "app/constants/pane_sizes.hpp"  // kLutRows
 #include "app/constants/theme.hpp"       // kColorTextDark, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.look
-#include "app/masks/mask_widgets.hpp"    // buildLutRow
-#include "app/runtime/lut_queries.hpp"   // state.lut.rows, lutCurrentText
+#include "app/widgets/list_rows.hpp"    // buildLutRow
+#include "app/services/lut_queries.hpp"   // state.lut.rows, lutCurrentText
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton
 #include "engine/core/adjustments.hpp" // AdjId

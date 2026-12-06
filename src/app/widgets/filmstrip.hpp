@@ -21,6 +21,7 @@
 #include "engine/core/limits.hpp" // kFilmThumbH, kFilmThumbW
 #include "app/shared/film_list.hpp" // kFilm*, VcMap, filmListFolder, filmBarItems, starsText, ...
 #include "app/state/state.hpp"
+#include "app/state/ui_runtime.hpp" // UiRuntime::filmTex
 #include "engine/io/file_utils.hpp"     // baseName, fsPath, u8ToString, listImageFiles
 #include "engine/io/photo_meta.hpp"     // PhotoMeta, PhotoFlag, MetaFilter, kMaxRating, kLabelCount
 #include "engine/io/virtual_copy.hpp"   // listVirtualCopies, vcPath, vcImageOf
@@ -48,26 +49,37 @@ inline constexpr std::array<Color, kLabelCount> kLabelColors = {
 // the open picture's own is refreshed with its edits). Every thumbnail keeps
 // its own GPU copy across repaints. drawImage has ONE cache slot per canvas,
 // so drawing a row of thumbnails with it re-uploaded every visible one on
-// every repaint (scroll, hover, selection). thumbTexOf holds the source image
+// every repaint (scroll, hover, selection). The copies live in
+// UiRuntime::filmTex, keyed by e.path; PictureTex::of holds the source image
 // so its address cannot be reused while it is compared. Null if there is no
-// thumbnail or the texture could not be made.
-inline const std::shared_ptr<CanvasTexture> &filmThumbTexture(const FilmEntry &e) {
-  if (e.thumbTexOf != e.thumb) {
-    e.thumbTex.reset();
-    e.thumbTexOf = e.thumb;
+// thumbnail or the texture could not be made. UI thread only.
+inline const std::shared_ptr<CanvasTexture> &filmThumbTexture(UiRuntime &rt,
+                                                              const FilmEntry &e) {
+  PictureTex &pt = rt.filmTex[e.path];
+  if (pt.of != e.thumb) {
+    pt.tex.reset();
+    pt.of = e.thumb;
     if (e.thumb && e.thumb->width > 0 && e.thumb->height > 0) {
       auto t = std::make_shared<CanvasTexture>(e.thumb->width, e.thumb->height);
       if (t->update(0, 0, *e.thumb))
-        e.thumbTex = std::move(t);
+        pt.tex = std::move(t);
     }
   }
-  return e.thumbTex;
+  return pt.tex;
 }
 
-inline void paintFilmstrip(State &state, CanvasContext &ctx) {
-  // Only reads: the strip's width and the scroll clamp are set by
+// Reads `state` and only touches `rt` to keep the thumbnails' textures.
+inline void paintFilmstrip(const State &state, UiRuntime &rt, CanvasContext &ctx) {
+  // The strip's width and the scroll clamp are set by
   // LibraryController::setFilmViewWidth, which the canvas calls just before.
   const FilmStrip &f = state.library.film;
+  // Textures of another folder (or of entries that were removed) are dropped
+  // here; a strip with nothing in it holds none.
+  if (f.files.empty() || rt.filmTexFolder != f.folder ||
+      rt.filmTex.size() > 2 * f.files.size() + 64) {
+    rt.filmTex.clear();
+    rt.filmTexFolder = f.folder;
+  }
   const float W = ctx.width();
   ctx.setFillColor(kColorRootBg);
   ctx.fillRect(0, 0, W, kFilmH);
@@ -183,7 +195,7 @@ inline void paintFilmstrip(State &state, CanvasContext &ctx) {
     if (e.thumb) {
       const float x = bx + (kFilmThumbW - e.thumb->width) / 2.0f;
       const float y = by + (kFilmThumbH - e.thumb->height) / 2.0f;
-      if (const auto &tex = filmThumbTexture(e))
+      if (const auto &tex = filmThumbTexture(rt, e))
         ctx.drawTexture(tex, std::floor(x), std::floor(y));
       else
         ctx.drawImage(*e.thumb, std::floor(x), std::floor(y)); // fallback

@@ -15,7 +15,7 @@
 //             deleteSelectedPreset, copySettings, pasteSettings
 //   LUTs      refreshLuts, pollLutPreviews, applyLutRow, removeLut,
 //             setLutAmount, importLutPaths, importLuts   (the rows and the
-//             preview bookkeeping are app/runtime/lut_queries.hpp)
+//             preview bookkeeping are app/services/lut_queries.hpp)
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
@@ -34,12 +34,12 @@
 #include "app/constants/pane_sizes.hpp" // kLutRows
 #include "app/controller/editor_controller.hpp" // EditorController
 #include "app/shared/curve_geom.hpp"           // curveActiveCurve, curveFromLocal, curveHit
-#include "app/runtime/lut_queries.hpp"           // lutPreviewsCurrent,
+#include "app/services/lut_queries.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
-#include "app/runtime/saved_edits.hpp"         // pictureLabel
+#include "app/services/saved_edits.hpp"         // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"         // State (state.lut)
-#include "app/runtime/workers.hpp"             // Workers (.lutPreview)
+#include "app/services/workers.hpp"             // Workers (.lutPreview)
 #include "engine/color/color_grade.hpp"       // ColorGrade
 #include "engine/color/lut3d.hpp"             // LutRef
 #include "engine/core/adjustments.hpp"        // AdjId

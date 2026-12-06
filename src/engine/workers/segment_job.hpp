@@ -1,7 +1,7 @@
 // engine/workers/segment_job.hpp - object segmentation: the SAM engine and the job.
 //
 // The model, which backend is in use and which picture the encoder holds are
-// one SamEngine object, owned by `Workers` (app/runtime/workers.hpp) and
+// one SamEngine object, owned by `Workers` (app/services/workers.hpp) and
 // borrowed by the segment worker's job function, so there is exactly one, it
 // has an owner, and it is destroyed after the worker thread that uses it has
 // been joined. The UI-thread glue (collectSegmentJob) is MaskController.

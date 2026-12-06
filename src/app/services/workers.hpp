@@ -1,4 +1,4 @@
-// app/runtime/workers.hpp - every background worker of the editor, owned in one place.
+// app/services/workers.hpp - every background worker of the editor, owned in one place.
 //
 // There is exactly one Workers per App (app/app.hpp), so each worker has one
 // thread, one queue and one "busy" answer however many files include this
@@ -7,7 +7,7 @@
 // is in the controllers.
 //
 // State must not depend on workers, so anything that needs both (for example
-// showPreview, app/runtime/preview.hpp) lives in app/runtime/.
+// showPreview, app/services/preview.hpp) lives in app/services/.
 #pragma once
 #include <functional>
 #include <string>

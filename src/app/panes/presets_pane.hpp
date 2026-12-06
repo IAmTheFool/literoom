@@ -15,7 +15,7 @@
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
                                    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.look
-#include "app/masks/mask_widgets.hpp"    // buildPresetRow
+#include "app/widgets/list_rows.hpp"    // buildPresetRow
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // sidebarButton, registerTextField
 #include "engine/io/preset.hpp"    // presetDir

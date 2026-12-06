@@ -20,11 +20,11 @@
 #include "app/shared/film_list.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
                                // filmBarItems, FilmBarItem, VcMap,
                                // filmListFolder, filmPushWithCopies
-#include "app/runtime/saved_edits.hpp" // sidecarPath
+#include "app/services/saved_edits.hpp" // sidecarPath
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp" // State
-#include "app/runtime/sync_busy.hpp"   // syncBusy
-#include "app/runtime/workers.hpp"     // Workers (.thumb, .decode)
+#include "app/services/sync_busy.hpp"   // syncBusy
+#include "app/services/workers.hpp"     // Workers (.thumb, .decode)
 #include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
                                // fileExtLower, naturalLess
 #include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
@@ -210,7 +210,7 @@ public:
 
   // File > Open Folder: lists the folder and opens its first picture.
   void openFolder() {
-    if (syncBusy(workers_, ui_))
+    if (syncBusy(workers_, ui_.statusSink()))
       return;
     auto dir = openFolderPicker("Open Folder");
     if (!dir)
@@ -226,7 +226,7 @@ public:
   // File > Open: one or several pictures; the strip becomes exactly what was
   // picked.
   void openImages() {
-    if (syncBusy(workers_, ui_))
+    if (syncBusy(workers_, ui_.statusSink()))
       return;
     auto paths = openFilesPicker(
         "Open Images",
@@ -264,7 +264,7 @@ public:
   void openIndex(int i) {
     FilmStrip &f = film();
     if (i < 0 || static_cast<size_t>(i) >= f.files.size() || i == f.target ||
-        state_.editor.dragging || syncBusy(workers_, ui_))
+        state_.editor.dragging || syncBusy(workers_, ui_.statusSink()))
       return;
     f.target = i;
     if (f.filter.active())
@@ -563,7 +563,7 @@ public:
   void createVirtualCopy() {
     FilmStrip &f = state_.library.film;
     if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
-        syncBusy(workers_, ui_))
+        syncBusy(workers_, ui_.statusSink()))
       return;
     const std::string real = vcImageOf(state_.editor.imagePath);
     std::vector<int> used;
@@ -615,7 +615,7 @@ public:
   void deleteVirtualCopy() {
     FilmStrip &f = state_.library.film;
     if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
-        syncBusy(workers_, ui_))
+        syncBusy(workers_, ui_.statusSink()))
       return;
     const int n = vcCopyOf(state_.editor.imagePath);
     if (n == 0) {

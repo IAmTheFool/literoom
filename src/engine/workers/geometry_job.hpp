@@ -5,7 +5,7 @@
 //
 // This part is pure (no editor state); the UI-thread glue (collectGeometryJob,
 // adoptGeometryBundle, ...) is EditorController. The one GeometryWorker lives in
-// `Workers` (app/runtime/workers.hpp).
+// `Workers` (app/services/workers.hpp).
 //
 // Same thread model and cancellation contract as the render worker (a
 // generation number supersedes stale work; the running job polls it and

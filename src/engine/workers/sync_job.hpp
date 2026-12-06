@@ -18,8 +18,8 @@
 // sidecarSyncLook, with the same rules and the same refusals.
 //
 // This part is pure (no editor state). The one SyncWorker lives in `Workers`
-// (app/runtime/workers.hpp); the UI-thread glue (syncBusy in
-// app/runtime/sync_busy.hpp, syncSettings in EditorController) is in app/.
+// (app/services/workers.hpp); the UI-thread glue (syncBusy in
+// app/services/sync_busy.hpp, syncSettings in EditorController) is in app/.
 //
 // Failure handling.
 //  * A sidecar that EXISTS but can't be opened (locked, no permission) is

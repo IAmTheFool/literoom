@@ -14,7 +14,7 @@
                                    // kColorWhite
 #include "app/controller/controller.hpp" // controller.editor.setZoom
 #include "app/state/state.hpp"
-#include "app/runtime/saved_edits.hpp"  // pictureLabel
+#include "app/services/saved_edits.hpp"  // pictureLabel
 
 // Status bar: image info on the left, zoom controls on the right.
 inline View buildStatusBar(App &app) {

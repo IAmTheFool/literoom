@@ -3,7 +3,7 @@
 // The library's .cube files as rows (with their preview thumbnails) and the
 // bookkeeping of the background preview batch. State only holds data: what
 // changes it is LookController (refresh, apply, import, the per-frame poll),
-// what reads it is app/runtime/lut_queries.hpp.
+// what reads it is app/services/lut_queries.hpp.
 #pragma once
 
 #include <cstdint> // uint64_t

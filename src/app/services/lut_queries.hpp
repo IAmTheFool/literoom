@@ -1,12 +1,13 @@
-// app/runtime/lut_queries.hpp: 3D LUT list, previews and cache
+// app/services/lut_queries.hpp: 3D LUT list, previews and cache
 //
 // Read-only helpers over state.lut and the picture's LUT: where it stands in
 // the library, the pane's texts, the cache drop. What changes the rows (refresh,
 // apply, remove, import, the per-frame preview poll) is LookController
 // (controller.look).
-// It includes only UiController (for the status line), no controller that
-// depends on the editor, so EditorController can use it. Every function takes
-// the State (and UiController) it works on: nothing here reaches a global.
+// It includes no controller: the one function that speaks (noteLutProblem) takes
+// a StatusFn, so EditorController can use this header without a folder cycle.
+// Every function takes the State (and StatusFn) it works on: nothing here
+// reaches a global.
 #pragma once
 
 #include <cstddef>
@@ -26,9 +27,9 @@
 // lutDir, listLutEntries, acquireLut, importLutFile
 #include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
 
-#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/services/status_fn.hpp" // StatusFn
 #include "app/state/state.hpp"
-#include "app/runtime/workers.hpp"      // Workers (.lutPreview)
+#include "app/services/workers.hpp"      // Workers (.lutPreview)
 
 // ---------------- 3D LUTs ----------------
 // The LUTs pane (see "LUTs" in main): the library's .cube files as a list, each
@@ -61,20 +62,20 @@ inline LutStatus currentLutStatus(State &state) {
 // Says so in the status bar when the picture's LUT can't be used as it was
 // chosen: gone from the library, damaged, or a file that has changed since.
 // True if it said something.
-inline bool noteLutProblem(State &state, UiController &ui) {
+inline bool noteLutProblem(State &state, const StatusFn &status) {
   const std::string name = "\"" + state.editor.adjust.lut().name + "\"";
   switch (currentLutStatus(state)) {
   case LutStatus::Missing:
-    ui.setStatus("LUT " + name +
-                  " is not in the LUT library: the picture shows without it",
-              true);
+    status("LUT " + name +
+               " is not in the LUT library: the picture shows without it",
+           true);
     return true;
   case LutStatus::Unreadable:
-    ui.setStatus("LUT " + name + " can't be read: the picture shows without it",
-              true);
+    status("LUT " + name + " can't be read: the picture shows without it",
+           true);
     return true;
   case LutStatus::HashChanged:
-    ui.setStatus("LUT " + name + " has changed since it was chosen", false);
+    status("LUT " + name + " has changed since it was chosen", false);
     return true;
   default:
     return false;

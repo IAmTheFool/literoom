@@ -15,7 +15,7 @@
 #include "app/constants/theme.hpp" // kColorActivityBarBg, kColorDividerHover, kColorTextDark,
                                    // kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
-#include "app/masks/mask_widgets.hpp"    // buildSnapshotRow
+#include "app/widgets/list_rows.hpp"    // buildSnapshotRow
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp" // sidebarButton, registerTextField
 #include "engine/io/sidecar.hpp"   // kMaxSnapshots, kSnapshotNameMax

@@ -20,10 +20,10 @@
 #include "app/controller/editor_controller.hpp" // EditorController
                                     // (finishGeometryJob, finishFullRender,
                                     // flushSidecar)
-#include "app/runtime/saved_edits.hpp"     // pictureLabel
+#include "app/services/saved_edits.hpp"     // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"     // State
-#include "app/runtime/workers.hpp"         // Workers (.exporter)
+#include "app/services/workers.hpp"         // Workers (.exporter)
 #include "engine/core/geometry.hpp"       // Dims
 #include "engine/core/image16.hpp"        // Image16
 #include "engine/core/image16_convert.hpp" // toImageBuffer, exportPngOptions

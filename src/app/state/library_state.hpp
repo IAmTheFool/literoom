@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "liteui.hpp" // CanvasImage, CanvasTexture
+#include "liteui.hpp" // CanvasImage, DamageHandle
 
 #include "engine/io/photo_meta.hpp" // PhotoMeta, MetaFilter
 
@@ -18,10 +18,8 @@ struct FilmEntry {
   std::string path;                         // full path (UTF-8)
   std::string name;                         // file name only
   std::shared_ptr<const CanvasImage> thumb; // null until made
-  // The GPU-side copy of `thumb` that paintFilmstrip draws (see
-  // filmThumbTexture). Made lazily while painting, hence mutable.
-  mutable std::shared_ptr<CanvasTexture> thumbTex;
-  mutable std::shared_ptr<const CanvasImage> thumbTexOf; // what thumbTex shows
+  // (The GPU copy of `thumb` is not here: state is data only. It lives in
+  // UiRuntime::filmTex, keyed by `path`; see filmThumbTexture.)
   bool failed = false;   // couldn't be decoded: plain box
   bool edited = false;   // has saved edits (a sidecar file)
   bool selected = false; // in the multi-selection (Sync Settings)

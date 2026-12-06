@@ -40,7 +40,7 @@
                                      // polygonBodyHit, polygonEditPts
 #include "app/shared/mask_select.hpp"       // selMask, selectedMask, *InView, ...
 #include "app/state/state.hpp"       // State
-#include "app/runtime/workers.hpp"           // Workers (.segment)
+#include "app/services/workers.hpp"           // Workers (.segment)
 #include "engine/color/curves.hpp"          // CurvePoint(s), curveInsert, curveMovePoint,
                                      // curveRemove
 #include "engine/core/geometry.hpp"         // GeoFrame

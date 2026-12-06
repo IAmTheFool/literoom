@@ -78,7 +78,7 @@ struct FilmBarItem {
   float x = 0.0f, w = 0.0f;
 };
 
-inline std::vector<FilmBarItem> filmBarItems(State &state) {
+inline std::vector<FilmBarItem> filmBarItems(const State &state) {
   std::vector<FilmBarItem> v;
   float x = kBarPad;
   auto add = [&](FilmBarItem::Kind k, int n, float w) {

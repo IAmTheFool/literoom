@@ -7,7 +7,7 @@
 // notify callback wakes the sleeping event loop. Until the result lands the
 // previously open image stays fully usable; nothing about the editor state
 // changes until EditorController::adoptDecoded() swaps the new file in. The
-// one DecodeWorker lives in `Workers` (app/runtime/workers.hpp).
+// one DecodeWorker lives in `Workers` (app/services/workers.hpp).
 //
 // A decode already running can't be interrupted (the image libraries have no
 // cancel hook), so opening a second file queues behind it and the first

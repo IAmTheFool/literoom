@@ -383,22 +383,22 @@ static void testLutPane(App &app)
   dropLutCache(app.state);
   CHECK(currentLutStatus(app.state) == LutStatus::Missing);
   CHECK(lutCurrentText(app.state) == "LUT \"Gone\" is not in the library, so it has no effect");
-  CHECK(noteLutProblem(app.state, app.controller.ui) && app.state.ui.statusIsError && app.state.ui.statusMsg.find("is not in the LUT library") != std::string::npos);
+  CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && app.state.ui.statusIsError && app.state.ui.statusMsg.find("is not in the LUT library") != std::string::npos);
   writeText(lutPath(lib.root(), "Gone"), "LUT_3D_SIZE 2\n1 2\n");
   dropLutCache(app.state);
   CHECK(currentLutStatus(app.state) == LutStatus::Unreadable);
   CHECK(lutCurrentText(app.state).find("can't be read") != std::string::npos);
-  CHECK(noteLutProblem(app.state, app.controller.ui) && app.state.ui.statusMsg.find("can't be read") != std::string::npos);
+  CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && app.state.ui.statusMsg.find("can't be read") != std::string::npos);
   app.state.editor.adjust.setLut(LutRef{"A invert", fileHash(lutPath(lib.root(), "A invert")) + 1});
   dropLutCache(app.state);
   CHECK(currentLutStatus(app.state) == LutStatus::HashChanged);
   CHECK(lutCurrentText(app.state) == "LUT: A invert (the file has changed since it was chosen)");
-  CHECK(noteLutProblem(app.state, app.controller.ui) && !app.state.ui.statusIsError && app.state.ui.statusMsg.find("has changed since it was chosen") != std::string::npos);
+  CHECK(noteLutProblem(app.state, app.controller.ui.statusSink()) && !app.state.ui.statusIsError && app.state.ui.statusMsg.find("has changed since it was chosen") != std::string::npos);
   app.state.editor.adjust.setLut(LutRef{"A invert", 0});
   dropLutCache(app.state);
-  CHECK(currentLutStatus(app.state) == LutStatus::Ok && !noteLutProblem(app.state, app.controller.ui));
+  CHECK(currentLutStatus(app.state) == LutStatus::Ok && !noteLutProblem(app.state, app.controller.ui.statusSink()));
   app.state.editor.adjust.setLut(LutRef{});
-  CHECK(!noteLutProblem(app.state, app.controller.ui) && currentLutStatus(app.state) == LutStatus::None);
+  CHECK(!noteLutProblem(app.state, app.controller.ui.statusSink()) && currentLutStatus(app.state) == LutStatus::None);
 
   // ---- clean up ----
   app.workers.lutPreview.cancel();

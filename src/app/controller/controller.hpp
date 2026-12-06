@@ -53,7 +53,7 @@
 #include "app/controller/look_controller.hpp"
 #include "app/controller/mask_controller.hpp"
 #include "app/controller/ui_controller.hpp"
-#include "app/runtime/workers.hpp" // Workers
+#include "app/services/workers.hpp" // Workers
 #include "app/state/state.hpp"      // State
 #include "app/state/ui_runtime.hpp" // UiRuntime, DamagePoll
 

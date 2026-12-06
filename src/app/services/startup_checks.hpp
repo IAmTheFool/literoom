@@ -1,4 +1,4 @@
-// app/runtime/startup_checks.hpp: verifyAdjustmentSpecs (runs once at startup)
+// app/services/startup_checks.hpp: verifyAdjustmentSpecs (runs once at startup)
 #pragma once
 
 #include <cstddef> // size_t

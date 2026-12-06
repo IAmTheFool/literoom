@@ -37,7 +37,7 @@
 #include "app/panes/pane_helpers.hpp" // sectionLabel
 #include "app/widgets/widgets.hpp" // SliderSpec, buildSliderRow, sidebarButton,
                                    // registerTextField
-#include "app/runtime/workers.hpp" // Workers (.sam.info())
+#include "app/services/workers.hpp" // Workers (.sam.info())
 #include "engine/color/color_grade.hpp" // GradeWheel, ColorGrade, kGradeRangeCount
 #include "engine/color/color_mix.hpp" // MixChan, kMixChanCount, kMixBandCount,
                                       // mixAnyNonZero, mixChanAnyNonZero

@@ -1,6 +1,6 @@
 // app/state/ui_runtime.hpp: UI objects that are not editor data (`app.runtime`)
 //
-// The GPU copies of the pictures, the registry of name fields, and the list of
+// The GPU copies of the pictures and of the filmstrip thumbnails, the registry of name fields, and the list of
 // canvases that decide their own repaint. None of it is an edit or a picture, and some of
 // it holds GPU objects, so it is not part of `State` (which is data only). The
 // App owns the one instance and destroys it before the window goes away.
@@ -10,6 +10,8 @@
 
 #include <functional> // std::function
 #include <memory>     // std::shared_ptr, std::weak_ptr
+#include <string>     // std::string
+#include <unordered_map> // std::unordered_map
 #include <vector>     // std::vector
 
 #include "liteui.hpp" // CanvasDamage, CanvasImage, CanvasTexture, KeyEvent, TextInputState
@@ -47,6 +49,11 @@ struct UiRuntime {
   // ("source", for Before and Split) and the mid-drag preview. Each has a
   // CanvasTexture of its own, made lazily when first painted.
   PictureTex imageTex, sourceTex, previewTex;
+  // The filmstrip's thumbnails on the GPU, by FilmEntry::path (a virtual copy's
+  // path is its own). Made while painting, dropped when the folder changes (see
+  // filmThumbTexture in widgets/filmstrip.hpp).
+  std::unordered_map<std::string, PictureTex> filmTex;
+  std::string filmTexFolder; // the folder `filmTex` was made for
   std::vector<TextFieldKeys> textFields; // only ever appended to
   std::vector<DamagePoll> damagePolls;
 };

@@ -6,7 +6,7 @@
 // calls. Its only inputs are an immutable source image and a RenderParams copy;
 // its only output is the result LatestWorker parks. Because nothing here
 // defines an object, any file may include it; the one RenderWorker lives in
-// `Workers` (app/runtime/workers.hpp). The UI-thread glue (adoptFullRender,
+// `Workers` (app/services/workers.hpp). The UI-thread glue (adoptFullRender,
 // collectFullRender, ...) is EditorController.
 //
 // Stale work is handled by LatestWorker's generation number: the running render

@@ -22,13 +22,13 @@
                                     // kViewBar
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/shared/film_list.hpp"          // starsText, kLabelDisplay
-#include "app/runtime/lut_queries.hpp"         // dropLutCache, noteLutProblem,
+#include "app/services/lut_queries.hpp"         // dropLutCache, noteLutProblem,
                                     // backUpIgnoredSidecar
-#include "app/runtime/saved_edits.hpp"      // sidecarPath, pictureLabel
+#include "app/services/saved_edits.hpp"      // sidecarPath, pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/state/state.hpp"      // State
-#include "app/runtime/sync_busy.hpp"        // syncBusy
-#include "app/runtime/workers.hpp"          // Workers
+#include "app/services/sync_busy.hpp"        // syncBusy
+#include "app/services/workers.hpp"          // Workers
 #include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
 #include "engine/core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
 #include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,
@@ -1191,7 +1191,7 @@ public:
       return;
     }
     std::vector<std::string> others = library_.selectedOthers();
-    if (!others.empty() && syncBusy(workers_, ui_)) // one batch at a time; nothing changes yet
+    if (!others.empty() && syncBusy(workers_, ui_.statusSink())) // one batch at a time; nothing changes yet
       return;
     setPhotoMeta(patch.applyTo(state_.editor.meta), message);
     if (others.empty())
@@ -1240,7 +1240,7 @@ public:
 
   // Image > Sync Settings to Selected.
   void syncSettings() {
-    if (state_.editor.dragging || !state_.editor.original || syncBusy(workers_, ui_))
+    if (state_.editor.dragging || !state_.editor.original || syncBusy(workers_, ui_.statusSink()))
       return;
     SyncJob job;
     job.paths = library_.selectedOthers();
@@ -1393,7 +1393,7 @@ public:
                                            e.original->width, e.original->height);
     if (edits->dump() != sidecarNeutralEditsDump()) // a rating alone isn't "edits"
       ui_.setStatus("Restored saved edits", false);
-    noteLutProblem(state_, ui_); // a LUT the library no longer has (or has changed) is
+    noteLutProblem(state_, ui_.statusSink()); // a LUT the library no longer has (or has changed) is
                       // worth a word
   }
 
