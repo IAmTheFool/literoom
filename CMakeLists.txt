@@ -303,23 +303,29 @@ if(LITEROOM_TESTS)
     # literoom_test.cpp. Nothing to change here.
     file(GLOB LITEROOM_CASES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/cases/*.inc)
 
-    # A case file that literoom_test.cpp does not #include compiles into nothing
+    # A case file that its test program does not #include compiles into nothing
     # and its tests silently never run. Fail at configure time instead. A file
     # that is only included by another .inc goes in LITEROOM_CASE_HELPERS.
+    #   literoom_check_cases_included(<driver .cpp> <folder name> <case files...>)
+    # The driver must contain "<folder name>/<file>.inc" for every case file.
     set(LITEROOM_CASE_HELPERS "")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/literoom_test.cpp)
-    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/tests/literoom_test.cpp _lt_src)
-    foreach(_case ${LITEROOM_CASES})
-        get_filename_component(_case_name ${_case} NAME)
-        if(NOT _case_name IN_LIST LITEROOM_CASE_HELPERS)
-            string(FIND "${_lt_src}" "\"cases/${_case_name}\"" _lt_pos)
-            if(_lt_pos EQUAL -1)
-                message(SEND_ERROR
-                    "tests/cases/${_case_name} is not #included from tests/literoom_test.cpp: its tests would never run")
+    function(literoom_check_cases_included driver folder)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${driver})
+        file(READ ${driver} _src)
+        get_filename_component(_driver_name ${driver} NAME)
+        foreach(_case ${ARGN})
+            get_filename_component(_case_name ${_case} NAME)
+            if(NOT _case_name IN_LIST LITEROOM_CASE_HELPERS)
+                string(FIND "${_src}" "\"${folder}/${_case_name}\"" _pos)
+                if(_pos EQUAL -1)
+                    message(SEND_ERROR
+                        "tests/${folder}/${_case_name} is not #included from tests/${_driver_name}: its tests would never run")
+                endif()
             endif()
-        endif()
-    endforeach()
+        endforeach()
+    endfunction()
+    literoom_check_cases_included(${CMAKE_CURRENT_SOURCE_DIR}/tests/literoom_test.cpp
+                                  cases ${LITEROOM_CASES})
 
     add_executable(literoom_test tests/literoom_test.cpp ${LITEROOM_CASES})
     # Cases include headers by src-relative path ("engine/core/pixel_math.hpp") and each
@@ -345,6 +351,40 @@ if(LITEROOM_TESTS)
     catch_discover_tests(literoom_test TEST_PREFIX "literoom_"
         ADD_TAGS_AS_LABELS
         PROPERTIES ${_catch_props})
+
+    # ---- literoom_controller_test: the controllers, on a whole App with no window ----
+    # One TU (tests/controller_test.cpp) that #includes every tests/controller/*.inc,
+    # like literoom_test, but a program of its own: the app headers (app/app.hpp) are
+    # compiled into this TU only. tests/app_fixture.hpp builds the App (scripted
+    # dialogs, a temp folder, pump-until-idle). To add a test: create
+    # tests/controller/<n>.inc and #include it from controller_test.cpp.
+    # Cases that use a worker thread carry the [threaded] tag, so
+    #   ctest -L threaded --repeat until-fail:50     (and LITEROOM_TSAN) cover them.
+    file(GLOB LITEROOM_CONTROLLER_CASES CONFIGURE_DEPENDS
+         ${CMAKE_CURRENT_SOURCE_DIR}/tests/controller/*.inc)
+    literoom_check_cases_included(${CMAKE_CURRENT_SOURCE_DIR}/tests/controller_test.cpp
+                                  controller ${LITEROOM_CONTROLLER_CASES})
+
+    add_executable(literoom_controller_test tests/controller_test.cpp
+                   tests/app_fixture.hpp ${LITEROOM_CONTROLLER_CASES})
+    target_include_directories(literoom_controller_test PRIVATE ${LITEROOM_SRC}
+                                                                ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_compile_features(literoom_controller_test PRIVATE cxx_std_23)
+    target_link_libraries(literoom_controller_test PRIVATE Catch2::Catch2WithMain liteui::liteui Threads::Threads)
+    if(MSVC)
+        target_compile_options(literoom_controller_test PRIVATE /utf-8 /bigobj)
+    endif()
+
+    set(_controller_env "")
+    literoom_enable_sanitizers(literoom_controller_test _controller_env NO_LEAK_CHECK)
+
+    set(_controller_props TIMEOUT 120)
+    if(_controller_env)
+        list(APPEND _controller_props ENVIRONMENT "${_controller_env}")
+    endif()
+    catch_discover_tests(literoom_controller_test TEST_PREFIX "literoom_"
+        ADD_TAGS_AS_LABELS
+        PROPERTIES ${_controller_props})
 
     # ---- Golden render test: the refactoring safety net (not Catch2) ----
     # Own executable: compiles src/main.cpp itself (main() renamed) and has its

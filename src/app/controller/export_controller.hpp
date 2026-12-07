@@ -9,12 +9,11 @@
 #include <utility>   // std::move
 #include <vector>    // std::vector
 
-#include "liteui.hpp" // openFolderPicker, saveFilePicker
-
 #include "app/controller/editor_controller.hpp" // EditorController
                                     // (flushSidecar)
 #include "app/services/saved_edits.hpp"     // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/platform/dialogs.hpp"       // Dialogs
 #include "app/state/state.hpp"     // State
 #include "app/services/lut_queries.hpp"     // resolveCurrentLut
 #include "app/services/workers.hpp"         // Workers (.exporter)
@@ -32,8 +31,9 @@ public:
   // before a batch (the single export works from memory). (Controller builds it
   // after `editor`.)
   ExportController(State &state, Workers &workers, EditorController &editor,
-                   UiController &ui)
-      : state_(state), workers_(workers), editor_(editor), ui_(ui) {}
+                   UiController &ui, Dialogs &dialogs)
+      : state_(state), workers_(workers), editor_(editor), ui_(ui),
+        dialogs_(dialogs) {}
 
   // ---------------- Format ----------------
   // The pane's three buttons. State keeps this as two bools (`jpeg`, `png16`)
@@ -151,7 +151,7 @@ public:
           true);
       return;
     }
-    auto dir = openFolderPicker("Export to Folder");
+    auto dir = dialogs_.openFolder("Export to Folder");
     if (!dir)
       return;       // user cancelled
     editor_.flushSidecar(); // the open picture's latest edits must be on disk
@@ -249,11 +249,11 @@ public:
     const bool wantJpeg = state_.exportCfg.jpeg;
     auto path =
         wantJpeg
-            ? saveFilePicker(
+            ? dialogs_.saveFile(
                   "Export as JPEG", stem + "-edit.jpg",
                   {{"JPEG Image", "*.jpg;*.jpeg"}, {"PNG Image", "*.png"}},
                   "jpg")
-            : saveFilePicker(
+            : dialogs_.saveFile(
                   state_.exportCfg.png16 ? "Export as PNG (16-bit)"
                                         : "Export as PNG",
                   stem + "-edit.png",
@@ -315,6 +315,7 @@ private:
   Workers &workers_;
   EditorController &editor_;
   UiController &ui_;
+  Dialogs &dialogs_;
 
   static constexpr int kJpegQualityMin = 1;
   static constexpr int kJpegQualityMax = 100;

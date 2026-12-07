@@ -25,7 +25,10 @@
 // Controllers hold no picture data of their own (that is `state`); the only
 // thing they keep is the export run record. Each one is handed the `State` and
 // `Workers` it works on (and the UiController it reports through) by its
-// constructor and reaches nothing by global name. The links between them:
+// constructor and reaches nothing by global name. The three that open a native
+// dialog (library: Open / Open Folder, exporter: Export, look: Import LUTs)
+// are also handed the `Dialogs` to ask (app/platform/dialogs.hpp), never LiteUI's
+// pickers by name, so a test can answer them from a script. The links between them:
 // `ui` is built first and every other controller reports through it (status
 // line, selection drops); `editor` is built with `library`; `exporter`, `look`
 // and `mask` with `editor`. The other direction (the library asking the editor
@@ -65,6 +68,7 @@
 #include "app/controller/look_controller.hpp"
 #include "app/controller/mask_controller.hpp"
 #include "app/controller/ui_controller.hpp"
+#include "app/platform/dialogs.hpp"     // Dialogs
 #include "app/services/workers.hpp" // Workers
 #include "app/state/state.hpp"      // State
 #include "app/state/ui_runtime.hpp" // UiRuntime, DamagePoll
@@ -92,12 +96,12 @@ struct Controller {
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one) and to save the open picture's edits before a
   // virtual copy is made from them; these are the only links in that direction.
-  Controller(State &state, Workers &workers)
+  Controller(State &state, Workers &workers, Dialogs &dialogs)
       : ui(state, workers),
-        library(state, workers, ui),
+        library(state, workers, ui, dialogs),
         editor(state, workers, library, ui),
-        exporter(state, workers, editor, ui),
-        look(state, workers, editor, ui),
+        exporter(state, workers, editor, ui, dialogs),
+        look(state, workers, editor, ui, dialogs),
         mask(state, workers, editor, ui),
         cropTool(state, editor),
         wbTool(editor),

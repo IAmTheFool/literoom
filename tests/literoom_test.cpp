@@ -29,6 +29,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/color_tag.inc"
 #include "cases/crop_geom.inc"
 #include "cases/curves.inc"
+#include "cases/dialogs.inc"
 #include "cases/detail_layer.inc"
 #include "cases/exif.inc"
 #include "cases/export_render.inc"

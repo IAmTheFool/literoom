@@ -27,8 +27,6 @@
 #include <utility>    // std::move
 #include <vector>     // std::vector
 
-#include "liteui.hpp"                    // openFilesPicker
-
 #include "app/constants/activity.hpp" // kLutsActivity
 #include "app/constants/layout.hpp" // kPresetRows
 #include "app/constants/pane_sizes.hpp" // kLutRows
@@ -38,6 +36,7 @@
                                        // dropLutCache, lutReason
 #include "app/services/saved_edits.hpp"         // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/platform/dialogs.hpp"       // Dialogs
 #include "app/state/state.hpp"         // State (state.lut)
 #include "app/services/workers.hpp"             // Workers (.lutPreview)
 #include "engine/color/color_grade.hpp"       // ColorGrade
@@ -56,8 +55,9 @@
 class LookController {
 public:
   LookController(State &state, Workers &workers, EditorController &editor,
-                 UiController &ui)
-      : state_(state), workers_(workers), editor_(editor), ui_(ui) {}
+                 UiController &ui, Dialogs &dialogs)
+      : state_(state), workers_(workers), editor_(editor), ui_(ui),
+        dialogs_(dialogs) {}
 
   // ---------------- Tone curve (canvas side) ----------------
 
@@ -468,7 +468,7 @@ public:
   }
 
   void importLuts() {
-    importLutPaths(openFilesPicker(
+    importLutPaths(dialogs_.openFiles(
         "Import LUTs", {{"3D LUTs", "*.cube"}, {"All Files", "*.*"}}));
   }
 
@@ -477,6 +477,7 @@ private:
   Workers &workers_;
   EditorController &editor_;
   UiController &ui_;
+  Dialogs &dialogs_;
 
   // Call after a change made by the LUTs pane itself (`wasCurrent` =
   // lutPreviewsCurrent(state_) just before it): the previews do not depend on it, so

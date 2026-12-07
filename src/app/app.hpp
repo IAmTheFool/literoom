@@ -8,6 +8,9 @@
 //   runtime     the UI objects that are not data: GPU textures, name fields,
 //               the canvases that poll for damage (state/ui_runtime.hpp)
 //   workers     the eight background threads
+//   dialogs     the native open / save / folder pickers the controllers ask
+//               (app/platform/dialogs.hpp); LiteUI's by default, a test's own
+//               (or CancelDialogs) when one is passed in
 //   controller  everything that changes `state`; holds references to the three
 //               above
 //
@@ -30,9 +33,12 @@
 #pragma once
 
 #include <functional> // std::function
-#include <memory>     // std::make_shared, std::shared_ptr
+#include <memory>     // std::make_shared, std::make_unique, std::shared_ptr,
+                       // std::unique_ptr
+#include <utility>    // std::move
 
 #include "app/controller/controller.hpp" // Controller
+#include "app/platform/dialogs.hpp"       // Dialogs, LiteUiDialogs
 #include "app/services/workers.hpp"       // Workers
 #include "app/state/state.hpp"           // State
 #include "app/state/ui_runtime.hpp"      // UiRuntime
@@ -41,9 +47,15 @@ struct App {
   State state;
   UiRuntime runtime;
   Workers workers;
-  Controller controller{state, workers};
+  // Before `controller`, which holds a reference to it.
+  std::unique_ptr<Dialogs> dialogs;
+  Controller controller;
 
-  App() = default;
+  // The real pickers unless the caller passes its own (a test's scripted
+  // Dialogs, or CancelDialogs). A null pointer is read as "the real ones".
+  explicit App(std::unique_ptr<Dialogs> d = std::make_unique<LiteUiDialogs>())
+      : dialogs(d ? std::move(d) : std::make_unique<LiteUiDialogs>()),
+        controller(state, workers, *dialogs) {}
   App(const App &) = delete; // the parts hold references to each other
   App &operator=(const App &) = delete;
 };

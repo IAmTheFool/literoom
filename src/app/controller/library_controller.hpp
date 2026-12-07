@@ -14,14 +14,14 @@
 #include <utility>   // std::move
 #include <vector>    // std::vector
 
-#include "liteui.hpp" // KeyModifiers, openFolderPicker, openFilesPicker,
-                      // CanvasImage
+#include "liteui.hpp" // KeyModifiers, CanvasImage
 
 #include "app/shared/film_list.hpp"   // kFilmBarH, kFilmCellW, kFilmMaxFiles,
                                // filmBarItems, FilmBarItem, VcMap,
                                // filmListFolder, filmPushWithCopies
 #include "app/services/saved_edits.hpp" // sidecarPath
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
+#include "app/platform/dialogs.hpp"       // Dialogs
 #include "app/state/state.hpp" // State
 #include "app/services/sync_busy.hpp"   // syncBusy
 #include "app/services/workers.hpp"     // Workers (.thumb, .decode)
@@ -37,8 +37,9 @@
 
 class LibraryController {
 public:
-  LibraryController(State &state, Workers &workers, UiController &ui)
-      : state_(state), workers_(workers), ui_(ui) {}
+  LibraryController(State &state, Workers &workers, UiController &ui,
+                    Dialogs &dialogs)
+      : state_(state), workers_(workers), ui_(ui), dialogs_(dialogs) {}
 
   // Who swaps a decoded picture into the editor. Set once at startup (see
   // controller.hpp).
@@ -212,7 +213,7 @@ public:
   void openFolder() {
     if (syncBusy(workers_, ui_.statusSink()))
       return;
-    auto dir = openFolderPicker("Open Folder");
+    auto dir = dialogs_.openFolder("Open Folder");
     if (!dir)
       return; // user cancelled
     if (!adoptFolder(*dir)) {
@@ -228,7 +229,7 @@ public:
   void openImages() {
     if (syncBusy(workers_, ui_.statusSink()))
       return;
-    auto paths = openFilesPicker(
+    auto paths = dialogs_.openFiles(
         "Open Images",
         {{"Images", "*.png;*.jpg;*.jpeg"}, {"All Files", "*.*"}});
     if (paths.empty())
@@ -655,6 +656,7 @@ private:
   State &state_;
   Workers &workers_;
   UiController &ui_;
+  Dialogs &dialogs_;
 
   AdoptHandler adopt_;
   FlushHandler flush_;
