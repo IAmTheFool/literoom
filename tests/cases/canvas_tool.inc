@@ -115,7 +115,7 @@ TEST_CASE("canvas_tool: tools are engaged only with a picture, the picker only w
   ui.selectActivity(kMasksActivity);
   CHECK_FALSE(app.controller.maskTool.engaged());
 
-  app.state.editor.image = std::make_shared<CanvasImage>(8, 8);
+  app.state.editor.chain.image = std::make_shared<CanvasImage>(8, 8);
   ui.selectActivity(kCropActivity);
   CHECK(app.controller.cropTool.engaged());
   ui.selectActivity(kMasksActivity);
@@ -129,13 +129,12 @@ TEST_CASE("canvas_tool: tools are engaged only with a picture, the picker only w
 TEST_CASE("canvas_tool: the white-balance picker is the tool only while armed, and leaving Adjust disarms it", "[canvas_tool]")
 {
   App app;
-  app.state.editor.image = std::make_shared<CanvasImage>(8, 8);
-  EditorController &editor = app.controller.editor;
+  app.state.editor.chain.image = std::make_shared<CanvasImage>(8, 8);
   UiController &ui = app.controller.ui;
 
   // Arming from another tab (the W key) opens Adjust and makes the picker the tool.
   ui.selectActivity(kCropActivity);
-  editor.toggleWbPicker();
+  app.controller.picker.toggleWbPicker();
   CHECK(app.state.ui.activeActivity == kAdjustActivity);
   CHECK(ui.activeTool() == &app.controller.wbTool);
   CHECK(app.state.editor.wbPicking);
@@ -149,7 +148,7 @@ TEST_CASE("canvas_tool: the white-balance picker is the tool only while armed, a
   CHECK_FALSE(app.controller.wbTool.engaged());
 
   // Closing the sidebar disarms it too.
-  editor.toggleWbPicker();
+  app.controller.picker.toggleWbPicker();
   CHECK(app.controller.wbTool.engaged());
   ui.selectActivity(kAdjustActivity); // second click on the open tab: sidebar closes
   CHECK(ui.activeTool() == nullptr);

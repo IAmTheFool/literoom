@@ -13,7 +13,7 @@
 //
 // All coordinates are canvas-local screen px in the PICTURE's frame (the view's
 // scroll and margin already taken off, see EditorController::viewLocal); divide
-// by state.editor.zoom for picture pixels. UI thread only, like `state`.
+// by state.editor.view.zoom for picture pixels. UI thread only, like `state`.
 #pragma once
 
 #include "liteui.hpp"               // CanvasContext, Cursor
@@ -46,7 +46,7 @@ public:
   // The cursor over the canvas while the tool is engaged.
   virtual Cursor cursor() const { return Cursor::Crosshair; }
 
-  // Paints the tool's overlay. `ctx` is already scaled by state.editor.zoom
+  // Paints the tool's overlay. `ctx` is already scaled by state.editor.view.zoom
   // (picture pixels). Reads state, writes nothing: whatever it draws that has to
   // be derived first belongs in the prepare stage (see prepareFrame()).
   virtual void paintOverlay(const State & /*state*/, CanvasContext & /*ctx*/) const {}

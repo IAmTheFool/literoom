@@ -15,7 +15,7 @@
 
 // ---- The canvas view: where the picture sits inside the canvas ----
 // The picture is state.editor.docWidth() x docHeight() image pixels shown at
-// state.editor.zoom logical units per pixel, with kViewPad of margin all round. If it
+// state.editor.view.zoom logical units per pixel, with kViewPad of margin all round. If it
 // fits an axis it is centered there; otherwise that axis scrolls.
 inline constexpr float kViewPad = 24.0f;
 inline constexpr float kViewBar = kScrollbarThickness;

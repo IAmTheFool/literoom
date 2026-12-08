@@ -270,8 +270,8 @@ public:
   // canvas painters read them.
   void computeHistogram() {
     UiState::Analysis &a = state_.ui.analysis;
-    const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.previewImage.get()
-                                           : state_.editor.image.get();
+    const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.previewImage.get()
+                                           : state_.editor.chain.image.get();
     const histogram::Counts c = histogram::compute(img);
     a.histR = c.r;
     a.histG = c.g;
@@ -298,7 +298,7 @@ public:
 
   // J: both on, or both off if either is currently on.
   void toggleClipping() {
-    if (!state_.editor.image)
+    if (!state_.editor.chain.image)
       return;
     const bool on = !(state_.ui.analysis.clipShadowsOn ||
                       state_.ui.analysis.clipHighlightsOn);
@@ -308,7 +308,7 @@ public:
   // Shift+J: switch between classic red/blue and per-channel colors. If no
   // overlay is on yet, turn both on so the key always shows something.
   void toggleChannelClipping() {
-    if (!state_.editor.image)
+    if (!state_.editor.chain.image)
       return;
     UiState::Analysis &a = state_.ui.analysis;
     a.clipPerChannel = !a.clipPerChannel;
@@ -323,7 +323,7 @@ public:
   // picture for the new view and bumps histVersion, so the canvas repaints; its
   // height follows scopeKind (see where the canvas is built).
   void cycleScope() {
-    if (!state_.editor.image)
+    if (!state_.editor.chain.image)
       return;
     state_.ui.analysis.scopeKind = scopes::nextKind(state_.ui.analysis.scopeKind);
     computeHistogram();
@@ -335,7 +335,7 @@ public:
   // the view. Does nothing without a picture. (The click's menu closing and
   // stopPropagation stay in the view.)
   void clickHistogram(float lx, float ly) {
-    if (!state_.editor.image)
+    if (!state_.editor.chain.image)
       return;
     const UiState::Analysis &a = state_.ui.analysis;
     if (ly <= kHistTriHitPx && lx <= kHistTriHitPx)
@@ -361,24 +361,24 @@ public:
   // left half of Split), else the edited image / mid-drag preview. (lx, ly) is
   // the pointer in canvas pixels.
   bool hoverSample(float lx, float ly) {
-    if (state_.editor.dragging)
+    if (state_.editor.chain.dragging)
       return false; // a drag is running: leave the readout alone
     const float docW = state_.editor.docWidth(), docH = state_.editor.docHeight();
-    if (!state_.editor.image || docW <= 0.0f || docH <= 0.0f ||
-        state_.editor.zoom <= 0.0f)
+    if (!state_.editor.chain.image || docW <= 0.0f || docH <= 0.0f ||
+        state_.editor.view.zoom <= 0.0f)
       return hoverClear();
-    const float dx = lx / state_.editor.zoom, dy = ly / state_.editor.zoom;
+    const float dx = lx / state_.editor.view.zoom, dy = ly / state_.editor.view.zoom;
     if (dx < 0.0f || dy < 0.0f || dx >= docW || dy >= docH)
       return hoverClear();
     const bool before =
-        state_.editor.compare == CompareMode::Before ||
-        (state_.editor.compare == CompareMode::Split &&
-         dx < docW * state_.editor.splitPos);
+        state_.editor.view.compare == CompareMode::Before ||
+        (state_.editor.view.compare == CompareMode::Split &&
+         dx < docW * state_.editor.view.splitPos);
     // The pixel under the pointer as bytes: the shown picture is 8-bit; the
     // "Before" side is `source` (16-bit), read at the nearest byte.
     uint8_t px[4];
-    if (before && state_.editor.source) {
-      const Image16 &src = *state_.editor.source;
+    if (before && state_.editor.chain.source) {
+      const Image16 &src = *state_.editor.chain.source;
       if (src.width <= 0 || src.height <= 0)
         return hoverClear();
       const int ix = std::clamp(static_cast<int>(dx / docW * src.width), 0,
@@ -390,8 +390,8 @@ public:
       for (int c = 0; c < 4; ++c)
         px[c] = narrow16(q[c]);
     } else {
-      const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.previewImage.get()
-                                             : state_.editor.image.get();
+      const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.previewImage.get()
+                                             : state_.editor.chain.image.get();
       if (!img || img->width <= 0 || img->height <= 0)
         return hoverClear();
       const int ix = std::clamp(static_cast<int>(dx / docW * img->width), 0,

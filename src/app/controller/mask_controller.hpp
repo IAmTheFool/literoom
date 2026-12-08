@@ -10,7 +10,7 @@
 // mask_curve_geom, mask_sampling, mask_ctl); the painters (mask_overlays,
 // brush_tool, mask_curve) are UI and are not included here.
 //
-// The picture is EditorController's (editor_: drag preview, refreshImage); the
+// The picture is PictureChain's (chain_: drag preview, refreshImage); the
 // shell's menus are UiController's (ui_.closeMenus).
 //
 // Thread model: UI thread only, like `state`.
@@ -30,7 +30,8 @@
 #include <vector>     // std::vector
 
 #include "app/constants/layout.hpp" // kMaskHitPx
-#include "app/controller/editor_controller.hpp" // EditorController
+#include "app/controller/crop_controller.hpp"   // cropToolActive
+#include "app/controller/picture_chain.hpp"      // PictureChain
 #include "app/controller/ui_controller.hpp"     // UiController
 #include "app/shared/mask_shapes.hpp"       // radialGeom, linearGeom, rectGeom, *Hit, brushPinHit
 #include "app/shared/mask_sampling.hpp"     // samplePreMaskColor, sameOwner, makeLumTintBase
@@ -56,9 +57,9 @@
 
 class MaskController {
 public:
-  MaskController(State &state, Workers &workers, EditorController &editor,
+  MaskController(State &state, Workers &workers, PictureChain &chain,
                  UiController &ui)
-      : state_(state), workers_(workers), editor_(editor), ui_(ui) {}
+      : state_(state), workers_(workers), chain_(chain), ui_(ui) {}
 
   // Picks the overlay color. The cached tint bitmaps carry the old color, so they
   // are dropped here; the prepare stage rebuilds them (refreshOverlayCaches()).
@@ -183,8 +184,8 @@ public:
 
   void refreshOverlayCaches() {
     // The same condition paintCanvas() uses to paint the mask overlay.
-    if (!maskToolActive(state_) || editor_.cropToolActive() ||
-        state_.editor.compare != CompareMode::Off)
+    if (!maskToolActive(state_) || cropToolActive(state_) ||
+        state_.editor.view.compare != CompareMode::Off)
       return;
     const OverlayTint kind = overlayTintKind(state_);
     if (kind == OverlayTint::None)
@@ -247,7 +248,7 @@ public:
     if (i < 0)
       return;
     maskEdit(i, fn, -1);
-    editor_.refreshImage();
+    chain_.refreshImage();
     state_.editor.invalidate();
   }
 
@@ -283,7 +284,7 @@ public:
     state_.editor.adjust.setMasks(ms, -1);
     selectMask(i + 1);
     state_.editor.mask.part = 0;
-    editor_.refreshImage();
+    chain_.refreshImage();
     state_.editor.invalidate();
   }
 
@@ -298,7 +299,7 @@ public:
     std::swap(ms[static_cast<size_t>(i)], ms[static_cast<size_t>(j)]);
     state_.editor.adjust.setMasks(ms, -1);
     selectMask(j);
-    editor_.refreshImage();
+    chain_.refreshImage();
     state_.editor.invalidate();
   }
 
@@ -348,7 +349,7 @@ public:
     state_.editor.adjust.setMasks(ms, -1);
     state_.editor.mask.part = static_cast<int>(m.parts.size()) - 1;
     state_.editor.maskShowTint = true;
-    editor_.refreshImage();
+    chain_.refreshImage();
     state_.editor.invalidate();
 
     if (t == MaskType::Object)
@@ -380,15 +381,15 @@ public:
   }
 
   // A drag on the canvas or a mask slider ended: leave the low-res preview and
-  // ask for one full-resolution render (EditorController::endDrag, as LookController::endGradeDrag).
+  // ask for one full-resolution render (PictureChain::endDrag, as LookController::endGradeDrag).
   void maskEndDrag() {
     state_.editor.mask.drag = MaskUi::Drag::None;
     state_.editor.adjust.endMaskEdit();
-    editor_.endDrag();
+    chain_.endDrag();
   }
 
   void maskCurvePress(float lx, float ly) {
-    if (!state_.editor.original || !selectedMask(state_))
+    if (!state_.editor.chain.original || !selectedMask(state_))
       return;
     CurvePoints pts = maskCurveCopy(state_);
     int hit = mcHit(pts, lx, ly);
@@ -405,14 +406,14 @@ public:
       if (hit < 0)
         return;
       maskCurveCommit(pts, true); // the drag that follows folds into this step
-      state_.editor.adjustDirty = true;
+      state_.editor.chain.adjustDirty = true;
     }
     state_.ui.maskPane.curveActive = hit;
     state_.ui.maskPane.curveUiDirty = true;
   }
 
   void maskCurveDrag(float lx, float ly) {
-    if (state_.ui.maskPane.curveActive < 0 || !state_.editor.original || !selectedMask(state_))
+    if (state_.ui.maskPane.curveActive < 0 || !state_.editor.chain.original || !selectedMask(state_))
       return;
     CurvePoints pts = maskCurveCopy(state_);
     if (state_.ui.maskPane.curveActive >= static_cast<int>(pts.size()))
@@ -424,25 +425,25 @@ public:
     if (pts == before)
       return;
     maskCurveCommit(pts, true);
-    editor_.beginDrag(false); // switches recompute+paint to the preview
+    chain_.beginDrag(false); // switches recompute+paint to the preview
                                         // path
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   void maskCurveEnd() {
     state_.ui.maskPane.curveActive = -1;
     state_.ui.maskPane.curveUiDirty = true;
     state_.editor.adjust.endMaskEdit();
-    editor_.endDrag(); // leave preview mode: one full-resolution recompute
+    chain_.endDrag(); // leave preview mode: one full-resolution recompute
   }
 
   void maskCurveRightPress(float lx, float ly) {
-    if (!state_.editor.original || !selectedMask(state_))
+    if (!state_.editor.chain.original || !selectedMask(state_))
       return;
     CurvePoints pts = maskCurveCopy(state_);
     if (curveRemove(pts, mcHit(pts, lx, ly))) {
       maskCurveCommit(pts, false);
-      state_.editor.adjustDirty = true;
+      state_.editor.chain.adjustDirty = true;
     }
   }
 
@@ -452,7 +453,7 @@ public:
     state_.editor.mask.drag = MaskUi::Drag::None;
     const MaskSet &ms = state_.editor.adjust.masks();
     const GeoFrame frame = state_.editor.adjust.geoFrame();
-    const float px = lx / state_.editor.zoom, py = ly / state_.editor.zoom;
+    const float px = lx / state_.editor.view.zoom, py = ly / state_.editor.view.zoom;
     const int sel = selMask(state_);
     const int selP = selPart(state_);
     const int nMasks = static_cast<int>(ms.size());
@@ -582,7 +583,7 @@ public:
     if (i < 0)
       return;
     const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
-    const float px = lx / state_.editor.zoom, py = ly / state_.editor.zoom;
+    const float px = lx / state_.editor.view.zoom, py = ly / state_.editor.view.zoom;
     const MaskUi::Drag d = state_.editor.mask.drag;
     if (d == MaskUi::Drag::Paint) {
       brushDragTo(px, py);
@@ -654,9 +655,9 @@ public:
         : d == MaskUi::Drag::ResizeY ? kMaskCtlResizeY
         : d == MaskUi::Drag::LinEnd  ? kMaskCtlLinEnd
                                      : kMaskCtlLinStart);
-    editor_.beginDrag(false); // recompute on the cheap preview path while
+    chain_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
     state_.editor.invalidate(); // the overlay follows the pointer
   }
 
@@ -675,7 +676,7 @@ public:
                                     state_.editor.adjust.geoFrame());
     if (!view)
       return;
-    const float px = lx / state_.editor.zoom, py = ly / state_.editor.zoom;
+    const float px = lx / state_.editor.view.zoom, py = ly / state_.editor.view.zoom;
     const int vi = polyVertexAt(state_, polyDocPts(state_, *view), px, py);
     if (vi < 0)
       return;
@@ -708,9 +709,9 @@ public:
   // The "Set test map" button's selection (not a segmenter): pixels brighter than
   // the picture's mean.
   std::shared_ptr<const ObjectMap> makeTestObjectMap() {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return nullptr;
-    const Image16 &im = *state_.editor.original;
+    const Image16 &im = *state_.editor.chain.original;
     const int k = std::max(
         1, (std::max(im.width, im.height) + kObjectMapEdge - 1) / kObjectMapEdge);
     const int w = std::max(1, im.width / k), h = std::max(1, im.height / k);
@@ -755,16 +756,16 @@ public:
   // right click adds the opposite kind; clicking an existing dot removes it.
   void objectPress(float lx, float ly, bool rightClick) {
     ui_.closeMenus();
-    if (!maskToolActive(state_) || !selectedIsObject(state_) || !state_.editor.original)
+    if (!maskToolActive(state_) || !selectedIsObject(state_) || !state_.editor.chain.original)
       return;
     const int mask = selMask(state_), part = selPart(state_);
     const GeoFrame frame = state_.editor.adjust.geoFrame();
     const float W = state_.editor.docWidth(), H = state_.editor.docHeight();
-    const float px = lx / state_.editor.zoom, py = ly / state_.editor.zoom;
+    const float px = lx / state_.editor.view.zoom, py = ly / state_.editor.view.zoom;
     std::vector<ObjectPrompt> prompts = objectCurrentPrompts(state_, mask, part);
 
     // Existing dot under the pointer -> remove it.
-    const float tol = kMaskHitPx / state_.editor.zoom;
+    const float tol = kMaskHitPx / state_.editor.view.zoom;
     bool removed = false;
     for (size_t k = 0; k < prompts.size(); ++k) {
       double sx, sy;
@@ -793,7 +794,7 @@ public:
       return;
     }
     SegmentRequest req;
-    req.image = state_.editor.original;
+    req.image = state_.editor.chain.original;
     req.imageKey = state_.editor.imageSerial;
     req.prompts = prompts;
     req.maskIdx = mask;
@@ -808,7 +809,7 @@ public:
   }
 
   void addMask(MaskType t) {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     MaskSet ms = state_.editor.adjust.masks();
     if (ms.size() >= kMaxMasks) {
@@ -841,14 +842,14 @@ public:
     selectMask(std::min(i, static_cast<int>(ms.size()) - 1),
                /*force=*/true); // the next mask slid into index i
     state_.editor.mask.part = 0;
-    editor_.refreshImage();
+    chain_.refreshImage();
     state_.editor.invalidate();
   }
 
 private:
   State &state_;
   Workers &workers_;
-  EditorController &editor_;
+  PictureChain &chain_;
   UiController &ui_;
 
   // ---- Overlay cache steps: each compares its key and rebuilds only on a miss.
@@ -857,7 +858,7 @@ private:
 
   // The small stand-in for `source` the luminosity tints are computed on.
   std::shared_ptr<Image16> refreshLumBase() {
-    const std::shared_ptr<Image16> src = state_.editor.source;
+    const std::shared_ptr<Image16> src = state_.editor.chain.source;
     MaskUi &u = state_.editor.mask;
     if (!src || src->width <= 0 || src->height <= 0)
       return nullptr;
@@ -890,8 +891,8 @@ private:
   void refreshLumTint(const LuminosityShape &s, bool invert, int sel) {
     MaskUi &u = state_.editor.mask;
     if (u.lumTint && u.lumSel == sel && u.lumInvert == invert && u.lumShape == s &&
-        sameOwner(u.lumKeyImage, state_.editor.image) &&
-        sameOwner(u.lumKeyPreview, state_.editor.previewImage))
+        sameOwner(u.lumKeyImage, state_.editor.chain.image) &&
+        sameOwner(u.lumKeyPreview, state_.editor.chain.previewImage))
       return;
     const auto base = refreshLumBase();
     u.lumTint = base ? buildLumTint(state_, *base, s, invert, sel) : nullptr;
@@ -900,8 +901,8 @@ private:
     u.lumShape = s;
     u.lumInvert = invert;
     u.lumSel = sel;
-    u.lumKeyImage = state_.editor.image;
-    u.lumKeyPreview = state_.editor.previewImage;
+    u.lumKeyImage = state_.editor.chain.image;
+    u.lumKeyPreview = state_.editor.chain.previewImage;
   }
 
   // Cached on the parts in their in-view form.
@@ -910,8 +911,8 @@ private:
     CompTintKey k = compTintKey(state_, m);
     if (u.compTint && u.compSel == sel && u.compInvert == m.invert &&
         u.compUsesPix == k.usesPix && u.compParts == k.view &&
-        (k.usesPix ? (sameOwner(u.compKeyImage, state_.editor.image) &&
-                      sameOwner(u.compKeyPreview, state_.editor.previewImage))
+        (k.usesPix ? (sameOwner(u.compKeyImage, state_.editor.chain.image) &&
+                      sameOwner(u.compKeyPreview, state_.editor.chain.previewImage))
                    : (u.compW == k.tw && u.compH == k.th)))
       return;
     const std::shared_ptr<Image16> base = k.usesPix ? refreshLumBase() : nullptr;
@@ -924,8 +925,8 @@ private:
     u.compSel = sel;
     u.compW = k.tw;
     u.compH = k.th;
-    u.compKeyImage = state_.editor.image;
-    u.compKeyPreview = state_.editor.previewImage;
+    u.compKeyImage = state_.editor.chain.image;
+    u.compKeyPreview = state_.editor.chain.previewImage;
   }
 
   // coalesce = true folds a drag into one undo step; false = its own step.
@@ -976,9 +977,9 @@ private:
     state_.editor.mask.drag = MaskUi::Drag::Paint;
     state_.editor.mask.lastX = state_.editor.mask.curX = px;
     state_.editor.mask.lastY = state_.editor.mask.curY = py;
-    editor_.beginDrag(false); // recompute on the cheap preview path while
+    chain_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
     state_.editor.invalidate();
   }
 
@@ -994,7 +995,7 @@ private:
     const float rad = u.brushSize * std::min(W, H);
     // Skip points closer than a fraction of the radius: they add nothing to the
     // rendered stroke and would only bloat it (and every undo snapshot).
-    const float gap = std::max(rad * kBrushPointGap, 0.5f / state_.editor.zoom);
+    const float gap = std::max(rad * kBrushPointGap, 0.5f / state_.editor.view.zoom);
     if (std::hypot(px - u.lastX, py - u.lastY) >= gap) {
       const GeoFrame frame = state_.editor.adjust.geoFrame();
       const BrushPt pt =
@@ -1014,8 +1015,8 @@ private:
           kMaskCtlBrush);
       u.lastX = px;
       u.lastY = py;
-      editor_.beginDrag(false);
-      state_.editor.adjustDirty = true;
+      chain_.beginDrag(false);
+      state_.editor.chain.adjustDirty = true;
     }
     state_.editor.invalidate(); // the cursor ring follows the pointer
   }
@@ -1052,9 +1053,9 @@ private:
   }
 
   void polygonDirty() {
-    editor_.beginDrag(false); // recompute on the cheap preview path while
+    chain_.beginDrag(false); // recompute on the cheap preview path while
                                         // held
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
     state_.editor.invalidate();
   }
 
@@ -1102,7 +1103,7 @@ private:
     float qx = 0, qy = 0;
     const float dist = polyNearestEdge(dp, px, py, &edge, &qx, &qy);
     const bool closed = dp.size() >= 3;
-    const float tol = kMaskHitPx / state_.editor.zoom;
+    const float tol = kMaskHitPx / state_.editor.view.zoom;
     const auto insertAt = [&](size_t at, PolyPt p) {
       bool full = false;
       polygonEditPts(i, part, kMaskCtlPolyVertex, [&](std::vector<PolyPt> &pts) {
@@ -1181,7 +1182,7 @@ private:
       u.lastX += dx * W; // by what was really applied, so a clamped edge
       u.lastY += dy * H; // does not build up a debt
     } else if (d == MaskUi::Drag::Lasso) {
-      const float gap = kLassoTolPx / state_.editor.zoom;
+      const float gap = kLassoTolPx / state_.editor.view.zoom;
       if (!u.lassoRaw.empty() &&
           std::hypot(px - u.lassoRaw.back().x, py - u.lassoRaw.back().y) < gap) {
         state_.editor.invalidate();
@@ -1190,7 +1191,7 @@ private:
       if (u.lassoRaw.size() < kPolyMaxPoints * 8)
         u.lassoRaw.push_back(PolyPt{px, py});
       // Simplify the path so far; loosen the tolerance until it fits.
-      float tol = kLassoTolPx / state_.editor.zoom;
+      float tol = kLassoTolPx / state_.editor.view.zoom;
       std::vector<PolyPt> simple = polySimplify(u.lassoRaw, tol);
       for (int guard = 0; simple.size() > kPolyMaxPoints && guard < 16; ++guard) {
         tol *= 2.0f;
@@ -1244,15 +1245,15 @@ private:
     state_.editor.mask.encodedKey = r.req.imageKey;
     state_.editor.adjust.setMasks(ms, -1);
     ui_.clearStatus();
-    state_.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
+    state_.editor.chain.adjustDirty = true; // re-render through the normal (drag-safe) path
   }
 
   void objectPrefetch() {
-    if (!state_.editor.original || workers_.segment.outstanding() ||
+    if (!state_.editor.chain.original || workers_.segment.outstanding() ||
         state_.editor.mask.encodedKey == state_.editor.imageSerial)
       return;
     SegmentRequest req;
-    req.image = state_.editor.original;
+    req.image = state_.editor.chain.original;
     req.imageKey = state_.editor.imageSerial;
     req.prefetch = true;
     workers_.segment.submit(std::move(req));

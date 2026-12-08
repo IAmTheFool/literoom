@@ -47,7 +47,7 @@ inline std::vector<PolyPt> polyDocPts(const State &state, const PolygonShape &vi
 }
 // The vertex under (px, py), the closest one within the grab tolerance, or -1.
 inline int polyVertexAt(const State &state, const std::vector<PolyPt> &dp, float px, float py) {
-  const float tol = kMaskHitPx / state.editor.zoom;
+  const float tol = kMaskHitPx / state.editor.view.zoom;
   int best = -1;
   float bestD = tol;
   for (size_t i = 0; i < dp.size(); ++i) {

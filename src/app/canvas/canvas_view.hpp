@@ -10,7 +10,7 @@
 #include "app/constants/theme.hpp" // kColorScrollThumb, kColorTrack
 #include "app/shared/view_geo.hpp"  // ViewGeo, ViewThumb, viewThumb, kView*
 #include "app/state/state.hpp"
-// Paints the scrollbars; `g` is EditorController::viewGeo()'s answer for this
+// Paints the scrollbars; `g` is Viewport::viewGeo()'s answer for this
 // frame.
 inline void paintViewBars(const State &state, CanvasContext &ctx, const ViewGeo &g) {
   const auto &v = state.editor.view;

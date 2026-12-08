@@ -28,10 +28,10 @@ The functions in the engine's job headers are the only code that runs on a worke
 
 ## Words used throughout
 
-- **Document pixels / image pixels / canvas-local.** The picture on screen is `state.docWidth() × docHeight()` document pixels (the oriented, straightened, cropped picture). Pointer handlers receive **canvas-local** logical units; `viewLocal` subtracts the picture's corner, and dividing by `state.zoom` gives document pixels. Masks are *stored* as fractions of the **original** picture and converted to the in-view form through a `GeoFrame` (`shapeInView`).
+- **Document pixels / image pixels / canvas-local.** The picture on screen is `state.docWidth() × docHeight()` document pixels (the oriented, straightened, cropped picture). Pointer handlers receive **canvas-local** logical units; `viewLocal` subtracts the picture's corner, and dividing by `state.editor.view.zoom` gives document pixels. Masks are *stored* as fractions of the **original** picture and converted to the in-view form through a `GeoFrame` (`shapeInView`).
 - **Preview path / deferred recompute.** While a slider, curve point, mask handle or wheel is being dragged, the editor renders a small preview (`previewBase` → `previewImage`) instead of the full picture (`enterDrag`, `updatePreviewFromAdjustments`). A change marks the picture stale with `state.markAdjustDirty()`, and `flushPendingAdjust()` recomputes **once per frame** however many pointer events arrived. When the drag ends, one full-resolution render replaces the preview.
 - **Undo step / undo key.** Every edit goes through `AdjustmentSet`, which records one undo step per change; an edit with a non-negative **key** that repeats the previous key is folded into the same step (a drag is one step). Mask edits build their key from the mask, the part and a `kMaskCtl*` control id (see [masks.hpp](#maskshpp)).
-- **Stand-in.** The picture shown while a background result is awaited: `state.previewImage` until the full-resolution render, or the previously open picture until a decode finishes.
+- **Stand-in.** The picture shown while a background result is awaited: `state.editor.chain.previewImage` until the full-resolution render, or the previously open picture until a decode finishes.
 
 ## How an entry is laid out
 
@@ -126,7 +126,7 @@ Right-hand panel of the Masks pane (the selected mask's controls).
 | `kMaskPanelPad` | `float` | `12.0f` | panel padding, each side |
 | `kMaskTrackW` | `float` | `240.0f` | slider track length in that panel (kMinMaskPanelW - 2 * pad - scrollbar must stay >= this) |
 
-Zoom range/step. Zoom is measured in DEVICE pixels (see EditorState::zoomDev): 1.0 = one image pixel per physical screen pixel, on any display scale.
+Zoom range/step. Zoom is measured in DEVICE pixels (see EditorState::view.zoomDev): 1.0 = one image pixel per physical screen pixel, on any display scale.
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
@@ -134,7 +134,7 @@ Zoom range/step. Zoom is measured in DEVICE pixels (see EditorState::zoomDev): 1
 | `kZoomMax` | `float` | `8.0f` | Largest device zoom (800%) |
 | `kZoomStep` | `float` | `1.25f` | Factor of one zoom-in / zoom-out step (menu, keys, buttons) |
 
-Crop tool. Sizes marked "screen px" are constant on screen regardless of zoom (the overlay divides by state.zoom when drawing/hit-testing).
+Crop tool. Sizes marked "screen px" are constant on screen regardless of zoom (the overlay divides by state.editor.view.zoom when drawing/hit-testing).
 
 | Name | Type | Value | Meaning |
 |---|---|---|---|
@@ -351,13 +351,13 @@ The editor's one big mutable model, `EditorState`, and its single instance `stat
 **Depends on:** `workers.hpp`, `masks.hpp` (defined later); engine: `color_tag.hpp`, `exif.hpp`, `geometry.hpp`, `histogram.hpp`, `image16.hpp`, `mask.hpp`, `mask_brush.hpp`, `mask_object.hpp`, `mask_polygon.hpp`, `mask_range.hpp`, `photo_meta.hpp`, `scopes.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Reading guide for `EditorState`**
-- **Picture stages:** `original`, `oriented` (+`orientedFor`, `orientedPreview`), `rotated` (+`rotatedAngle`, `rotatedExpand`), `source` (+`sourceCrop`), `image` (all `Image16` but `image`, which is the 8-bit picture shown); `beforeView` (+`beforeViewOf`): the 8-bit copy of `source` for Before / Split, made while comparing by `EditorController::refreshBeforeView()` (the prepare stage of `pumpFrame`) and given back when you leave Before / Split; the canvas painter only reads it.
-- **View:** `zoom`, `zoomDev`, `dpr`, and `view` (canvas size, scroll, scrollbar drag). Change them only through `applyZoomDev()` / `setZoom()` / `setDpr()`.
-- **Edits and saved extras:** `adjust` (values + undo history), `sidecarSaved` (the `adjust.version()` at the last sidecar save or load), `meta` / `metaDirty`, `snapshots` / `snapshotsDirty`, `sidecarBlocked` (the picture's saved-edits file exists but could not be read, so nothing may overwrite it).
-- **Drag-preview path:** `previewBase`, `previewImage`, `dragging`, `dragIsAngle`, `previewDocW/H`, `adjustDirty`.
-- **Panes:** `crop`, `mask` + `maskSel` / `maskShowTint` / `maskTintColor` / `maskTab` / `maskFx` / `maskPanelW`, `film`, `compare` / `splitPos`, Export settings (`exportJpeg` ... `exportOverwrite`), `activeActivity`, `sidebarWidth`, `openMenu`, `maximized`.
+- **Picture (`chain`, a `ChainState`, see [chain_state.hpp](#chain_statehpp)):** the stages `original`, `oriented` (+`orientedFor`, `orientedPreview`), `rotated` (+`rotatedAngle`, `rotatedExpand`), `source` (+`sourceCrop`) and `image` (all `Image16` but `image`, which is the 8-bit picture shown); `beforeView` (+`beforeViewOf`), the 8-bit copy of `source` for Before / Split, kept in step by `EditorController::refreshBeforeView()`; and the drag-preview path (`previewBase`, `previewImage`, `dragging`, `dragIsAngle`, `previewDocW/H`, `adjustDirty`). `docWidth()` / `docHeight()` stay on `EditorState` and forward to it.
+- **View (`view`, a `ViewState`, see [view_state.hpp](#view_statehpp)):** `zoom`, `zoomDev`, `dpr`, the compare mode (`compare`, `splitPos`) and, inherited from `View2D`, the canvas size, scroll and scrollbar drag. Change the zoom only through `setZoom()` / `setDpr()`.
+- **Edits and the saved file:** `adjust` (values + undo history) stays on `EditorState`. `sidecar` (a `SidecarState`, see [sidecar_state.hpp](#sidecar_statehpp)) says where the picture stands with its saved-edits file: `savedVersion` (the `adjust.version()` at the last sidecar save or load), `metaDirty`, `snapshotsDirty`, and `blocked` (the file exists but could not be read, so nothing may overwrite it). `photo` (a `PhotoRecordState`, see [photo_record_state.hpp](#photo_record_statehpp)) holds the rating / flag / label (`meta`), the `snapshots`, the camera data (`info`) and the colour-space tag (`colorTag`) with their serials.
+- **Drag-preview path:** now part of `chain` (see Picture above).
+- **Panes:** `crop`, `mask` + `maskSel` / `maskShowTint` / `maskTintColor` / `maskTab` / `maskFx` / `maskPanelW`, `film`, Export settings (`exportJpeg` ... `exportOverwrite`), `activeActivity`, `sidebarWidth`, `openMenu`, `maximized`.
 - **Measuring tools:** histogram arrays and `histStale` / `histVersion`, `scopeKind` / `scopeImage`, clipping (`clipShadowsOn`, `clipHighlightsOn`, `histClipLo/Hi`, `clipPerChannel`, `clipOverlay`), the RGB readout (`hoverValid`, `hoverR/G/B`), `wbPicking`.
-- **Housekeeping:** `statusMsg` / `statusIsError`, `imageSerial` (bumps on every opened file; keys the segmenter's caches), `imagePath`, `photoInfo`, `colorTag` and their serials.
+- **Housekeeping:** `statusMsg` / `statusIsError`, `imageSerial` (bumps on every opened file; keys the segmenter's caches), `imagePath`.
 
 **Constants**
 
@@ -380,7 +380,7 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   | `label` | `const char *` |  |  |
   | `ratio` | `float` |  |  |
 
-- `struct CropUi`: The live (not yet applied) selection rectangle and the drag currently editing it. Coordinates are in pixels of the image being shown (EditorState::image), not the original.
+- `struct CropUi`: The live (not yet applied) selection rectangle and the drag currently editing it. Coordinates are in pixels of the image being shown (EditorState::chain.image), not the original.
 
   | Field | Type | Default | Meaning |
   |---|---|---|---|
@@ -427,7 +427,7 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   | `lumSel` | `int` | `-1` |  |
   | `lumKeyImage` | `std::weak_ptr<CanvasImage>` |  |  |
   | `lumKeyPreview` | `std::weak_ptr<CanvasImage>` |  |  |
-  | `lumBase` | `std::shared_ptr<CanvasImage>` |  | Small stand-in for state.source the tint is computed on. |
+  | `lumBase` | `std::shared_ptr<CanvasImage>` |  | Small stand-in for state.editor.chain.source the tint is computed on. |
   | `lumBaseSrc` | `std::weak_ptr<CanvasImage>` |  |  |
   | `part` | `int` | `0` | Which part of the selected mask the canvas and the shape sliders edit. Read it through selPart(), which keeps it in range. |
   | `compTint` | `std::shared_ptr<CanvasImage>` |  | The red bitmap of a selected mask with SEVERAL parts: the whole combination, evaluated like the renderer does (see compositeTintImage). |
@@ -483,38 +483,17 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   | `filter` | `MetaFilter` |  | the filter bar's state (rating / flag / label) |
   | `view` | `std::vector<int>` |  | indices into `files` the strip shows, ascending (see filmRebuildView) |
 
-- `enum class CompareMode`: What the canvas shows: the edited picture, the same picture with every edit switched off (crop and rotation stay), or both side by side. Values: `Off`, `Before`, `Split`.
+- `enum class CompareMode` (now in [view_state.hpp](#view_statehpp)): What the canvas shows: the edited picture, the same picture with every edit switched off (crop and rotation stay), or both side by side. Values: `Off`, `Before`, `Split`.
 - `struct EditorState`
 
   | Field | Type | Default | Meaning |
   |---|---|---|---|
-  | `original` | `std::shared_ptr<CanvasImage>` |  | untouched decoded pixels; null until something is opened |
-  | `oriented` | `std::shared_ptr<CanvasImage>` |  | original rotated/flipped per adjust.orient() (== original if none); crops are measured on this |
-  | `orientedFor` | `Orient` |  | the orientation `oriented` has |
-  | `orientedPreview` | `std::shared_ptr<CanvasImage>` |  | `oriented` downsampled for live angle drags (null if small) |
-  | `rotated` | `std::shared_ptr<CanvasImage>` |  | oriented, straightened by the angle (== oriented at 0 degrees); crops are measured on this |
-  | `rotatedAngle` | `float` | `0.0f` | the angle `rotated` was built with |
-  | `rotatedExpand` | `bool` | `false` | ...and its corner mode |
-  | `source` | `std::shared_ptr<CanvasImage>` |  | rotated with the committed crop applied (== rotated if none) — what adjustments are run on |
-  | `sourceCrop` | `CropRect` |  | the crop `source` was built with |
-  | `image` | `std::shared_ptr<CanvasImage>` |  | source + adjustments applied — this is what's drawn and exported |
   | `imagePath` | `std::string` |  | full path of the opened file |
-  | `photoInfo` | `exif::PhotoInfo` |  | its camera data (Info pane); see currentPhotoInfo() |
-  | `photoInfoSerial` | `uint64_t` | `~uint64_t{0}` | the imageSerial photoInfo was read for |
-  | `colorTag` | `color_tag::ColorTag` |  | what the open file says its color space is (Info pane); see currentColorTag() |
-  | `colorTagSerial` | `uint64_t` | `~uint64_t{0}` | the imageSerial colorTag was read for |
-  | `colorNoticePending` | `bool` | `false` | the open's color notice may still be wiped by a geometry job; show it again when that lands |
-  | `zoom` | `float` | `1.0f` | Zoom. Everything on screen (the canvas size, overlays, hit-testing) is in LOGICAL units, so `zoom` is logical units per image pixel, and every use of it (lx / state.zoom, ctx.scale(state.zoom), ...) stays correct on a HiDPI display. What the user sees ("100%") is device-based: zoomDev is device pixels per image pixel, so 100% really is one image pixel per physical pixel (pixel-exact), and zoom = zoomDev / dpr. Change them only through applyZoomDev() / setZoom() / setDpr(). |
-  | `zoomDev` | `float` | `1.0f` |  |
-  | `dpr` | `float` | `1.0f` | device pixels per logical unit (LiteUI::contentScale()) |
-  | `view` | `View2D` |  | The canvas is as big as the area it fills (not as big as the zoomed picture), so its texture stays window-sized at any zoom. The picture is drawn into it at an offset that we compute: centered when it fits, scrolled by scrollX/scrollY (logical units, in the padded picture) when it doesn't. (nested struct `View2D`, see below) |
+  | `chain` | `ChainState` |  | the pixels, stage by stage, and the drag-preview path (see chain_state.hpp) |
+  | `sidecar` | `SidecarState` |  | the saved-edits file: last saved version, dirty flags, blocked (see sidecar_state.hpp) |
+  | `photo` | `PhotoRecordState` |  | rating / flag / label, snapshots, camera data, colour tag (see photo_record_state.hpp) |
+  | `view` | `ViewState` |  | zoom, scroll, compare mode (see view_state.hpp) |
   | `adjust` | `AdjustmentSet` |  | current slider values + their undo/redo history |
-  | `sidecarSaved` | `uint64_t` | `0` | adjust.version() at the last sidecar save / load |
-  | `meta` | `PhotoMeta` |  | the open picture's rating / flag / color label (not an edit: no undo step, see ratePhoto) |
-  | `metaDirty` | `bool` | `false` | meta changed since the last sidecar save / load |
-  | `snapshots` | `SnapshotList` |  | the open picture's named snapshots: saved in its sidecar, not edits (see addSnapshot) |
-  | `snapshotsDirty` | `bool` | `false` | snapshots changed since the last sidecar save / load |
-  | `sidecarBlocked` | `bool` | `false` | the open picture's saved-edits file exists but could not be read (see loadSidecar): saveSidecar must not replace it |
   | `exportJpeg` | `bool` | `true` | Export pane settings. the format the Export dialog offers first |
   | `exportPng16` | `bool` | `false` | PNG export writes 16 bits per channel (the pane's "PNG 16-bit"); never set with exportJpeg |
   | `jpegQuality` | `int` | `92` | 1..100 |
@@ -524,13 +503,7 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   | `exportLongEdge` | `int` | `2048` | px, kExportLongEdgeMin..kExportLongEdgeMax; never enlarges |
   | `exportOverwrite` | `bool` | `false` | batch export: replace files that exist (else "-2", "-3"...) |
   | `film` | `FilmStrip` |  | the open folder's pictures (bottom strip) |
-  | `compare` | `CompareMode` | `CompareMode::Off` | Before / After view |
-  | `splitPos` | `float` | `0.5f` | Split view: line position, 0..1 of width |
   | `dirty` | `bool` | `true` |  |
-  | `adjustDirty` | `bool` | `false` | Set by a slider drag (many events per second while held). The actual pixel recompute is deferred until canvasDirtySource is polled — which happens at most once per rendered frame — instead of running once per drag event, so a flurry of mouse-move events between two frames only costs one recompute, not one per event. |
-  | `previewBase` | `std::shared_ptr<CanvasImage>` |  | Interactive-preview path for large images. While a slider is being dragged, adjustments are applied to `previewBase` (`source` box-downsampled to roughly kPreviewMaxEdge on its long side) instead of the full-resolution original, and the result (`previewImage`) is drawn stretched to the document's full size. One full-resolution recompute runs when the drag ends (pointer up / cancel). `previewBase` is null for images already small enough that a preview wouldn't be cheaper, in which case dragging just uses the full-resolution path. |
-  | `previewImage` | `std::shared_ptr<CanvasImage>` |  |  |
-  | `dragging` | `bool` | `false` |  |
   | `crop` | `CropUi` |  | live crop selection; only shown/editable while the Crop pane (activity 2) is open |
   | `maskSel` | `int` | `-1` | Masks pane (activity 7). The masks themselves live in `adjust` (so they are undoable); this is only which one is selected and how it is shown. index into adjust.masks(); read it through selMask() |
   | `maskShowTint` | `bool` | `false` | paint the selected mask's weight in the overlay color |
@@ -545,9 +518,6 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   | `maximized` | `bool` | `false` | mirrors our own toggle (no getter in LiteUI) |
   | `statusMsg` | `std::string` |  | One-line message shown in the status bar after the image info: open and export failures, and export success. Cleared by the next open, export or edit (see clearStatus's callers). |
   | `statusIsError` | `bool` | `false` |  |
-  | `previewDocW` | `float` | `0.0f` | While an angle drag shows its low-res preview, the picture's size is changing every frame but `image` (full-res) isn't rebuilt until the drag ends — so the document size comes from these overrides instead. |
-  | `previewDocH` | `float` | `0.0f` |  |
-  | `dragIsAngle` | `bool` | `false` | the drag in progress is the angle slider |
   | `imageSerial` | `uint64_t` | `0` | bumps on every opened file (keys segmenter caches) |
   | `histR` | `std::array<uint32_t, 256>` | `{}` | Histogram of what is currently shown (the mid-drag preview while a slider is held, else the full-resolution result). Recomputed lazily by the histogram canvas's dirty poll when `histStale` is set; `histVersion` bumps on every recompute so that canvas knows to repaint. |
   | `histG` | `std::array<uint32_t, 256>` | `{}` |  |
@@ -575,7 +545,7 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
   - `float docHeight() const`: Document height in image pixels, with the same three-way rule as `docWidth()` (`kPlaceholderH` as the fallback).
   - `void markDirty()`: Asks for a canvas repaint at the next frame.
   - `void markAdjustDirty()`: Asks for the deferred pixel recompute; it runs when `canvasDirtySource` is next polled (see `adjustDirty`).
-  - `struct EditorState::View2D`: The canvas is as big as the area it fills (not as big as the zoomed picture), so its texture stays window-sized at any zoom. The picture is drawn into it at an offset that we compute: centered when it fits, scrolled by scrollX/scrollY (logical units, in the padded picture) when it doesn't.
+  - `struct View2D` (now in [view_state.hpp](#view_statehpp)): The canvas is as big as the area it fills (not as big as the zoomed picture), so its texture stays window-sized at any zoom. The picture is drawn into it at an offset that we compute: centered when it fits, scrolled by scrollX/scrollY (logical units, in the padded picture) when it doesn't.
 
     | Field | Type | Default | Meaning |
     |---|---|---|---|
@@ -602,6 +572,45 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
 **`inline void clearStatus()`**: Empties the status-bar message and its error flag. Called by every action that makes an earlier message stale (the next open, export or edit).
 
 **`inline void applyZoomDev(float zoomDev)`**: Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives the logical scale everything else uses. Does not mark dirty.
+
+
+### `chain_state.hpp`
+`ChainState` (`state.editor.chain`): the picture's pixels, stage by stage, and the cheaper path the canvas takes while a slider is dragged. Everything in it is derived and none of it is saved: each stage is rebuilt from the one before it and from `adjust` by the functions the render uses, whenever a picture is opened or its geometry changes.
+
+**Depends on:** `liteui.hpp` (`CanvasImage`), engine: `geometry.hpp` (`Orient`, `CropRect`), `image16.hpp`; `layout.hpp` (`kPlaceholderW/H`). **Test:** covered through the controller tests (`tests/controller/`), which read it after opening, cropping and rotating a picture.
+
+- **Stages:** `original` -> `oriented` (+`orientedFor`, `orientedPreview`) -> `rotated` (+`rotatedAngle`, `rotatedExpand`) -> `source` (+`sourceCrop`) -> `image` (the 8-bit picture shown). `beforeView` (+`beforeViewOf`) is `source` as 8-bit, for Before / Split.
+- **Drag-preview path:** `previewBase`, `previewImage`, `dragging`, `dragIsAngle`, `previewDocW/H`, and `adjustDirty` (a recompute is wanted at the next pump).
+- `bool previewDocActive() const`, `float docWidth() const`, `float docHeight() const`: the picture's size as the canvas measures it (the preview override during an angle drag, else `image`, else the placeholder). `EditorState` has forwarders with the same names.
+
+### `sidecar_state.hpp`
+`SidecarState` (`state.editor.sidecar`): where the open picture stands with its saved-edits file. Four values, written only by the sidecar code in `EditorController` (`loadSidecar`, `saveSidecar`, `flushSidecar`, `autosaveSidecar`). **Depends on:** nothing but `<cstdint>`. **Test:** `tests/controller/sidecar.inc`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `savedVersion` | `uint64_t` | `0` | `adjust.version()` at the last sidecar save / load; different from the current version = unsaved edits |
+| `metaDirty` | `bool` | `false` | the rating / flag / label changed since the last save / load |
+| `snapshotsDirty` | `bool` | `false` | the snapshots changed since the last save / load |
+| `blocked` | `bool` | `false` | the file exists but could not be read: `saveSidecar` must not replace it |
+
+### `photo_record_state.hpp`
+`PhotoRecordState` (`state.editor.photo`): what is known about the open picture as opposed to what is being done to it. The rating, flag, colour label and snapshots are saved in the sidecar but are not edits (no undo step); the camera data and the colour-space tag are read from the file once per opened picture, for the Info pane. **Depends on:** engine: `color_tag.hpp`, `exif.hpp`, `photo_meta.hpp`, `sidecar.hpp` (`SnapshotList`).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `meta` | `PhotoMeta` |  | rating / flag / colour label |
+| `snapshots` | `SnapshotList` |  | the named snapshots |
+| `info` | `exif::PhotoInfo` |  | camera data (Info pane) |
+| `infoSerial` | `uint64_t` | `~0` | the `imageSerial` `info` was read for |
+| `colorTag` | `color_tag::ColorTag` |  | what the file says its colour space is |
+| `colorTagSerial` | `uint64_t` | `~0` | the `imageSerial` `colorTag` was read for |
+| `colorNoticePending` | `bool` | `false` | the open's colour notice may still be wiped by a geometry job; show it again when that lands |
+
+### `view_state.hpp`
+`ViewState` (`state.editor.view`): how the picture is shown. It derives from `View2D` (canvas size, scroll, the drag that moves it; the same idiom as `CropUi : CropSel`), so `view.scrollX` and `view.zoom` sit side by side. Also defines `ViewDrag` and `CompareMode`. **Depends on:** nothing.
+
+- `zoom` (logical units per image pixel), `zoomDev` (device pixels per image pixel: what "100%" means), `dpr` (device pixels per logical unit), with `zoom = zoomDev / dpr`. Change them only through `EditorController::setZoom()` / `setDpr()`.
+- `compare` (`CompareMode::Off`, `Before`, `Split`) and `splitPos` (0..1 of the width).
 
 ### `ui_state.hpp`
 UI-only state, the part of the old pile of `g...` globals that is just "how the UI is currently showing things": which tab is selected, which list row was clicked, the Copy Settings clipboard, the name fields' text states and the curve editors' selected points. Kept separate from `EditorState` on purpose: nothing in it is an edit or part of the picture. One instance, `uiState`. UI thread only. It also owns the four **reset helpers** (`dropCurveSelection`, `dropMaskCurveSelection`, `dropCurveSelections`, `resetForNewPicture`) that keep a stored index from pointing at something that no longer exists (a new picture, undo, a different mask).
@@ -723,7 +732,7 @@ UI-only state, the part of the old pile of `g...` globals that is just "how the 
 - `uiState`: `inline UiState`
 
 ### `canvas_view.hpp`
-The canvas view: where the picture sits inside the canvas and how the user moves it. The picture is `state.docWidth() × docHeight()` image pixels shown at `state.zoom` logical units per pixel, with `kViewPad` of margin all round. On an axis where it fits it is centered; otherwise that axis scrolls. Zoom, scrolling, the two scrollbars and the canvas-to-picture coordinate conversion are all here. All positions are in logical units; the **device**-pixel zoom (`zoomDev`, 1.0 = 100%) is what the user sees, and `zoom = zoomDev / dpr`.
+The canvas view: where the picture sits inside the canvas and how the user moves it. The picture is `state.docWidth() × docHeight()` image pixels shown at `state.editor.view.zoom` logical units per pixel, with `kViewPad` of margin all round. On an axis where it fits it is centered; otherwise that axis scrolls. Zoom, scrolling, the two scrollbars and the canvas-to-picture coordinate conversion are all here. All positions are in logical units; the **device**-pixel zoom (`zoomDev`, 1.0 = 100%) is what the user sees, and `zoom = zoomDev / dpr`.
 
 **Depends on:** `render_update.hpp` (defined later), `crop.hpp` (defined later), `geometry_worker.hpp` (defined later), `saved_edits.hpp` (defined later). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -777,7 +786,7 @@ All five are declared `inline` here and defined `inline` in their own files (`sy
 
 **`inline void viewOrigin(const ViewGeo &g, float &ox, float &oy)`**: **Inputs:** a `ViewGeo` and two out-references. **Result:** the picture's top-left corner in canvas coordinates, `base - scroll`, rounded to a whole **device** pixel so a 100% picture is drawn pixel-exact at any display scale.
 
-**`inline void viewLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** canvas coordinates `(x, y)`. **Outputs:** `lx = x - originX`, `ly = y - originY`, the position relative to the picture's corner. This is what the crop, mask, picker and readout code take; divide by `state.zoom` to get image pixels.
+**`inline void viewLocal(float x, float y, float &lx, float &ly)`**: **Inputs:** canvas coordinates `(x, y)`. **Outputs:** `lx = x - originX`, `ly = y - originY`, the position relative to the picture's corner. This is what the crop, mask, picker and readout code take; divide by `state.editor.view.zoom` to get image pixels.
 
 **`inline void changeView(float newDpr, float newZoomDev, float ax, float ay)`**: **Inputs:** the new display scale `newDpr` (clamped to at least 1), the new device zoom `newZoomDev` (clamped to `kZoomMin..kZoomMax` by `applyZoomDev`), and an anchor `(ax, ay)` in canvas coordinates. **Effect:** keeps the image point that was under the anchor under it after the change, re-clamps the scroll and marks the canvas dirty. With no picture it just applies the zoom.
 
@@ -798,7 +807,7 @@ All five are declared `inline` here and defined `inline` in their own files (`sy
 **`inline void paintViewBars(CanvasContext &ctx, const ViewGeo &g)`**: **Inputs:** the canvas context and the `ViewGeo` for this frame. Draws a track and a rounded thumb for each visible scrollbar, and the small corner square where both are visible.
 
 ### `render_update.hpp`
-Keeps `state.image` (what is drawn and exported) up to date with `state.adjust`. Two paths: a **deferred** one for large pictures (show a cheap preview at once, let `workers().render` produce the full-resolution result in the background; the job itself, `RenderJob` and `runRenderJob`, is the engine's [`render_job.hpp`](headers.md#render_jobhpp)) and a **synchronous** one for everything else. The worker announces a finished result by waking the event loop (`workers().setNotify` is wired to `LiteUI::wake` in `main()`), the loop polls the canvases, and `collectFullRender()` picks the result up from there. While no render is outstanding nothing runs, so an idle editor costs nothing.
+Keeps `state.editor.chain.image` (what is drawn and exported) up to date with `state.adjust`. Two paths: a **deferred** one for large pictures (show a cheap preview at once, let `workers().render` produce the full-resolution result in the background; the job itself, `RenderJob` and `runRenderJob`, is the engine's [`render_job.hpp`](headers.md#render_jobhpp)) and a **synchronous** one for everything else. The worker announces a finished result by waking the event loop (`workers().setNotify` is wired to `LiteUI::wake` in `main()`), the loop polls the canvases, and `collectFullRender()` picks the result up from there. While no render is outstanding nothing runs, so an idle editor costs nothing.
 
 **Depends on:** `workers.hpp`, `crop.hpp` (defined later), `geometry_worker.hpp` (defined later); engine: `latest_worker.hpp`, `raster_ops.hpp` (`isLargeImage`), `render.hpp` (`renderAdjusted`), `render_core.hpp` (`renderToDisplay`), `render_job.hpp` (`RenderJob`, `RenderWorker`). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -811,46 +820,46 @@ Keeps `state.image` (what is drawn and exported) up to date with `state.adjust`.
 
 **Functions**
 
-**`inline void adoptFullRender(RenderWorker::Result &&r)`**: **Input:** the worker's `RenderWorker::Result`. Makes its image `state.image`, drops the stand-in `previewImage`, marks the histogram stale and the canvas dirty.
+**`inline void adoptFullRender(RenderWorker::Result &&r)`**: **Input:** the worker's `RenderWorker::Result`. Makes its image `state.editor.chain.image`, drops the stand-in `previewImage`, marks the histogram stale and the canvas dirty.
 
 **`inline void collectFullRender()`**: Non-blocking: asks `workers().render.collect()` for a finished, still-current result and adopts it. Polled once per frame from `flushPendingAdjust`. If the render job threw, `collect()` rethrows it here and this catches a `std::exception`, showing "Render failed: <reason>" as an error in the status bar (a non-`std::exception` throw is not caught here).
 
 - `completed`: adopts the image (`adoptFullRender`); a `completed` status with no value throws `std::logic_error`.
-- `cancelled` (superseded, invalidated or abandoned): adopts nothing and **throws** `std::runtime_error("Render was cancelled before it completed")`, so the caller must not assume `state.image` was refreshed.
+- `cancelled` (superseded, invalidated or abandoned): adopts nothing and **throws** `std::runtime_error("Render was cancelled before it completed")`, so the caller must not assume `state.editor.chain.image` was refreshed.
 - `failed`: rethrows the job's exception (or throws `std::runtime_error` if there is none).
 
-**`inline void enterDrag(bool isAngle)`**: **Input:** whether the drag is the angle slider. A drag starts (or continues) on the preview path. If it is a new drag, any full-resolution render in flight is invalidated, because it is for values the drag is about to change. Sets `state.dragging` and `state.dragIsAngle`, which switches recompute and paint to the preview path.
+**`inline void enterDrag(bool isAngle)`**: **Input:** whether the drag is the angle slider. A drag starts (or continues) on the preview path. If it is a new drag, any full-resolution render in flight is invalidated, because it is for values the drag is about to change. Sets `state.editor.chain.dragging` and `state.editor.chain.dragIsAngle`, which switches recompute and paint to the preview path.
 
 **`inline void updateImageFromAdjustments()`**
-Rebuilds `state.image` from the untouched `state.source` pixels with the current adjustment values. Called after every change to `state.adjust`: a slider drag, undo, redo, a crop, opening a picture.
+Rebuilds `state.editor.chain.image` from the untouched `state.editor.chain.source` pixels with the current adjustment values. Called after every change to `state.adjust`: a slider drag, undo, redo, a crop, opening a picture.
 - Does nothing until a picture is open. Clears the status message and `colorNoticePending`, and invalidates any render in flight.
 - **Geometry on the worker:** on a large picture (`isLargeImage`) with a pending orient / straighten / crop change (`geometryDirty()`), it calls `submitGeometryJob()` and returns; the current picture stays on screen until the geometry bundle lands (see `geometry_worker.hpp`).
 - Otherwise `syncSource(false)` picks up a crop change from apply / undo / redo. If `source` did not change, a preview base exists and `image` still has the source's size, it takes the **deferred path**: render the preview now (`updatePreviewFromAdjustments`) so the picture updates immediately, and `workers().render.submit(RenderJob{source, buildRenderParams()})` for the full-resolution result. `paintCanvas` keeps showing the preview (`EditorState::showPreview`) until it arrives.
-- Otherwise the **synchronous path**: render into `state.image` now (`renderAdjusted`, i.e. `renderToDisplay` of `source`), drop the preview and the preview document size, mark the histogram stale and the canvas dirty. Used for small pictures, where the pass is faster than the hand-off, and for any change that alters the picture's geometry, because then `source`, `image`, the document size and the crop selection must all change together.
+- Otherwise the **synchronous path**: render into `state.editor.chain.image` now (`renderAdjusted`, i.e. `renderToDisplay` of `source`), drop the preview and the preview document size, mark the histogram stale and the canvas dirty. Used for small pictures, where the pass is faster than the hand-off, and for any change that alters the picture's geometry, because then `source`, `image`, the document size and the crop selection must all change together.
 
-**`inline void updatePreviewFromAdjustments()`**: Like `updateImageFromAdjustments()` but applied to the small preview base. Only touches `state.previewImage` (and marks the histogram stale and the canvas dirty); `state.image`, the document size, export and the info labels are left alone until the drag ends. No-op when there is no preview base (a small picture just uses the full path).
+**`inline void updatePreviewFromAdjustments()`**: Like `updateImageFromAdjustments()` but applied to the small preview base. Only touches `state.editor.chain.previewImage` (and marks the histogram stale and the canvas dirty); `state.editor.chain.image`, the document size, export and the info labels are left alone until the drag ends. No-op when there is no preview base (a small picture just uses the full path).
 
 ## Crop, geometry and rotation
 
 ### `crop.hpp`
-The crop selection helpers, all on `state.crop` (the live selection) and `state.source`: whether the tool is active, the aspect lock, fitting and resetting the selection, and `syncSource()`, which rebuilds the picture stages (`oriented` → `rotated` → `source`) whenever the committed orientation, angle or crop no longer matches what they were built with. The pointer handling is in `crop_tool.hpp`; the painting in `crop_overlay.hpp`.
+The crop selection helpers, all on `state.crop` (the live selection) and `state.editor.chain.source`: whether the tool is active, the aspect lock, fitting and resetting the selection, and `syncSource()`, which rebuilds the picture stages (`oriented` → `rotated` → `source`) whenever the committed orientation, angle or crop no longer matches what they were built with. The pointer handling is in `crop_tool.hpp`; the painting in `crop_overlay.hpp`.
 
 **Depends on:** engine: `geometry.hpp`, `raster_ops.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`inline bool cropToolActive()`**: True while the Crop pane (`activeActivity == kCropActivity`) is open and a picture is loaded (`state.image` is set). The selection is only shown and edited then.
+**`inline bool cropToolActive()`**: True while the Crop pane (`activeActivity == kCropActivity`) is open and a picture is loaded (`state.editor.chain.image` is set). The selection is only shown and edited then.
 
 **`inline float cropAspect()`**: **Returns** the width / height ratio the selection is locked to, or 0 for free-form. A positive table ratio is returned as is; the "Original" entry (negative ratio) returns the aspect of the picture being cropped (`source` width / height, or 0 if there is none).
 
 **`inline void cropFitToAspect()`**: Does nothing for free-form or an empty selection. Otherwise shrinks the selection about its center so `w / h` equals the lock (the longer dimension is cut), so it always stays inside where it already was.
 
-**`inline void resetCropSelection()`**: Sets the selection to the whole of `state.source` (0, 0, width, height), cancels any drag, then fits it to the aspect lock.
+**`inline void resetCropSelection()`**: Sets the selection to the whole of `state.editor.chain.source` (0, 0, width, height), cancels any drag, then fits it to the aspect lock.
 
 **`inline void setCropAspect(size_t idx)`**: **Input:** an index into `kCropAspects`. Stores it in `state.crop.aspectIdx`, re-fits the selection to the new lock and repaints.
 
 **`inline void syncSource(bool force)`**
-**Input:** `force`, true when a new picture is opened. Does nothing at all without `state.original`. Rebuilds the stages that no longer match `state.adjust`, in order:
+**Input:** `force`, true when a new picture is opened. Does nothing at all without `state.editor.chain.original`. Rebuilds the stages that no longer match `state.adjust`, in order:
 - **oriented** (rotate / flip) when the orientation changed or `force`: also `orientedPreview` (a downsampled copy for live angle drags).
 - **rotated** (straighten) when the orientation or the angle changed, or the corner mode changed while the angle is not 0 (the corner mode only matters when there is an angle). Equal to `oriented` at angle 0.
 - **source**: `rotated` with the committed crop applied (or `rotated` itself if there is no crop), and a new `previewBase`; the preview image is dropped.
@@ -864,7 +873,7 @@ The UI-thread glue of the geometry worker. The job (`GeometryJob`, `GeometryBund
 
 **Functions**
 
-**`inline bool geometryDirty()`**: True when the committed orientation / angle / corner mode / crop in `state.adjust` hasn't been rendered into `state.oriented` / `rotated` / `source` yet. Mirrors `syncSource`'s own dirty checks as a read-only predicate (no rebuilding). Also true while a geometry job is outstanding or while `oriented` / `rotated` are missing; checking both directly means a bug elsewhere fails safe (one wasted resubmit) instead of adopting a stale in-flight job.
+**`inline bool geometryDirty()`**: True when the committed orientation / angle / corner mode / crop in `state.adjust` hasn't been rendered into `state.editor.chain.oriented` / `rotated` / `source` yet. Mirrors `syncSource`'s own dirty checks as a read-only predicate (no rebuilding). Also true while a geometry job is outstanding or while `oriented` / `rotated` are missing; checking both directly means a bug elsewhere fails safe (one wasted resubmit) instead of adopting a stale in-flight job.
 
 **`inline void submitGeometryJob()`**: Snapshots the current `original`, orientation, angle, corner mode, crop, `RenderParams` and 16-bit original into a `GeometryJob`, submits it (superseding any job in flight) and shows "Applying changes..." in the status bar.
 
@@ -873,10 +882,10 @@ The UI-thread glue of the geometry worker. The job (`GeometryJob`, `GeometryBund
 **`inline void collectGeometryJob()`**: Non-blocking; polled once per frame from `flushPendingAdjust`, alongside `collectFullRender`. Adopts a finished bundle (`adoptGeometryBundle`). If the job threw, `collect()` rethrows and this catches a `std::exception`, showing "Rebuild failed: <reason>" as an error in the status bar (a non-`std::exception` throw is not caught here).
 
 
-**`inline bool geometryBusy()`**: True while a crop / rotate / flip / straighten rebuild is still running (`workers().geometry.outstanding()`). Until it lands, `state.rotated` / `state.source` / the crop selection describe the *previous* geometry while `state.adjust` already holds the new one, so any edit that measures against them (a second rotate remapping the crop rect, Apply Crop reading the selection) would use stale sizes. Those edits are ignored while this is true, and their buttons are dimmed to match.
+**`inline bool geometryBusy()`**: True while a crop / rotate / flip / straighten rebuild is still running (`workers().geometry.outstanding()`). Until it lands, `state.editor.chain.rotated` / `state.editor.chain.source` / the crop selection describe the *previous* geometry while `state.adjust` already holds the new one, so any edit that measures against them (a second rotate remapping the crop rect, Apply Crop reading the selection) would use stale sizes. Those edits are ignored while this is true, and their buttons are dimmed to match.
 
 ### `crop_tool.hpp`
-The Crop tool's pointer logic and its two commands. Hit-testing which handle is under the pointer, dragging out / moving / resizing the selection (honoring the aspect lock and the image bounds), and Apply / Remove Crop, each one undo step. Coordinates passed to the handlers are canvas-local screen pixels; dividing by `state.zoom` gives image pixels.
+The Crop tool's pointer logic and its two commands. Hit-testing which handle is under the pointer, dragging out / moving / resizing the selection (honoring the aspect lock and the image bounds), and Apply / Remove Crop, each one undo step. Coordinates passed to the handlers are canvas-local screen pixels; dividing by `state.editor.view.zoom` gives image pixels.
 
 **Depends on:** `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `geometry.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -903,7 +912,7 @@ Rotate / flip (the 90-degree steps) and the Straighten angle, each as an undo st
 
 **Functions**
 
-**`inline void applyGeoOp(GeoOp op)`**: **Input:** a `GeoOp` (rotate left / right, flip horizontal / vertical). One undo step. Applies `geoStep` to a copy of the orientation, angle and crop using the size of `state.rotated` (what crops are measured against), stores the result with `adjust.setGeometry` and calls `updateImageFromAdjustments()`. Ignored without a picture or while a geometry job is busy.
+**`inline void applyGeoOp(GeoOp op)`**: **Input:** a `GeoOp` (rotate left / right, flip horizontal / vertical). One undo step. Applies `geoStep` to a copy of the orientation, angle and crop using the size of `state.editor.chain.rotated` (what crops are measured against), stores the result with `adjust.setGeometry` and calls `updateImageFromAdjustments()`. Ignored without a picture or while a geometry job is busy.
 
 **`inline void resetOrientation()`**: Undoes every 90-degree turn and flip in one undo step: flips back if flipped, then rotates left until the turn count is 0, remapping the crop at each step so it stays on the same part of the picture. The straighten angle is kept. No-op if the orientation is already the identity.
 
@@ -915,7 +924,7 @@ Rotate / flip (the 90-degree steps) and the Straighten angle, each as an undo st
 
 **`inline void setCornerMode(bool expand)`**: **Input:** `expand` (true = grow the canvas so the corners stay, false = crop to the largest inner rectangle). Stores it via `adjust.setExpand` and asks for a recompute. No-op without a picture.
 
-**`inline void updateAnglePreview()`**: Interactive path for an angle drag on a large picture: turns the small `orientedPreview` by the current angle (`rotateArbitrary`), renders the adjustments over it into `state.previewImage`, and sets the preview document size (`previewDocW/H`) to `rotatedDims` of the full-resolution picture, so the preview is drawn stretched to the size the final result will have. The full-resolution turn runs once, when the drag ends.
+**`inline void updateAnglePreview()`**: Interactive path for an angle drag on a large picture: turns the small `orientedPreview` by the current angle (`rotateArbitrary`), renders the adjustments over it into `state.editor.chain.previewImage`, and sets the preview document size (`previewDocW/H`) to `rotatedDims` of the full-resolution picture, so the preview is drawn stretched to the size the final result will have. The full-resolution turn runs once, when the drag ends.
 
 **`inline void undo()`**: Undoes one step of `state.adjust` (if there is one), drops the curve editors' selected points (the curves may be different ones now) and refreshes the picture.
 
@@ -943,7 +952,7 @@ These three are filmstrip functions (`filmstrip.hpp`) needed by `adoptDecoded()`
 **`inline void collectSegmentJob()`**: Non-blocking: adopts a finished segmentation if there is one. Polled once per frame from `flushPendingAdjust`.
 
 ### `saved_edits.hpp`
-Saving a picture's edits to its sidecar file, plus the per-picture facts the Info pane and the status bar show (camera data, colour-space tag). A photo's edits live in `photo.jpg.literoom.json` beside it. They are written (to a temp file, then renamed, so a crash can't leave half a file) after any change once no mouse drag is in progress (`autosaveSidecar`, polled every frame from `flushPendingAdjust`), when another picture replaces this one, and when the app closes; and read back when the picture is opened (`loadSidecar()`, which lives in `lut_pane.hpp` because it also restores the LUT reference). A missing file is normal. A damaged one, one from a newer version, or one written for a different-sized picture is ignored (the editor starts clean) and the status bar says so, but it is first copied to `<sidecar>.bak` so the next autosave can't destroy it. A file that exists but can't be opened or read at all sets `state.sidecarBlocked`, and then nothing writes that picture's sidecar until it is opened again (both in `loadSidecar()`). Opening a picture and touching nothing writes nothing. The undo history is not saved, but what is saved is the newest history step (`latestToJson`), so stepping back to "Original" and closing the app keeps the edits above it. The file format is in [sidecar-format.md](sidecar-format.md).
+Saving a picture's edits to its sidecar file, plus the per-picture facts the Info pane and the status bar show (camera data, colour-space tag). A photo's edits live in `photo.jpg.literoom.json` beside it. They are written (to a temp file, then renamed, so a crash can't leave half a file) after any change once no mouse drag is in progress (`autosaveSidecar`, polled every frame from `flushPendingAdjust`), when another picture replaces this one, and when the app closes; and read back when the picture is opened (`loadSidecar()`, which lives in `lut_pane.hpp` because it also restores the LUT reference). A missing file is normal. A damaged one, one from a newer version, or one written for a different-sized picture is ignored (the editor starts clean) and the status bar says so, but it is first copied to `<sidecar>.bak` so the next autosave can't destroy it. A file that exists but can't be opened or read at all sets `state.editor.sidecar.blocked`, and then nothing writes that picture's sidecar until it is opened again (both in `loadSidecar()`). Opening a picture and touching nothing writes nothing. The undo history is not saved, but what is saved is the newest history step (`latestToJson`), so stepping back to "Original" and closing the app keeps the edits above it. The file format is in [sidecar-format.md](sidecar-format.md).
 
 **Depends on:** `filmstrip.hpp` (defined later, see below); engine: `adjustment_set.hpp`, `color_tag.hpp`, `exif.hpp`, `file_utils.hpp`, `image_meta.hpp`, `sidecar.hpp`, `sidecar_file.hpp` (`sidecarFilePath`), `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -963,7 +972,7 @@ Saving a picture's edits to its sidecar file, plus the per-picture facts the Inf
 
 **`inline void announceColorTag()`**: The status-bar notice for the file just opened: what it says its color space is, for every file (sRGB, untagged, or something else). A picture tagged as something other than sRGB also gets the reminder that nothing is converted. Short on purpose: setStatus cuts a message at 110 characters, and "Color: <profile> (embedded profile, not sRGB)" is already about 50 to 90 of them, so the part that matters comes first and the rest is brief. Says nothing when the tag has no text (the file could not be read).
 
-**`inline void saveSidecar()`**: Writes the sidecar for the open picture: `sidecarFileText(...)` of the file name, the original's size, `adjust.latestToJson()`, the rating / flag / label and the snapshots, through `writeBytesAtomic` (`<path>.tmp`, then renamed over the real file). `latestToJson()` saves the **newest** history step, not the current one, so stepping back to "Original" and closing the app keeps the edits above it. Does nothing without a picture. Marks edits, meta and snapshots as saved *before* writing, so a failing disk isn't retried every frame, only on the next edit. **With `state.sidecarBlocked` set it writes nothing** and shows "Not saved: its saved edits couldn't be read. Reopen the picture" as an error (the change still counts as seen, so it is not retried every frame), because the unreadable file's content is unknown and would be replaced by this picture's possibly empty edits. A failed write shows "Couldn't save edits next to <picture>" and a failed rename "Couldn't save edits: <reason>" in the status bar. When the edits (not just a rating) changed, calls `filmMarkEdited` so the filmstrip shows its "has edits" dot.
+**`inline void saveSidecar()`**: Writes the sidecar for the open picture: `sidecarFileText(...)` of the file name, the original's size, `adjust.latestToJson()`, the rating / flag / label and the snapshots, through `writeBytesAtomic` (`<path>.tmp`, then renamed over the real file). `latestToJson()` saves the **newest** history step, not the current one, so stepping back to "Original" and closing the app keeps the edits above it. Does nothing without a picture. Marks edits, meta and snapshots as saved *before* writing, so a failing disk isn't retried every frame, only on the next edit. **With `state.editor.sidecar.blocked` set it writes nothing** and shows "Not saved: its saved edits couldn't be read. Reopen the picture" as an error (the change still counts as seen, so it is not retried every frame), because the unreadable file's content is unknown and would be replaced by this picture's possibly empty edits. A failed write shows "Couldn't save edits next to <picture>" and a failed rename "Couldn't save edits: <reason>" in the status bar. When the edits (not just a rating) changed, calls `filmMarkEdited` so the filmstrip shows its "has edits" dot.
 
 **`inline void flushSidecar()`**: Saves now if anything changed since the last save or load (edits, rating / flag / label, or snapshots). Called before another picture replaces this one and when the app closes.
 
@@ -1018,7 +1027,7 @@ The UI side of the LUTs pane: the library's `.cube` files as a list, each with a
 
 **`inline std::string lutReason(const std::string &error)`**: Turns `"file.cube: line 3: ..."` into `"line 3: ..."` (the row already names the file); returns the text unchanged when it has no `": "`.
 
-**`inline bool lutPreviewsCurrent()`**: True when the previews match the picture and its edits right now: `gLutBuilt` is valid, was made for the same `state.source` and for the same `adjust.version()`.
+**`inline bool lutPreviewsCurrent()`**: True when the previews match the picture and its edits right now: `gLutBuilt` is valid, was made for the same `state.editor.chain.source` and for the same `adjust.version()`.
 
 **`inline void lutPreviewsFollow(bool wasCurrent)`**: Call after a change made by the LUTs pane itself, passing what `lutPreviewsCurrent()` was just before it. The previews do not depend on that change, so if they were current, `gLutBuilt.version` moves to the new version and they stay current. An unrelated edit made in between keeps them stale.
 
@@ -1041,7 +1050,7 @@ The UI side of the LUTs pane: the library's `.cube` files as a list, each with a
 **`inline bool backUpIgnoredSidecar(const std::filesystem::path &sidecar)`**: Copies a saved-edits file that is about to be ignored to `<sidecar>.bak`, so the edits the next autosave writes can't destroy what was in it. An existing `.bak` is left alone (the first copy is the one worth keeping). **Returns** true if the copy exists afterwards.
 
 **`inline void loadSidecar()`**: Applies the picture's saved edits, if it has any. Call right after `adjust.reset()` + `setOriginalSize()` and **before** `syncSource()`, so the saved crop / rotation is what gets built. Starts from a pristine state (`sidecarSaved = adjust.version()`, no rating, no snapshots, `sidecarBlocked` false, LUT cache dropped). The file is read with `readSidecarFile`; `SidecarRead::Absent` (no file) is the normal case and returns silently. A file it can't use must not be lost to the next autosave, so there are two kinds:
-- **Unreadable** (`readSidecarFile` returns `SidecarRead::Unreadable` or `TooBig`: the file is there but can't be checked, opened or read, or its size is out of range): the picture opens with `state.sidecarBlocked` set and the status "Changes won't be saved: saved edits unreadable (<why>)" as an error, where <why> is the reason `readSidecarFile` reports. Content unknown and not copyable, so `saveSidecar` refuses to write until the picture is opened again.
+- **Unreadable** (`readSidecarFile` returns `SidecarRead::Unreadable` or `TooBig`: the file is there but can't be checked, opened or read, or its size is out of range): the picture opens with `state.editor.sidecar.blocked` set and the status "Changes won't be saved: saved edits unreadable (<why>)" as an error, where <why> is the reason `readSidecarFile` reports. Content unknown and not copyable, so `saveSidecar` refuses to write until the picture is opened again.
 - **Unusable** (read, but `sidecarCheckText` or `adjust.loadJson` rejects it): JSON that doesn't parse (its parse error is the reason, "unreadable" if it gives none), a `version` newer than `kSidecarVersion` ("made by a newer Literoom"), an `image` size different from the picture's ("the picture's size has changed"), or edits that `adjust.loadJson` rejects ("unreadable"). The file is first copied by `backUpIgnoredSidecar`, the picture opens clean and the status says "Ignored saved edits: <why> (old file kept as .bak)". If even the copy fails, it counts as unreadable (blocked, "can't back up the old file").
 - An **empty** file (`SidecarRead::Empty`) holds nothing to lose: "Ignored saved edits: the file is empty", not blocked.
 On success it adopts the edits, the rating / flag / label and the snapshots, says "Restored saved edits" unless the file only holds a rating, and calls `noteLutProblem()`.
@@ -1186,7 +1195,7 @@ Five stars ("at least N", click the lit one again to switch it off), Pick and Re
 
 **`inline void filmSync(const std::string &imagePath)`**: **Input:** the path of the picture that is now open. Follows it: if it isn't in the current strip (or the strip is for another folder) the strip is rebuilt around it (`filmAdoptFiles({path})`); sets `current` and `target`; copies the editor's own rating / flag / label (loaded with its sidecar) into its entry; rebuilds the view, records `thumbVersion = adjust.version()`, scrolls to it and re-aims the thumbnail worker. Call after `loadSidecar()`.
 
-**`inline void filmLeave()`**: The open picture is about to be replaced: if it has been edited since its thumbnail was made (`adjust.version() != thumbVersion`), make its thumbnail from `state.image` so the strip shows the edits, and mark it edited.
+**`inline void filmLeave()`**: The open picture is about to be replaced: if it has been edited since its thumbnail was made (`adjust.version() != thumbVersion`), make its thumbnail from `state.editor.chain.image` so the strip shows the edits, and mark it edited.
 
 **`inline void filmMarkEdited(const std::string &path)`**: Called when a sidecar was written for `path`: sets that entry's "has edits" dot (once) and marks the strip dirty. Ignores a path not in the strip.
 
@@ -1225,13 +1234,13 @@ Five stars ("at least N", click the lit one again to switch it off), Pick and Re
 **`inline void paintFilmstrip(CanvasContext &ctx)`**: The canvas painter for the whole strip. Records the canvas width as `viewW`, clamps the scroll, fills the background and returns if the strip is empty. Draws the **filter bar** (a lit background for an active Pick / Reject / label, stars filled up to the minimum rating, the Clear button) and then the **cells** that are in view: each thumbnail through `filmThumbTexture`, a filled highlight with an accent border on the target picture (the one asked for last, which is the open one when idle) and a quieter outlined highlight on pictures picked for Sync Settings, a dimming layer over a rejected picture, and the rating stars, flag badge ("P" / "X") and colour label of the entry plus its "has edits" dot and, on a virtual copy, a "C<n>" badge. While a filter is on, the right end of the bar shows "N of M" (with "(reading ratings…)" while some pictures' ratings have not been read yet), and a filter that matches nothing shows "No photos match the filter" in place of the cells.
 
 ### `meta_commands.hpp`
-Four groups of commands that don't belong to one pane. **Rating, flag and colour label** (`setPhotoMeta`, `applyMetaPatch`, `ratePhoto`, `flagPhoto`, `labelPhoto`): not edits, so they make no undo step and no History label and never touch `adjust.version()`. The open picture's value lives in `state.meta`, is mirrored into the strip's entry and is saved in the sidecar's `meta` object (`autosaveSidecar` / `flushSidecar` look at `state.metaDirty`). A command changes the open picture at once; if other pictures are selected in the filmstrip it changes them too, on the Sync Settings worker (their sidecars are patched in the background and the strip updates when the batch finishes). The open picture is never in that batch, so it can't race with autosave. "Choose the value it already has to clear it" is decided from the open picture, and the result (set or clear) is applied to every selected picture alike. **Opening** (`adoptDecoded`, `collectDecodeJob`, `openImage`): `adoptDecoded` is the one place where a freshly decoded picture replaces the open one. **Single-picture export** (`exportImage`). **`toggleSidebar`**.
+Four groups of commands that don't belong to one pane. **Rating, flag and colour label** (`setPhotoMeta`, `applyMetaPatch`, `ratePhoto`, `flagPhoto`, `labelPhoto`): not edits, so they make no undo step and no History label and never touch `adjust.version()`. The open picture's value lives in `state.editor.photo.meta`, is mirrored into the strip's entry and is saved in the sidecar's `meta` object (`autosaveSidecar` / `flushSidecar` look at `state.editor.sidecar.metaDirty`). A command changes the open picture at once; if other pictures are selected in the filmstrip it changes them too, on the Sync Settings worker (their sidecars are patched in the background and the strip updates when the batch finishes). The open picture is never in that batch, so it can't race with autosave. "Choose the value it already has to clear it" is decided from the open picture, and the result (set or clear) is applied to every selected picture alike. **Opening** (`adoptDecoded`, `collectDecodeJob`, `openImage`): `adoptDecoded` is the one place where a freshly decoded picture replaces the open one. **Single-picture export** (`exportImage`). **`toggleSidebar`**.
 
 **Depends on:** `workers.hpp`, `render_update.hpp`, `crop.hpp`, `geometry_worker.hpp`, `saved_edits.hpp`, `lut_pane.hpp`, `sync.hpp` (`syncBusy`, through `sync_busy.hpp`), `filmstrip.hpp`; engine: `color_tag.hpp`, `decode_job.hpp` (`DecodeWorker`), `export_worker.hpp` (`saveJpegFile`), `file_utils.hpp`, `geometry.hpp` (`Dims`), `image16_convert.hpp` (`toImageBuffer`, `exportPngOptions`), `photo_meta.hpp`, `raster_ops.hpp`, `render_core.hpp` (`renderToImage16`), `sync_job.hpp` (`SyncJob`), `virtual_copy.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`inline void setPhotoMeta(const PhotoMeta &in, const std::string &message)`**: **Inputs:** the wanted `PhotoMeta` and the status message. Sanitizes it (`photoMetaSanitized`); returns at once if it equals `state.meta`. Otherwise stores it, sets `metaDirty` (so the sidecar is written), mirrors it into the open picture's strip entry, re-filters if a filter is on (the open picture stays in the strip; others may come or go) and shows the message.
+**`inline void setPhotoMeta(const PhotoMeta &in, const std::string &message)`**: **Inputs:** the wanted `PhotoMeta` and the status message. Sanitizes it (`photoMetaSanitized`); returns at once if it equals `state.editor.photo.meta`. Otherwise stores it, sets `metaDirty` (so the sidecar is written), mirrors it into the open picture's strip entry, re-filters if a filter is on (the open picture stays in the strip; others may come or go) and shows the message.
 
 **`inline std::vector<std::string> metaBatchTargets()`**: **Returns** the selected pictures other than the open one that the strip shows (never one the filter hides): the pictures a batch rating applies to.
 
@@ -1252,7 +1261,7 @@ Four groups of commands that don't belong to one pane. **Rating, flag and colour
 
 **`inline void openImage()`**: File > Open: shows the multi-select picker ("Open Images", JPEG / PNG, with "All Files" as an alternative). Does nothing while a sync runs or on cancel. With several files it drops anything that isn't `.jpg` / `.jpeg` / `.png` ("No JPEG or PNG pictures selected" if nothing is left) and sorts them in natural name order. The strip becomes exactly what was picked (`filmAdoptFiles`), thumbnails are queued and the first picture is opened through the normal background decode (`filmOpenIndex(0)`).
 
-**`inline void exportImage()`**: File > Export...: writes the picture as you see it (every edit, crop and rotation applied) to one file, as a **one-picture job for the export worker over the picture that is in memory**. Does nothing without a picture, and is refused while an export is running ("Wait for the export to finish (or use Stop Export)"). Suggests `<name>-edit.jpg` / `.png` (a virtual copy adds `-copyN`); the Export pane's format only decides what the save dialog offers first, the **file name decides the format** (a name with no usable extension gets the pane's format). It then hands `ExportWorker::startPicture` the open picture's decoded `original` and a snapshot of its edits (orient, angle, expand, crop and `buildRenderParams()`), with the export settings and `targetFile` set to the chosen name, and returns at once: **nothing is rendered or encoded on the UI thread, and nothing waits** for a geometry job or render still in flight, because the job starts from the original and the edits, not from `state.image`, so it can never export a stale frame. The worker runs the same code as a batch picture (`exportRendered`: orient → straighten → crop → render, Resize / Long edge via `fitLongEdge`, never enlarged, encode): 16-bit PNG is rendered at 16 bits by the same chain, so there is no separate 16-bit path. A JPEG is written by `saveJpegFile` (quality, keep metadata, remove GPS, EXIF copied from the source file; defined in `workers/export_worker.hpp`), an 8-bit or 16-bit PNG by `encodePng`; a PNG carries its source's colour tags (`color_tag::dropEncoderColor`, then `carryColorToPng`) and a non-sRGB PNG source exported to JPEG notes that the profile was not carried; both notes come back in the outcome. A picture JPEG can't hold (`kJpegMaxSide`) fails in the worker with "too large for JPEG (turn on Resize, or export as PNG)". The result is reported by `collectExportJob`.
+**`inline void exportImage()`**: File > Export...: writes the picture as you see it (every edit, crop and rotation applied) to one file, as a **one-picture job for the export worker over the picture that is in memory**. Does nothing without a picture, and is refused while an export is running ("Wait for the export to finish (or use Stop Export)"). Suggests `<name>-edit.jpg` / `.png` (a virtual copy adds `-copyN`); the Export pane's format only decides what the save dialog offers first, the **file name decides the format** (a name with no usable extension gets the pane's format). It then hands `ExportWorker::startPicture` the open picture's decoded `original` and a snapshot of its edits (orient, angle, expand, crop and `buildRenderParams()`), with the export settings and `targetFile` set to the chosen name, and returns at once: **nothing is rendered or encoded on the UI thread, and nothing waits** for a geometry job or render still in flight, because the job starts from the original and the edits, not from `state.editor.chain.image`, so it can never export a stale frame. The worker runs the same code as a batch picture (`exportRendered`: orient → straighten → crop → render, Resize / Long edge via `fitLongEdge`, never enlarged, encode): 16-bit PNG is rendered at 16 bits by the same chain, so there is no separate 16-bit path. A JPEG is written by `saveJpegFile` (quality, keep metadata, remove GPS, EXIF copied from the source file; defined in `workers/export_worker.hpp`), an 8-bit or 16-bit PNG by `encodePng`; a PNG carries its source's colour tags (`color_tag::dropEncoderColor`, then `carryColorToPng`) and a non-sRGB PNG source exported to JPEG notes that the profile was not carried; both notes come back in the outcome. A picture JPEG can't hold (`kJpegMaxSide`) fails in the worker with "too large for JPEG (turn on Resize, or export as PNG)". The result is reported by `collectExportJob`.
 
 **`inline void toggleSidebar()`**: Opens the sidebar on the Info pane (`kInfoActivity`) if it is closed (`kNoActivity`), closes it if it is open, and repaints (the crop overlay shows only while the Crop pane is open).
 
@@ -1525,7 +1534,7 @@ The **Presets pane's** logic and **Copy / Paste Settings**. A preset is a saved 
 **`inline void pasteSettings()`**: Pastes the copied look onto the open picture: one undo step. Ignored while dragging or with no picture; "Copy settings from a photo first" when nothing was copied. "Already has these settings" if nothing would change; otherwise drops the curve editor's selected point, recomputes and says "Pasted settings from <picture>".
 
 ### `snapshots.hpp`
-The **Snapshots pane's** logic. A snapshot is a named, complete copy of the picture's edits: sliders, curves, Colour Mixer, Colour Grading, crop, rotation, straighten **and masks** (`NamedSnapshot` in `io/sidecar.hpp`). They live in `state.snapshots`, are saved in the picture's sidecar with everything else (`snapshotsDirty` makes autosave write when only the list changed), and are not edits themselves: adding or deleting one is not an undo step. Restoring one **is**: one step, "Snapshot: <name>". The pane is `panes/snapshots_pane.hpp`.
+The **Snapshots pane's** logic. A snapshot is a named, complete copy of the picture's edits: sliders, curves, Colour Mixer, Colour Grading, crop, rotation, straighten **and masks** (`NamedSnapshot` in `io/sidecar.hpp`). They live in `state.editor.photo.snapshots`, are saved in the picture's sidecar with everything else (`snapshotsDirty` makes autosave write when only the list changed), and are not edits themselves: adding or deleting one is not an undo step. Restoring one **is**: one step, "Snapshot: <name>". The pane is `panes/snapshots_pane.hpp`.
 
 **Depends on:** `render_update.hpp`; engine: `adjustment_set.hpp`, `sidecar.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -1746,7 +1755,7 @@ Painting of the mask **overlays** that need bitmaps or that tie the others toget
 
 **`inline bool sameOwner(const std::weak_ptr<CanvasImage> &a, const std::shared_ptr<CanvasImage> &b)`**: **Inputs:** a `weak_ptr` and a `shared_ptr` to a `CanvasImage`. True if both own the same object (compares owners without locking), used to tell whether a cached bitmap was built for the current picture.
 
-**`inline std::shared_ptr<CanvasImage> lumTintBase()`**: The small picture the tints are computed on: `state.source` box-downsampled by an integer factor to at most `kLumTintEdge` on its long side (the source itself when already that small). Cached.
+**`inline std::shared_ptr<CanvasImage> lumTintBase()`**: The small picture the tints are computed on: `state.editor.chain.source` box-downsampled by an integer factor to at most `kLumTintEdge` on its long side (the source itself when already that small). Cached.
 
 **`inline std::shared_ptr<CanvasImage> luminosityTintImage(const LuminosityShape &s, bool invert, int sel)`**: **Inputs:** the luminosity shape, `invert` and the mask's index. **Returns** what the mask selects, as a red bitmap. The weights come from the same `LuminosityShape::prepare` the renderer uses, run over the small picture as it stands just before this mask: the global adjustments plus the masks listed above it, but not this mask's own edits (which cannot change what it selects). Cached until the shape, the picture's pixels or the mask's place in the list change.
 
@@ -1805,7 +1814,7 @@ The **History** panel (activity `kHistoryActivity`), and, because the code was w
 ## Canvas painting, picture tools and the curve editors
 
 ### `crop_overlay.hpp`
-Paints the crop selection over the picture while the Crop pane is open: the dimmed area outside the selection, the rule-of-thirds guides, the border and the eight drag handles. Drawn in image coordinates (the canvas is already scaled by `state.zoom`), so line widths are divided by the zoom to stay one screen pixel. The pointer logic is `crop_tool.hpp`.
+Paints the crop selection over the picture while the Crop pane is open: the dimmed area outside the selection, the rule-of-thirds guides, the border and the eight drag handles. Drawn in image coordinates (the canvas is already scaled by `state.editor.view.zoom`), so line widths are divided by the zoom to stay one screen pixel. The pointer logic is `crop_tool.hpp`.
 
 **Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -1814,15 +1823,15 @@ Paints the crop selection over the picture while the Crop pane is open: the dimm
 **`inline void paintCropOverlay(CanvasContext &ctx)`**: **Input:** the canvas context (image coordinates). Fills the four rectangles around the selection with black at alpha 120, draws the thirds guides (white, alpha 110), the border (white, 1.5 screen px) and handles of size `kCropHandlePx`: the corners always, and the side midpoints only when the selection is more than four handle-widths across on that axis.
 
 ### `compare.hpp`
-**Before / After.** "Before" is `state.source`: the picture with its crop and rotation but none of the slider, curve, colour or mask edits. Keeping the geometry means the canvas doesn't change size, so the comparison is pixel for pixel. Two modes in `state.compare`: `Before` (the whole picture shows the original) and `Split` (a draggable vertical line: Before on the left, After on the right). The `// BEGIN compare` / `// END compare` fence is kept around the whole file.
+**Before / After.** "Before" is `state.editor.chain.source`: the picture with its crop and rotation but none of the slider, curve, colour or mask edits. Keeping the geometry means the canvas doesn't change size, so the comparison is pixel for pixel. Two modes in `state.editor.view.compare`: `Before` (the whole picture shows the original) and `Split` (a draggable vertical line: Before on the left, After on the right). The `// BEGIN compare` / `// END compare` fence is kept around the whole file.
 
 **Depends on:** only `state`, `uiState` and the constants (see the top of this file). **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
 **Functions**
 
-**`inline void toggleBefore()`**: View > Before: switches `state.compare` between `Before` and `Off` and repaints. No-op without a picture.
+**`inline void toggleBefore()`**: View > Before: switches `state.editor.view.compare` between `Before` and `Off` and repaints. No-op without a picture.
 
-**`inline void toggleSplit()`**: View > Split: switches `state.compare` between `Split` and `Off`. No-op without a picture.
+**`inline void toggleSplit()`**: View > Split: switches `state.editor.view.compare` between `Split` and `Off`. No-op without a picture.
 
 **`inline void splitFromX(float localX)`**: **Input:** an x in canvas-local pixels. Dragging in the canvas moves the split line: `splitPos = x / (docWidth × zoom)`, clamped to 0.02..0.98.
 
@@ -1861,7 +1870,7 @@ Painting the main canvas: `paintCanvas`, the one painter of the whole picture ar
 
 **`inline const std::shared_ptr<CanvasTexture> & previewTexture(const std::shared_ptr<CanvasImage> &img)`**: **Input:** the preview image. **Returns** a texture for the drag preview. The preview is a **new** small image (about 1 MP) every frame, so wrapping each would still create and delete a GPU texture per frame. One texture of the preview's size is kept instead and each new preview is copied into it (a few MB), which uploads as a sub-image into the same GPU texture.
 
-**`inline void paintCanvas(CanvasContext &ctx)`**: The canvas painter. With no picture it clears the three textures and fills the placeholder background. Otherwise: viewport background, the picture's rectangle (white, or the empty-corner colour when straighten has expanded the canvas), clip to the picture, translate to its origin, scale by `state.zoom`. The **edited** picture is the mid-drag / awaiting-render preview stretched to the document size when `state.showPreview()`, else `state.image`; the **original** is `state.source` (the edited picture if there is none). Then by `state.compare`: `Before` draws the original; `Split` draws the original left of `splitPos` and the edited picture right of it, each under its own clip; `Off` draws the edited picture, the clipping overlay, and the crop overlay (Crop pane) or the mask overlay (Masks pane). Back in screen space: the compare labels and line, a one-device-pixel hairline just outside the picture, and the scrollbars (`paintViewBars`). Profiled with `LITEUI_PROF_*`.
+**`inline void paintCanvas(CanvasContext &ctx)`**: The canvas painter. With no picture it clears the three textures and fills the placeholder background. Otherwise: viewport background, the picture's rectangle (white, or the empty-corner colour when straighten has expanded the canvas), clip to the picture, translate to its origin, scale by `state.editor.view.zoom`. The **edited** picture is the mid-drag / awaiting-render preview stretched to the document size when `state.showPreview()`, else `state.editor.chain.image`; the **original** is `state.editor.chain.source` (the edited picture if there is none). Then by `state.editor.view.compare`: `Before` draws the original; `Split` draws the original left of `splitPos` and the edited picture right of it, each under its own clip; `Off` draws the edited picture, the clipping overlay, and the crop overlay (Crop pane) or the mask overlay (Masks pane). Back in screen space: the compare labels and line, a one-device-pixel hairline just outside the picture, and the scrollbars (`paintViewBars`). Profiled with `LITEUI_PROF_*`.
 
 ### `readout.hpp`
 The RGB readout under the cursor (shown in the status bar): samples the picture the canvas is showing at the pointer and stores it in `state.hoverValid` / `hoverR` / `hoverG` / `hoverB`. Both functions return true only when the readout changed, so LiteUI repaints only then (a change marks the canvas dirty).
@@ -1875,7 +1884,7 @@ The RGB readout under the cursor (shown in the status bar): samples the picture 
 **`inline bool hoverSample(float lx, float ly)`**: **Inputs:** the pointer in canvas-local pixels. Samples the picture the canvas is showing: the original in Before (or the left half of Split), else the edited image or the mid-drag preview. Leaves the readout alone during a drag; clears it when the pointer is off the picture or on a transparent pixel (straighten's empty corner). **Returns** true only when the stored values changed.
 
 ### `wb_picker.hpp`
-The **white-balance picker**, armed from the Adjust pane's button or the **W** key. The maths is the engine's `solveWhiteBalance` (`color_pass.hpp`); this is only the UI side: reading the spot under the click and reporting the result. The click is sampled from `state.source` (what the adjustments run on) through the current tone tables, before any white balance, so the result is the same whatever the white balance currently is.
+The **white-balance picker**, armed from the Adjust pane's button or the **W** key. The maths is the engine's `solveWhiteBalance` (`color_pass.hpp`); this is only the UI side: reading the spot under the click and reporting the result. The click is sampled from `state.editor.chain.source` (what the adjustments run on) through the current tone tables, before any white balance, so the result is the same whatever the white balance currently is.
 
 **Depends on:** `geometry_worker.hpp`; engine: `adjustment_set.hpp`, `color_pass.hpp`. **Test:** no case of its own in `tests/cases/` (those cover the engine headers); it is compiled into `golden_render_test` and `lut_pane_test`, which include `app/app_all.hpp`.
 
@@ -1893,7 +1902,7 @@ Armed from the Adjust pane's button or the W key. Its math is solveWhiteBalance 
 
 **`inline void toggleWbPicker()`**: Arms or disarms the picker (the button, the W key). Ignored while dragging. Disarming clears the status. Arming needs a picture; inside Before / After it refuses ("Leave Before / After to pick a white balance"). Arming opens the Adjust pane (activity 1) and says "White balance: click a neutral gray in the picture (Esc cancels)".
 
-**`inline bool wbSampleSpot(float lx, float ly, float out[3])`**: **Inputs:** a canvas-local point and an out-array of 3 floats. **Returns** true and the average colour of the square patch (radius `kWbPatchRadius`, so 5×5 pixels) around the point in `state.source`, run through the current tone tables (`buildChannelLuts`), skipping transparent pixels. False if the point is outside the picture or the patch has no visible pixel (straighten's empty corners).
+**`inline bool wbSampleSpot(float lx, float ly, float out[3])`**: **Inputs:** a canvas-local point and an out-array of 3 floats. **Returns** true and the average colour of the square patch (radius `kWbPatchRadius`, so 5×5 pixels) around the point in `state.editor.chain.source`, run through the current tone tables (`buildChannelLuts`), skipping transparent pixels. False if the point is outside the picture or the patch has no visible pixel (straighten's empty corners).
 
 **`inline bool wbPress(float lx, float ly)`**: A click while the picker is armed. **Returns** true if it consumed the press (so the crop and mask tools never see it). While a geometry job runs: "Wait for the changes to finish applying". A click outside the picture does nothing and keeps the picker armed. `solveWhiteBalance` then decides: a **clipped** spot ("That spot is clipped (pure white): pick a gray that is not blown out") and a spot **too dark** ("...too dark to read a color: pick a brighter gray") keep the picker armed so you can try again. A usable pick disarms the picker and sets Temperature and Tint with `adjust.setWhiteBalance` (one undo step): "White balance: Temperature +N, Tint +M", with "(that spot cannot be made fully gray)" when the solution was limited; "White balance is already set for that spot" if nothing changes.
 
@@ -1908,7 +1917,7 @@ Three related things the canvases poll or paint together. **Auto Tone** (the Adj
 
 **Functions**
 
-**`inline void autoTone()`**: Ignored while dragging or without a source. While a geometry job runs: "Wait for the changes to finish applying". Counts the histogram of `state.source`, runs `solveAutoTone` on the luma counts and reports: "nothing to measure in this picture" (no pixels), "this picture has almost no tonal range to adjust" (flat), "the tone is already set for this picture" (no change), otherwise sets the four values (one undo step), recomputes, and says "Auto Tone: Exposure +N, Contrast +N, Whites +N, Blacks +N", with "(the slider ranges are not enough to go further)" when the solution was limited.
+**`inline void autoTone()`**: Ignored while dragging or without a source. While a geometry job runs: "Wait for the changes to finish applying". Counts the histogram of `state.editor.chain.source`, runs `solveAutoTone` on the luma counts and reports: "nothing to measure in this picture" (no pixels), "this picture has almost no tonal range to adjust" (flat), "the tone is already set for this picture" (no change), otherwise sets the four values (one undo step), recomputes, and says "Auto Tone: Exposure +N, Contrast +N, Whites +N, Blacks +N", with "(the slider ranges are not enough to go further)" when the solution was limited.
 
 **`inline void flushPendingAdjust()`**: **The per-frame poll.** Idempotent: the main canvas and the histogram canvas both call it from their dirty polls, and whichever is polled first (the sidebar, so usually the histogram) does the work, so the histogram never lags a frame behind the picture. In order it collects every finished background job (`collectFullRender`, `collectGeometryJob`, `collectDecodeJob`, `collectSegmentJob`, `collectSyncJob`, `collectExportJob`), takes in LUT previews and starts a new batch if needed (`pollLutPreviews`), and autosaves the sidecar once the mouse is released (`autosaveSidecar`). Then, if `adjustDirty` is set, it clears it and runs the deferred, expensive part of a slider drag exactly once per pending change: `updateAnglePreview()` for a mid-drag angle change, `updatePreviewFromAdjustments()` for any other mid-drag change (both cheap, on the small preview), else `updateImageFromAdjustments()` (full resolution).
 
@@ -2064,7 +2073,7 @@ The **Info** pane (activity 0): real data about the open picture, one text row e
 
 **Functions**
 
-**`inline View buildInfoPane()`**: **Returns** the Info pane (shown while `activeActivity == 0`). Rows are polled text labels reading `state.image`, `state.zoomDev`, `pictureLabel(state.imagePath)`, `currentColorTag()` and `currentPhotoInfo()` (the last two from `saved_edits.hpp`); each EXIF row hides itself when its text is empty.
+**`inline View buildInfoPane()`**: **Returns** the Info pane (shown while `activeActivity == 0`). Rows are polled text labels reading `state.editor.chain.image`, `state.editor.view.zoomDev`, `pictureLabel(state.imagePath)`, `currentColorTag()` and `currentPhotoInfo()` (the last two from `saved_edits.hpp`); each EXIF row hides itself when its text is empty.
 
 ### `panes/history_pane.hpp`
 The **History** pane (activity `kHistoryActivity`, 9): every undo step, newest first, click to jump (`buildHistoryRow`, `jumpToHistory`). A hint line explains that dimmed steps are ahead of you and that a new edit discards them ("Open an image to see its edit history." without a picture). The function returns the finished pane; `buildSidebar` (`shell/sidebar.hpp`) adds it to the sidebar. Like every pane it is built **once**: it is always in the view tree and shows itself only while its activity is selected, through a polled `display` style (see the note at the top of this file).

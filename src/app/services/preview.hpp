@@ -10,7 +10,7 @@
 // True while `previewImage` stands in for `image`: during a drag, and after it
 // until the background full-resolution render lands.
 inline bool showPreview(const State &state, const Workers &workers) {
-  return state.editor.previewImage &&
-         (state.editor.dragging || workers.render.outstanding());
+  return state.editor.chain.previewImage &&
+         (state.editor.chain.dragging || workers.render.outstanding());
 }
 

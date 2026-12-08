@@ -425,7 +425,7 @@ inline View buildSliderRow(App &app, const SliderSpec &spec) {
 
   auto thumbPress = [grabX](float lx, float) { *grabX = lx; };
   auto thumbDrag = [grabX, s, thumbXFor, lo, hi, kMaxThumbX, &app](float lx, float) {
-    if (!app.state.editor.original)
+    if (!app.state.editor.chain.original)
       return; // no image loaded yet — nothing to adjust
     float newThumbX =
         std::clamp(thumbXFor(s.get()) + (lx - *grabX), 0.0f, kMaxThumbX);
@@ -441,7 +441,7 @@ inline View buildSliderRow(App &app, const SliderSpec &spec) {
   auto thumbEnd = [s, &app] {
     if (s.onEnd)
       s.onEnd();
-    app.controller.editor.endDrag(); // no-op unless a drag was running
+    app.controller.chain.endDrag(); // no-op unless a drag was running
   };
   bindDrag(app, thumb, thumbPress, thumbDrag, thumbEnd, nullptr, Cursor::Grab,
            Cursor::Grabbing);

@@ -46,7 +46,7 @@ inline void paintBrushPin(const State &state, CanvasContext &ctx, const BrushSha
   if (b.strokes.empty() || b.strokes.front().pts.empty())
     return;
   const BrushPt &p = b.strokes.front().pts.front();
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   const float cx = p.x * state.editor.docWidth(), cy = p.y * state.editor.docHeight();
   const float r = kMaskHandlePx * px * 0.55f;
@@ -63,7 +63,7 @@ inline void paintBrushPin(const State &state, CanvasContext &ctx, const BrushSha
 // feather begins.
 inline void paintBrushCursor(const State &state, CanvasContext &ctx) {
   const MaskUi &u = state.editor.mask;
-  const float px = 1.0f / state.editor.zoom;
+  const float px = 1.0f / state.editor.view.zoom;
   constexpr float kTwoPi = 6.28318530717959f;
   const float r = u.brushSize * std::min(state.editor.docWidth(), state.editor.docHeight());
   ctx.beginPath();
@@ -100,7 +100,7 @@ inline void paintSelectedObjectPrompts(const State &state, CanvasContext &ctx) {
                                                          : stored.prompts;
   const GeoFrame f = state.editor.adjust.geoFrame();
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
-  const float px = 1.0f / state.editor.zoom;
+  const float px = 1.0f / state.editor.view.zoom;
   for (const ObjectPrompt &p : src) {
     double sx, sy;
     f.toSrc(p.x * f.origW, p.y * f.origH, sx, sy);

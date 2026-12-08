@@ -78,7 +78,7 @@ inline MaskPaneViews buildMaskPanes(App &app) {
 
   Text maskHint;
   maskHint.label = std::function<std::string()>([&app]() -> std::string {
-    return app.state.editor.image
+    return app.state.editor.chain.image
                ? "Add a mask, then adjust it in the panel on the right. "
                  "Drag the shape on the image to move it, or its square "
                  "handles to resize (on a linear gradient they also turn "
@@ -97,29 +97,29 @@ inline MaskPaneViews buildMaskPanes(App &app) {
   // One button per kind of mask.
   maskPane.addChild(sidebarButton(
       "+ Radial Gradient", [&app] { app.controller.mask.addMask(MaskType::Radial); },
-      {}, true, [&app] { return app.state.editor.original != nullptr; }));
+      {}, true, [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Linear Gradient", [&app] { app.controller.mask.addMask(MaskType::Linear); },
-      {}, true, [&app] { return app.state.editor.original != nullptr; }));
+      {}, true, [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Rectangle", [&app] { app.controller.mask.addMask(MaskType::Rectangle); }, {},
-      true, [&app] { return app.state.editor.original != nullptr; }));
+      true, [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Polygon / Lasso", [&app] { app.controller.mask.addMask(MaskType::Polygon); },
-      {}, true, [&app] { return app.state.editor.original != nullptr; }));
+      {}, true, [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Brush", [&app] { app.controller.mask.addMask(MaskType::Brush); }, {}, true,
-      [&app] { return app.state.editor.original != nullptr; }));
+      [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Luminosity Range",
       [&app] { app.controller.mask.addMask(MaskType::Luminosity); }, {}, true,
-      [&app] { return app.state.editor.original != nullptr; }));
+      [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Object", [&app] { app.controller.mask.addMask(MaskType::Object); }, {}, true,
-      [&app] { return app.state.editor.original != nullptr; }));
+      [&app] { return app.state.editor.chain.original != nullptr; }));
   maskPane.addChild(sidebarButton(
       "+ Color Range", [&app] { app.controller.mask.addMask(MaskType::ColorRange); },
-      {}, true, [&app] { return app.state.editor.original != nullptr; }));
+      {}, true, [&app] { return app.state.editor.chain.original != nullptr; }));
 
   for (size_t i = 0; i < kMaxMasks; ++i)
     maskPane.addChild(buildMaskRow(app, i));

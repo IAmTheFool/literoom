@@ -34,9 +34,9 @@ int main() {
   // the display scale must be known before the first layout and follow the
   // window between monitors. The handler runs before LiteUI relayouts and
   // repaints.
-  app.controller.editor.setDpr(ui.contentScale());
+  app.controller.viewport.setDpr(ui.contentScale());
   ui.setScaleChangedHandler(
-      [&ui, &app] { app.controller.editor.setDpr(ui.contentScale()); });
+      [&ui, &app] { app.controller.viewport.setDpr(ui.contentScale()); });
   // A finished background job wakes the (otherwise sleeping) event loop.
   app.workers.setNotify([&ui] { ui.wake(); });
   // Once per poll (after every event, interval tick and wake), before any
@@ -86,7 +86,7 @@ int main() {
   workspace.style.width = Size::full();
   workspace.style.flexGrow = 1;
   workspace.style.display = std::function<Display()>(
-      [&app] { return app.state.editor.image ? Display::Flex : Display::None; });
+      [&app] { return app.state.editor.chain.image ? Display::Flex : Display::None; });
   // Clicking anywhere in the workspace that isn't itself a button
   // (e.g. the canvas, or blank sidebar space) closes an open menu too.
   workspace.onPointerDown = [&app](PointerEvent &e) {
@@ -108,13 +108,13 @@ int main() {
 
   View statusBar = buildStatusBar(app);
   statusBar.style.display = std::function<Display()>(
-      [&app] { return app.state.editor.image ? Display::Flex : Display::None; });
+      [&app] { return app.state.editor.chain.image ? Display::Flex : Display::None; });
   root.addChild(std::move(statusBar));
 
   applyClickCursors(root);
   ui.setRoot(std::move(root));
   ui.run();
-  app.controller.editor.flushSidecar(); // edits made since the last autosave
+  app.controller.sidecar.flush(); // edits made since the last autosave
   // `app` is destroyed as main() returns, before `ui`: see above.
   return 0;
 }

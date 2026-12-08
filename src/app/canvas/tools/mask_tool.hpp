@@ -16,7 +16,7 @@ class MaskTool final : public CanvasTool {
 public:
   MaskTool(State &state, MaskController &mask) : state_(state), mask_(mask) {}
 
-  bool engaged() override { return state_.editor.image != nullptr; }
+  bool engaged() override { return state_.editor.chain.image != nullptr; }
   void press(float lx, float ly) override { mask_.maskPress(lx, ly); }
   void drag(float lx, float ly) override { mask_.maskDrag(lx, ly); }
   void release() override {

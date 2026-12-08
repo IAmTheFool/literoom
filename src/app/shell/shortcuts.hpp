@@ -36,7 +36,7 @@ inline void installShortcuts(App &app, LiteUI &ui) {
   // being held): changing the image under the drag would fight it.
   auto idle = [&app](std::function<void()> fn) {
     return [fn = std::move(fn), &app] {
-      if (!app.state.editor.dragging)
+      if (!app.state.editor.chain.dragging)
         fn();
     };
   };
@@ -58,10 +58,10 @@ inline void installShortcuts(App &app, LiteUI &ui) {
     };
   };
   auto zoomIn = [&app] {
-    app.controller.editor.setZoom(app.state.editor.zoomDev * kZoomStep);
+    app.controller.viewport.setZoom(app.state.editor.view.zoomDev * kZoomStep);
   };
   auto zoomOut = [&app] {
-    app.controller.editor.setZoom(app.state.editor.zoomDev / kZoomStep);
+    app.controller.viewport.setZoom(app.state.editor.view.zoomDev / kZoomStep);
   };
 
   ui.addShortcut(ctrlShift, Key::C, notTyping([&app] { app.controller.look.copySettings(); }));
@@ -72,7 +72,7 @@ inline void installShortcuts(App &app, LiteUI &ui) {
   ui.addShortcut(ctrlShift, Key::Z, idle([&app] { app.controller.editor.redo(); }));
   ui.addShortcut(ctrl, Key::O, idle([&app] { app.controller.library.openImages(); }));
   ui.addShortcut(ctrlShift, Key::S,
-                 notTyping(idle([&app] { app.controller.editor.syncSettings(); })));
+                 notTyping(idle([&app] { app.controller.photo.syncSettings(); })));
   ui.addShortcut(ctrl, Key::A,
                  notTyping([&app] { app.controller.library.selectAll(); }));
   ui.addShortcut(ctrl, Key::E, idle([&app] { app.controller.exporter.exportImage(); }));
@@ -84,7 +84,7 @@ inline void installShortcuts(App &app, LiteUI &ui) {
   ui.addShortcut(ctrlShift, Key::Equal,
                  zoomIn); // '+' on layouts that report it
   ui.addShortcut(ctrl, Key::Minus, zoomOut);
-  ui.addShortcut(ctrl, Key::N0, [&app] { app.controller.editor.setZoom(1.0f); });
+  ui.addShortcut(ctrl, Key::N0, [&app] { app.controller.viewport.setZoom(1.0f); });
   ui.addShortcut(ctrl, Key::LeftBracket,
                  idle([&app] { app.controller.editor.applyGeoOp(GeoOp::RotateCCW); }));
   ui.addShortcut(ctrl, Key::RightBracket,
@@ -102,37 +102,37 @@ inline void installShortcuts(App &app, LiteUI &ui) {
                             notTyping([&app] { app.controller.library.step(1); })));
   ui.addShortcut(none, Key::F6, [&app] { app.controller.library.toggleVisible(); });
   ui.addShortcut(none, Key::Backslash,
-                 notTyping([&app] { app.controller.editor.toggleBefore(); })); // Before / After
+                 notTyping([&app] { app.controller.viewport.toggleBefore(); })); // Before / After
   ui.addShortcut(none, Key::Y,
-                 notTyping([&app] { app.controller.editor.toggleSplit(); })); // split view
+                 notTyping([&app] { app.controller.viewport.toggleSplit(); })); // split view
   ui.addShortcut(none, Key::J,
                  notTyping([&app] { app.controller.ui.toggleClipping(); })); // clipping warnings
   ui.addShortcut(shiftOnly, Key::J,
                  notTyping([&app] { app.controller.ui.toggleChannelClipping(); })); // per-channel colors
   ui.addShortcut(none, Key::W,
-                 notTyping([&app] { app.controller.editor.toggleWbPicker(); })); // white-balance picker
+                 notTyping([&app] { app.controller.picker.toggleWbPicker(); })); // white-balance picker
   ui.addShortcut(none, Key::A,
-                 notTyping([&app] { app.controller.editor.autoTone(); })); // Auto Tone
+                 notTyping([&app] { app.controller.picker.autoTone(); })); // Auto Tone
   // Rating (0 clears, 1-5), flag (P pick, X reject, U unflag) and color label
   // (6 red, 7 yellow, 8 green, 9 blue) of the open picture. Not edits.
   for (int s = 0; s <= kMaxRating; ++s)
     ui.addShortcut(none, static_cast<Key>(static_cast<int>(Key::N0) + s),
-                   notTyping([s, &app] { app.controller.editor.ratePhoto(s); }));
+                   notTyping([s, &app] { app.controller.photo.ratePhoto(s); }));
   ui.addShortcut(none, Key::P, notTyping([&app] {
-                   app.controller.editor.flagPhoto(PhotoFlag::Pick);
+                   app.controller.photo.flagPhoto(PhotoFlag::Pick);
                  }));
   ui.addShortcut(none, Key::X, notTyping([&app] {
-                   app.controller.editor.flagPhoto(PhotoFlag::Reject);
+                   app.controller.photo.flagPhoto(PhotoFlag::Reject);
                  }));
   ui.addShortcut(none, Key::U, notTyping([&app] {
-                   app.controller.editor.flagPhoto(PhotoFlag::None);
+                   app.controller.photo.flagPhoto(PhotoFlag::None);
                  }));
   for (int c = 1; c <= 4; ++c)
     ui.addShortcut(none, static_cast<Key>(static_cast<int>(Key::N0) + 5 + c),
-                   notTyping([c, &app] { app.controller.editor.labelPhoto(c); }));
+                   notTyping([c, &app] { app.controller.photo.labelPhoto(c); }));
   ui.addShortcut(none, Key::Escape, [&app] {
     app.controller.ui.closeMenus();
-    app.controller.editor.cancelWbPicker();
+    app.controller.picker.cancelWbPicker();
   });
   ui.addShortcut(none, Key::Delete, fieldFirst(Key::Delete, notTyping([&app] {
                                                  if (maskToolActive(app.state))
@@ -141,7 +141,7 @@ inline void installShortcuts(App &app, LiteUI &ui) {
   ui.addShortcut(
       none, Key::Enter,
       fieldFirst(Key::Enter, idle([&app] {
-                   if (app.controller.editor.cropToolActive())
+                   if (app.controller.crop.active())
                      app.controller.editor.applyCrop(); // commit the selection, like the button
                  })));
 }

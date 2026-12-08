@@ -3,7 +3,7 @@
 // What the Tone Curve, Color Mixer, Color Grading and Presets panes change,
 // and Copy / Paste Settings: the same data in every case, the adjustment set
 // (state.editor.adjust) plus the pane state in state.ui (curve, presets,
-// clipboard). The picture itself is EditorController's; this controller only
+// clipboard). The picture itself is PictureChain's; this controller only
 // asks it to enter and leave the low-resolution drag preview (beginDrag /
 // endDrag).
 //
@@ -30,7 +30,7 @@
 #include "app/constants/activity.hpp" // kLutsActivity
 #include "app/constants/layout.hpp" // kPresetRows
 #include "app/constants/pane_sizes.hpp" // kLutRows
-#include "app/controller/editor_controller.hpp" // EditorController
+#include "app/controller/picture_chain.hpp"      // PictureChain
 #include "app/shared/curve_geom.hpp"           // curveActiveCurve, curveFromLocal, curveHit
 #include "app/services/lut_queries.hpp"           // lutPreviewsCurrent,
                                        // dropLutCache, lutReason
@@ -54,15 +54,15 @@
 
 class LookController {
 public:
-  LookController(State &state, Workers &workers, EditorController &editor,
+  LookController(State &state, Workers &workers, PictureChain &chain,
                  UiController &ui, Dialogs &dialogs)
-      : state_(state), workers_(workers), editor_(editor), ui_(ui),
+      : state_(state), workers_(workers), chain_(chain), ui_(ui),
         dialogs_(dialogs) {}
 
   // ---------------- Tone curve (canvas side) ----------------
 
   void curvePress(float lx, float ly) {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     CurvePoints pts = curveActiveCurve(state_);
     int hit = curveHit(pts, lx, ly);
@@ -83,14 +83,14 @@ public:
       // One full-resolution recompute for the click itself; the preview path
       // only starts once the point actually moves (see curveDrag), so a plain
       // click can never leave the view stuck on the low-res preview.
-      state_.editor.adjustDirty = true;
+      state_.editor.chain.adjustDirty = true;
     }
     state_.ui.curve.active = hit;
     state_.ui.curve.uiDirty = true; // show the selected point
   }
 
   void curveDrag(float lx, float ly) {
-    if (state_.ui.curve.active < 0 || !state_.editor.original)
+    if (state_.ui.curve.active < 0 || !state_.editor.chain.original)
       return;
     CurvePoints pts = curveActiveCurve(state_);
     if (state_.ui.curve.active >= static_cast<int>(pts.size()))
@@ -101,24 +101,24 @@ public:
     if (pts == curveActiveCurve(state_))
       return;
     state_.editor.adjust.setCurve(state_.ui.curve.channel, pts, true);
-    editor_.beginDrag(false); // switches recompute+paint to the preview path
-    state_.editor.adjustDirty = true;
+    chain_.beginDrag(false); // switches recompute+paint to the preview path
+    state_.editor.chain.adjustDirty = true;
   }
 
   void curveEnd() {
     state_.ui.curve.active = -1;
     state_.ui.curve.uiDirty = true;
     state_.editor.adjust.endCurveEdit();
-    editor_.endDrag(); // leave preview mode: one full-resolution recompute
+    chain_.endDrag(); // leave preview mode: one full-resolution recompute
   }
 
   void curveRightPress(float lx, float ly) {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     CurvePoints pts = curveActiveCurve(state_);
     if (curveRemove(pts, curveHit(pts, lx, ly))) {
       state_.editor.adjust.setCurve(state_.ui.curve.channel, pts, false);
-      state_.editor.adjustDirty = true;
+      state_.editor.chain.adjustDirty = true;
     }
   }
 
@@ -127,7 +127,7 @@ public:
     state_.ui.curve.active = -1;
     state_.editor.adjust.setCurve(state_.ui.curve.channel, identityCurve(), false);
     state_.ui.curve.uiDirty = true;
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   // Resets all four curves (one undo step).
@@ -135,7 +135,7 @@ public:
     state_.ui.curve.active = -1;
     state_.editor.adjust.resetAllCurves();
     state_.ui.curve.uiDirty = true;
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   // ---------------- Color Mixer and Color Grading ----------------
@@ -143,7 +143,7 @@ public:
   // Zeroes all 24 mixer sliders (one undo step).
   void resetColorMix() {
     state_.editor.adjust.resetMix();
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   // Applies `fn` to a copy of the current grade and commits it (key: see
@@ -167,13 +167,13 @@ public:
   // Leaves the low-res drag preview and asks for one full-resolution render.
   void endGradeDrag() {
     endGradeEdit();
-    editor_.endDrag();
+    chain_.endDrag();
   }
 
   // Resets every wheel, Blending and Balance (one undo step).
   void resetColorGrade() {
     state_.editor.adjust.setGrade(ColorGrade{}, -1);
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   // ---------------- Presets ----------------
@@ -203,7 +203,7 @@ public:
   // Replaces the look with preset i: one undo step, "Preset: <n>" in History.
   // Crop, rotation and masks are not touched.
   void applyPreset(size_t i) {
-    if (state_.editor.dragging || !state_.editor.original ||
+    if (state_.editor.chain.dragging || !state_.editor.chain.original ||
         i >= state_.ui.presets.list.size())
       return;
     state_.ui.presets.sel = static_cast<int>(i);
@@ -213,14 +213,14 @@ public:
       return;
     }
     ui_.dropCurveSelection();  // the preset replaced the curves
-    state_.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
+    state_.editor.chain.adjustDirty = true; // re-render through the normal (drag-safe) path
     state_.editor.invalidate();
     ui_.setStatus("Applied preset: " + e.name, false);
   }
 
   // Saves the current look under the name typed in the field.
   void saveCurrentPreset() {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     const std::string name = sanitizePresetName(
         state_.ui.names.preset ? state_.ui.names.preset->text : std::string());
@@ -262,7 +262,7 @@ public:
   // Same payload as a preset (the look only), kept in memory instead of a file.
 
   void copySettings() {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     state_.ui.clipboard.settings =
         state_.editor.adjust.currentPreset(std::string());
@@ -271,7 +271,7 @@ public:
   }
 
   void pasteSettings() {
-    if (state_.editor.dragging || !state_.editor.original)
+    if (state_.editor.chain.dragging || !state_.editor.chain.original)
       return;
     if (!state_.ui.clipboard.settings) {
       ui_.setStatus("Copy settings from a photo first", true);
@@ -284,7 +284,7 @@ public:
       return;
     }
     ui_.dropCurveSelection();
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
     state_.editor.invalidate();
     ui_.setStatus("Pasted settings from " + state_.ui.clipboard.settingsFrom, false);
   }
@@ -359,11 +359,11 @@ public:
       return;
     if (!state_.lut.loaded)
       refreshLuts();
-    if (!state_.editor.original || !state_.editor.source || state_.editor.dragging || state_.lut.rows.empty())
+    if (!state_.editor.chain.original || !state_.editor.chain.source || state_.editor.chain.dragging || state_.lut.rows.empty())
       return; // no picture: the list is just names
     if (lutPreviewsCurrent(state_))
       return;
-    if (state_.lut.built.valid && state_.lut.built.source != state_.editor.source.get())
+    if (state_.lut.built.valid && state_.lut.built.source != state_.editor.chain.source.get())
       for (LutRow &row : state_.lut.rows) { // another picture: what is shown is wrong until
                                   // the new previews arrive
         row.thumb.reset();
@@ -371,20 +371,20 @@ public:
       }
     LutPreviewJob job;
     job.serial = ++state_.lut.serial;
-    job.base = state_.editor.previewBase ? state_.editor.previewBase : state_.editor.source;
+    job.base = state_.editor.chain.previewBase ? state_.editor.chain.previewBase : state_.editor.chain.source;
     // No table: every row's preview brings its own (lutPreviewParams replaces the LUT).
     job.params = state_.editor.adjust.buildRenderParams(nullptr);
     for (const LutRow &row : state_.lut.rows)
       job.items.push_back(row.entry);
     workers_.lutPreview.submit(std::move(job));
-    state_.lut.built = LutBuilt{true, state_.editor.source.get(), state_.editor.adjust.version()};
+    state_.lut.built = LutBuilt{true, state_.editor.chain.source.get(), state_.editor.adjust.version()};
     state_.editor.invalidate();
   }
 
   // Gives the picture the LUT of list row i: one undo step, "LUT: <name>" in
   // History.
   void applyLutRow(size_t i) {
-    if (state_.editor.dragging || !state_.editor.original || i >= state_.lut.rows.size())
+    if (state_.editor.chain.dragging || !state_.editor.chain.original || i >= state_.lut.rows.size())
       return;
     const LutRow &row = state_.lut.rows[i];
     if (!row.error.empty()) {
@@ -406,7 +406,7 @@ public:
       return;
     }
     lutPreviewsFollow(current);
-    state_.editor.adjustDirty = true; // re-render through the normal (drag-safe) path
+    state_.editor.chain.adjustDirty = true; // re-render through the normal (drag-safe) path
     state_.editor.invalidate();
     ui_.setStatus("Applied LUT: " + row.entry.name, false);
   }
@@ -414,13 +414,13 @@ public:
   // Takes the LUT off the picture (and its amount back to 0): one undo step,
   // "Remove LUT".
   void removeLut() {
-    if (state_.editor.dragging || !state_.editor.original)
+    if (state_.editor.chain.dragging || !state_.editor.chain.original)
       return;
     const bool current = lutPreviewsCurrent(state_);
     if (!state_.editor.adjust.setLut(LutRef{}))
       return;
     lutPreviewsFollow(current);
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
     state_.editor.invalidate();
     ui_.setStatus("Removed the LUT", false);
   }
@@ -475,7 +475,7 @@ public:
 private:
   State &state_;
   Workers &workers_;
-  EditorController &editor_;
+  PictureChain &chain_;
   UiController &ui_;
   Dialogs &dialogs_;
 

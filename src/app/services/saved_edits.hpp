@@ -1,10 +1,10 @@
 // app/services/saved_edits.hpp: saved edits: where the sidecar file is, and a picture's name
 //
 // photo.jpg's edits live in photo.jpg.literoom.json beside it. Reading, writing
-// and autosaving it, and the Info pane's camera data and color tag, are
-// EditorController (loadSidecar, saveSidecar, flushSidecar, autosaveSidecar,
-// currentPhotoInfo, currentColorTag, announceColorTag). This header keeps the
-// two helpers the controllers, the presets and the virtual copies share.
+// and autosaving it is SidecarSession (load, save, flush, autosave); the Info
+// pane's camera data and color tag are PhotoRecord (currentPhotoInfo,
+// currentColorTag, announceColorTag). This header keeps the two helpers the
+// controllers, the presets and the virtual copies share.
 #pragma once
 
 #include <filesystem> // std::filesystem::path

@@ -72,7 +72,7 @@ inline void paintRadialTint(const State &state, CanvasContext &ctx, const Radial
 inline void paintRadialOutline(const State &state, CanvasContext &ctx, const RadialShape &r,
                                bool selected) {
   const MaskGeom g = radialGeom(state, r);
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
 
   ctx.beginPath();
@@ -127,7 +127,7 @@ inline void paintRadialOutline(const State &state, CanvasContext &ctx, const Rad
 inline void paintRectOutline(const State &state, CanvasContext &ctx, const RectShape &r,
                              bool selected) {
   const MaskGeom g = rectGeom(state, r);
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   // The rectangle `k` times the half-sizes, as a closed path.
   const auto path = [&](float k) {
@@ -193,7 +193,7 @@ inline void paintPolygonOutline(const State &state, CanvasContext &ctx, const Po
   if (view.pts.empty())
     return;
   const std::vector<PolyPt> dp = polyDocPts(state, view);
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   const auto path = [&] {
     ctx.beginPath();
     ctx.moveTo(dp[0].x, dp[0].y);
@@ -254,7 +254,7 @@ inline void paintLinearTint(const State &state, CanvasContext &ctx, const Linear
 inline void paintLinearOutline(const State &state, CanvasContext &ctx, const LinearShape &l,
                                bool selected) {
   const LinGeom g = linearGeom(state, l);
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   constexpr float kTwoPi = 6.28318530717959f;
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
   const float R = W + H;             // long enough to cross the document

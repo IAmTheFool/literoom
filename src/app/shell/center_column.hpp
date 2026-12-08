@@ -39,7 +39,7 @@ inline View buildCenterColumn(App &app) {
   canvas.style.flexGrow = 1;
   // The final size, on every relayout (window resize included).
   canvas.onLayout = [&app](float, float, float w, float h) {
-    app.controller.editor.setViewSize(w, h); // keeps the scroll offsets in range
+    app.controller.viewport.setViewSize(w, h); // keeps the scroll offsets in range
   };
 
   canvas.onPaint = [&app = std::as_const(app)](CanvasContext &ctx) { paintCanvas(app, ctx); };
@@ -73,23 +73,23 @@ inline View buildCenterColumn(App &app) {
       app.controller.ui.closeMenus(); // this press never reaches the workspace's handler
     if (*viewPointer)
       return; // another pointer is already moving the view
-    if (e.button == MouseButton::Left && app.controller.editor.viewBarPress(e.x, e.y)) {
+    if (e.button == MouseButton::Left && app.controller.viewport.viewBarPress(e.x, e.y)) {
       if (app.state.editor.view.drag != ViewDrag::None)
         *viewPointer = e.pointerId;
       return;
     }
     if (e.button == MouseButton::Middle) {
-      app.controller.editor.viewPanBegin(e.x, e.y);
+      app.controller.viewport.viewPanBegin(e.x, e.y);
       *viewPointer = e.pointerId;
       return;
     }
     // The tools work in picture-local coordinates (divide by the zoom for
     // image pixels): the canvas coordinates minus the picture's corner.
     float lx, ly;
-    app.controller.editor.viewLocal(e.x, e.y, lx, ly);
+    app.controller.viewport.viewLocal(e.x, e.y, lx, ly);
     if (e.button == MouseButton::Right) {
       app.controller.ui.closeMenus(); // as for a left press
-      if (app.state.editor.compare == CompareMode::Off)
+      if (app.state.editor.view.compare == CompareMode::Off)
         if (CanvasTool *tool = app.controller.ui.activeTool(); tool && tool->engaged())
           tool->pressRight(lx, ly);
       return;
@@ -99,16 +99,16 @@ inline View buildCenterColumn(App &app) {
     if (*pressed)
       return; // another pointer is already dragging on the canvas
     *pressed = e.pointerId;
-    if (app.state.editor.compare != CompareMode::Off) {
-      if (app.state.editor.compare == CompareMode::Split)
-        app.controller.editor.splitFromX(lx);
+    if (app.state.editor.view.compare != CompareMode::Off) {
+      if (app.state.editor.view.compare == CompareMode::Split)
+        app.controller.viewport.splitFromX(lx);
       return;
     }
     CanvasTool *tool = app.controller.ui.activeTool();
     if (!tool || !tool->engaged()) {
       // No tool wants the drag: it pans the view.
       pressed->reset();
-      app.controller.editor.viewPanBegin(e.x, e.y);
+      app.controller.viewport.viewPanBegin(e.x, e.y);
       *viewPointer = e.pointerId;
       return;
     }
@@ -117,18 +117,18 @@ inline View buildCenterColumn(App &app) {
   };
   canvas.onPointerMove = [pressed, dragTool, viewPointer, &app](PointerEvent &e) {
     if (*viewPointer == e.pointerId) {
-      app.controller.editor.viewDragTo(e.x, e.y);
+      app.controller.viewport.viewDragTo(e.x, e.y);
       return;
     }
     float lx, ly;
-    app.controller.editor.viewLocal(e.x, e.y, lx, ly);
+    app.controller.viewport.viewLocal(e.x, e.y, lx, ly);
     if (app.controller.ui.hoverSample(lx, ly))
       app.controller.editor.repaint();
     if (*pressed != e.pointerId || !e.held(MouseButton::Left))
       return;
-    if (app.state.editor.compare != CompareMode::Off) {
-      if (app.state.editor.compare == CompareMode::Split)
-        app.controller.editor.splitFromX(lx);
+    if (app.state.editor.view.compare != CompareMode::Off) {
+      if (app.state.editor.view.compare == CompareMode::Split)
+        app.controller.viewport.splitFromX(lx);
       return;
     }
     if (CanvasTool *tool = *dragTool)
@@ -145,7 +145,7 @@ inline View buildCenterColumn(App &app) {
     if (*viewPointer != e.pointerId)
       return;
     viewPointer->reset();
-    app.controller.editor.viewDragEnd();
+    app.controller.viewport.viewDragEnd();
   };
   canvas.onPointerUp = [endCanvasDrag, endViewDrag](PointerEvent &e) {
     endViewDrag(e);
@@ -158,9 +158,9 @@ inline View buildCenterColumn(App &app) {
   };
   // Cursor: the split line drags sideways; an engaged tool picks its own.
   canvas.style.cursor = std::function<Cursor()>([&app]() -> Cursor {
-    if (app.state.editor.compare == CompareMode::Split)
+    if (app.state.editor.view.compare == CompareMode::Split)
       return Cursor::ResizeEW;
-    if (app.state.editor.compare != CompareMode::Off)
+    if (app.state.editor.view.compare != CompareMode::Off)
       return Cursor::Default;
     if (CanvasTool *tool = app.controller.ui.activeTool(); tool && tool->engaged())
       return tool->cursor();
@@ -173,7 +173,7 @@ inline View buildCenterColumn(App &app) {
       return;
     const float f = e.precise ? std::pow(kZoomStep, -e.dy / 40.0f)
                               : (e.dy < 0.0f ? kZoomStep : 1.0f / kZoomStep);
-    app.controller.editor.zoomAbout(app.state.editor.zoomDev * f, e.x,
+    app.controller.viewport.zoomAbout(app.state.editor.view.zoomDev * f, e.x,
                                 e.y); // the point under the pointer stays
     e.stopPropagation();
   };

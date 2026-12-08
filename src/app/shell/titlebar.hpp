@@ -28,7 +28,7 @@ inline View buildTitlebar(App &app, LiteUI &ui) {
   // Shows the view only while an image is open.
   auto showWithImage = [&app](View &v) {
     v.style.display = std::function<Display()>(
-        [&app] { return app.state.editor.image ? Display::Flex : Display::None; });
+        [&app] { return app.state.editor.chain.image ? Display::Flex : Display::None; });
   };
 
   View titlebar;
@@ -82,20 +82,20 @@ inline View buildTitlebar(App &app, LiteUI &ui) {
         "View", 1,
         {
             {"Zoom In",
-             [&app] { app.controller.editor.setZoom(app.state.editor.zoomDev * kZoomStep); },
+             [&app] { app.controller.viewport.setZoom(app.state.editor.view.zoomDev * kZoomStep); },
              "Ctrl+="},
             {"Zoom Out",
-             [&app] { app.controller.editor.setZoom(app.state.editor.zoomDev / kZoomStep); },
+             [&app] { app.controller.viewport.setZoom(app.state.editor.view.zoomDev / kZoomStep); },
              "Ctrl+-"},
-            {"Actual Size (100%)", [&app] { app.controller.editor.setZoom(1.0f); },
+            {"Actual Size (100%)", [&app] { app.controller.viewport.setZoom(1.0f); },
              "Ctrl+0"},
             {"Toggle Sidebar", [&app] { app.controller.ui.toggleSidebar(); }, "Ctrl+B"},
             {"Toggle Filmstrip", [&app] { app.controller.library.toggleVisible(); },
              "F6"},
             {"Previous Image", [&app] { app.controller.library.step(-1); }, "Left"},
             {"Next Image", [&app] { app.controller.library.step(1); }, "Right"},
-            {"Before / After", [&app] { app.controller.editor.toggleBefore(); }, "\\"},
-            {"Before | After Split", [&app] { app.controller.editor.toggleSplit(); },
+            {"Before / After", [&app] { app.controller.viewport.toggleBefore(); }, "\\"},
+            {"Before | After Split", [&app] { app.controller.viewport.toggleSplit(); },
              "Y"},
             {"Clipping Warnings", [&app] { app.controller.ui.toggleClipping(); }, "J"},
             {"Clipping: Per-Channel Colors",
@@ -117,7 +117,7 @@ inline View buildTitlebar(App &app, LiteUI &ui) {
              [&app] { app.controller.editor.applyGeoOp(GeoOp::FlipH); }},
             {"Flip Vertical",
              [&app] { app.controller.editor.applyGeoOp(GeoOp::FlipV); }},
-            {"Auto Tone", [&app] { app.controller.editor.autoTone(); }, "A"},
+            {"Auto Tone", [&app] { app.controller.picker.autoTone(); }, "A"},
             {"Copy Settings", [&app] { app.controller.look.copySettings(); },
              "Ctrl+Shift+C"},
             {"Paste Settings", [&app] { app.controller.look.pasteSettings(); },
@@ -125,7 +125,7 @@ inline View buildTitlebar(App &app, LiteUI &ui) {
             {"Select All Photos", [&app] { app.controller.library.selectAll(); },
              "Ctrl+A"},
             {"Sync Settings to Selected",
-             [&app] { app.controller.editor.syncSettings(); }, "Ctrl+Shift+S"},
+             [&app] { app.controller.photo.syncSettings(); }, "Ctrl+Shift+S"},
             {"Create Virtual Copy",
              [&app] { app.controller.library.createVirtualCopy(); }, "Ctrl+Shift+N"},
             {"Delete Virtual Copy",
@@ -139,25 +139,25 @@ inline View buildTitlebar(App &app, LiteUI &ui) {
     std::vector<MenuItem> photo;
     for (int s = 1; s <= kMaxRating; ++s)
       photo.push_back({"Rate " + starsText(s),
-                       [s, &app] { app.controller.editor.ratePhoto(s); },
+                       [s, &app] { app.controller.photo.ratePhoto(s); },
                        std::to_string(s)});
     photo.push_back(
-        {"Clear Rating", [&app] { app.controller.editor.ratePhoto(0); }, "0"});
+        {"Clear Rating", [&app] { app.controller.photo.ratePhoto(0); }, "0"});
     photo.push_back({"Flag as Pick",
-                     [&app] { app.controller.editor.flagPhoto(PhotoFlag::Pick); },
+                     [&app] { app.controller.photo.flagPhoto(PhotoFlag::Pick); },
                      "P"});
     photo.push_back({"Flag as Rejected",
-                     [&app] { app.controller.editor.flagPhoto(PhotoFlag::Reject); },
+                     [&app] { app.controller.photo.flagPhoto(PhotoFlag::Reject); },
                      "X"});
     photo.push_back({"Remove Flag",
-                     [&app] { app.controller.editor.flagPhoto(PhotoFlag::None); },
+                     [&app] { app.controller.photo.flagPhoto(PhotoFlag::None); },
                      "U"});
     for (int c = 1; c <= kLabelCount; ++c)
       photo.push_back({std::string("Label ") + kLabelDisplay[c - 1],
-                       [c, &app] { app.controller.editor.labelPhoto(c); },
+                       [c, &app] { app.controller.photo.labelPhoto(c); },
                        c <= 4 ? std::to_string(5 + c) : std::string()});
     photo.push_back(
-        {"Clear Label", [&app] { app.controller.editor.labelPhoto(0); }});
+        {"Clear Label", [&app] { app.controller.photo.labelPhoto(0); }});
     View photoMenu = menuButton(app, "Photo", 3, std::move(photo));
     showWithImage(photoMenu);
     titlebar.addChild(std::move(photoMenu));

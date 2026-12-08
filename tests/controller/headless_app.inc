@@ -34,10 +34,10 @@ TEST_CASE("headless_app: open() runs the dialog, the decode worker and the pump"
   REQUIRE(rig.dlg->titles.size() == 1);
   CHECK(rig.dlg->titles[0] == "Open Images");
   REQUIRE(rig.ctl().editor.hasPicture());
-  CHECK(rig.state().editor.original->width == 64);
-  CHECK(rig.state().editor.original->height == 48);
-  REQUIRE(rig.state().editor.image != nullptr); // the shown picture was built
-  CHECK(rig.state().editor.image->width == 64);
+  CHECK(rig.state().editor.chain.original->width == 64);
+  CHECK(rig.state().editor.chain.original->height == 48);
+  REQUIRE(rig.state().editor.chain.image != nullptr); // the shown picture was built
+  CHECK(rig.state().editor.chain.image->width == 64);
   CHECK(rig.ctl().library.hasPictures());
   CHECK(rig.isOpen(path));
   CHECK(rig.idle());
@@ -54,12 +54,12 @@ TEST_CASE("headless_app: openNow() adopts on the calling thread", "[headless_app
   REQUIRE(r->image != nullptr);
   rig.ctl().editor.adoptDecoded(std::move(*r));
   CHECK(rig.ctl().editor.hasPicture()); // adopted synchronously: no pump needed
-  CHECK(rig.state().editor.original->width == 40);
+  CHECK(rig.state().editor.chain.original->width == 40);
 
   // And through the helper, on a second App.
   HeadlessApp other;
   REQUIRE(other.openNow(other.placePng("c.png", 20, 10)));
-  CHECK(other.state().editor.original->height == 10);
+  CHECK(other.state().editor.chain.original->height == 10);
   CHECK(other.dlg->titles.empty()); // no dialog on this road
 }
 
@@ -99,8 +99,8 @@ TEST_CASE("headless_app: two Apps share nothing", "[headless_app][threaded]")
   CHECK_FALSE(b.ctl().editor.hasPicture()); // b never saw it
 
   REQUIRE(b.open(b.placePng("y.png", 16, 8)));
-  CHECK(a.state().editor.original->width == 32);
-  CHECK(b.state().editor.original->width == 16);
+  CHECK(a.state().editor.chain.original->width == 32);
+  CHECK(b.state().editor.chain.original->width == 16);
 }
 
 TEST_CASE("headless_app: pumpUntil and settle give up instead of hanging", "[headless_app]")
@@ -111,7 +111,7 @@ TEST_CASE("headless_app: pumpUntil and settle give up instead of hanging", "[hea
   const auto took = std::chrono::steady_clock::now() - t0;
   CHECK(took < std::chrono::seconds(5)); // a bounded wait, not the 20 s default
 
-  rig.state().editor.adjustDirty = true; // a recompute that is "pending"...
+  rig.state().editor.chain.adjustDirty = true; // a recompute that is "pending"...
   // ...with no picture is dropped by the pump, so settle() still returns. The point
   // is that it returns.
   CHECK(rig.settle(std::chrono::milliseconds(2000)));

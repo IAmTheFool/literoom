@@ -265,7 +265,7 @@ public:
   void openIndex(int i) {
     FilmStrip &f = film();
     if (i < 0 || static_cast<size_t>(i) >= f.files.size() || i == f.target ||
-        state_.editor.dragging || syncBusy(workers_, ui_.statusSink()))
+        state_.editor.chain.dragging || syncBusy(workers_, ui_.statusSink()))
       return;
     f.target = i;
     if (f.filter.active())
@@ -273,7 +273,7 @@ public:
     f.invalidate();
     ensureVisible(i);
     const std::string &path = f.files[static_cast<size_t>(i)].path;
-    if (state_.editor.original && !state_.editor.imagePath.empty() &&
+    if (state_.editor.chain.original && !state_.editor.imagePath.empty() &&
         path != state_.editor.imagePath &&
         vcImageOf(path) == vcImageOf(state_.editor.imagePath)) {
       // Another set of edits for the picture on screen: same file, same pixels,
@@ -284,7 +284,7 @@ public:
         return;
       DecodeWorker::Result r;
       r.path = path; // (copied before the adopt handler can replace the strip)
-      r.image = state_.editor.original; // pictures are replaced, never edited in place: shared, not copied
+      r.image = state_.editor.chain.original; // pictures are replaced, never edited in place: shared, not copied
       adopt_(std::move(r)); // flushes the old copy's edits, loads this one's
       return;
     }
@@ -445,7 +445,7 @@ public:
     if (g.current >= 0) { // the open picture's rating etc. are the editor's own
                           // (loaded with its sidecar)
       FilmEntry &cur = g.files[static_cast<size_t>(g.current)];
-      cur.meta = state_.editor.meta;
+      cur.meta = state_.editor.photo.meta;
       cur.scanned = true;
     }
     rebuildView();
@@ -460,11 +460,11 @@ public:
   void leaveOpenPicture() {
     FilmStrip &f = film();
     if (f.current < 0 || static_cast<size_t>(f.current) >= f.files.size() ||
-        !state_.editor.image ||
+        !state_.editor.chain.image ||
         state_.editor.adjust.version() == f.thumbVersion)
       return;
     FilmEntry &e = f.files[static_cast<size_t>(f.current)];
-    if (auto t = makeThumb(*state_.editor.image)) {
+    if (auto t = makeThumb(*state_.editor.chain.image)) {
       e.thumb = std::move(t);
       e.failed = false;
     }
@@ -563,7 +563,7 @@ public:
   // (snapshots and the rating are not copied), opened at once.
   void createVirtualCopy() {
     FilmStrip &f = state_.library.film;
-    if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
+    if (!state_.editor.chain.original || state_.editor.imagePath.empty() || state_.editor.chain.dragging ||
         syncBusy(workers_, ui_.statusSink()))
       return;
     const std::string real = vcImageOf(state_.editor.imagePath);
@@ -591,7 +591,7 @@ public:
       flush_(); // the picture being copied keeps its latest edits too
     const std::string path = vcPath(real, id);
     const std::string text = sidecarFileText(
-        baseName(real), state_.editor.original->width, state_.editor.original->height,
+        baseName(real), state_.editor.chain.original->width, state_.editor.chain.original->height,
         state_.editor.adjust.toJson(), PhotoMeta{});
     std::string err;
     if (!writeTextAtomic(sidecarPath(path), text, &err)) {
@@ -604,8 +604,8 @@ public:
     e.copy = id;
     e.scanned = true; // default rating, flag and label: nothing to read
     e.edited = sidecarScan(text).edited;
-    if (state_.editor.image)
-      e.thumb = makeThumb(*state_.editor.image); // it starts out looking like the source
+    if (state_.editor.chain.image)
+      e.thumb = makeThumb(*state_.editor.chain.image); // it starts out looking like the source
     insertEntry(last + 1, std::move(e));
     openIndex(static_cast<int>(last) + 1);
     ui_.setStatus("Created virtual copy " + std::to_string(id), false);
@@ -615,7 +615,7 @@ public:
   // are untouched) and goes back to the original. Asks to be chosen twice.
   void deleteVirtualCopy() {
     FilmStrip &f = state_.library.film;
-    if (!state_.editor.original || state_.editor.imagePath.empty() || state_.editor.dragging ||
+    if (!state_.editor.chain.original || state_.editor.imagePath.empty() || state_.editor.chain.dragging ||
         syncBusy(workers_, ui_.statusSink()))
       return;
     const int n = vcCopyOf(state_.editor.imagePath);
@@ -639,9 +639,9 @@ public:
       return;
     }
     // Nothing of it may be written back when the editor moves on.
-    state_.editor.sidecarSaved = state_.editor.adjust.version();
-    state_.editor.metaDirty = false;
-    state_.editor.snapshotsDirty = false;
+    state_.editor.sidecar.savedVersion = state_.editor.adjust.version();
+    state_.editor.sidecar.metaDirty = false;
+    state_.editor.sidecar.snapshotsDirty = false;
     const std::string real = vcImageOf(path);
     const auto it = f.byName.find(filmLower(baseName(path)));
     if (it != f.byName.end())

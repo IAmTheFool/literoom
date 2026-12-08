@@ -883,7 +883,7 @@ inline SidecarScan sidecarScan(const std::string &text)
 
 
 // The checks every reader of a sidecar's text makes first, in one place (the
-// editor's loadSidecar, export's exportLoadEdits and sidecarReadForRewrite all
+// SidecarSession::load, export's exportLoadEdits and sidecarReadForRewrite all
 // use it): the text parses as a JSON object, is not from a newer Literoom, and
 // records a picture size that matches imgW x imgH (when both are > 0). A missing
 // or non-numeric "version" counts as Newer. Pure: reading the file is

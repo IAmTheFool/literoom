@@ -32,7 +32,7 @@ inline View buildRotatePane(App &app) {
 
   Text rotateHint;
   rotateHint.label = std::function<std::string()>([&app]() -> std::string {
-    return app.state.editor.image
+    return app.state.editor.chain.image
                ? "Turn or flip the whole image, or straighten it with "
                  "the angle slider. Straightening clears any crop."
                : "Open an image to rotate it.";
@@ -43,7 +43,7 @@ inline View buildRotatePane(App &app) {
   rotateHint.style.width = Size::full();
   rotatePane.addChild(std::move(rotateHint));
 
-  const auto geoIdle = [&app] { return !app.controller.editor.geometryBusy(); };
+  const auto geoIdle = [&app] { return !app.controller.chain.geometryBusy(); };
   rotatePane.addChild(sidebarButton(
       "\u21BA  Rotate Left 90\u00B0",
       [&app] { app.controller.editor.applyGeoOp(GeoOp::RotateCCW); }, {}, false,

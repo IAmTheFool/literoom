@@ -36,7 +36,7 @@ inline View buildSnapshotsPane(App &app) {
 
   Text snapshotsHint;
   snapshotsHint.label = std::function<std::string()>([&app]() -> std::string {
-    return app.state.editor.original
+    return app.state.editor.chain.original
                ? "A snapshot is a named copy of every edit on this picture: "
                  "sliders, curves, Color Mix, Color Grading, crop, rotation "
                  "and masks. Restoring one replaces all of them and can be "
@@ -68,17 +68,17 @@ inline View buildSnapshotsPane(App &app) {
       app.controller.ui.filterSnapshotName(s);
     };
     ti.onSubmit = [&app](const std::string &) {
-      app.controller.editor.addSnapshot();
+      app.controller.photo.addSnapshot();
     }; // Enter saves, like the button
     app.controller.ui.bindSnapshotName(ti.state);
     snapshotsPane.addChild(std::move(ti));
     registerTextField(app, app.state.ui.names.snapshot, snapshotsPane.children.back());
   }
   snapshotsPane.addChild(sidebarButton(
-      "Save snapshot", [&app] { app.controller.editor.addSnapshot(); }, {}, true,
+      "Save snapshot", [&app] { app.controller.photo.addSnapshot(); }, {}, true,
       [&app] {
-        return app.state.editor.original != nullptr &&
-               app.state.editor.snapshots.size() < kMaxSnapshots;
+        return app.state.editor.chain.original != nullptr &&
+               app.state.editor.photo.snapshots.size() < kMaxSnapshots;
       }));
 
   Text snapshotsEmpty;
@@ -88,7 +88,7 @@ inline View buildSnapshotsPane(App &app) {
   snapshotsEmpty.color = kColorTextMuted;
   snapshotsEmpty.style.margin = EdgeInsets{6, 0, 0, 0};
   snapshotsEmpty.style.display = std::function<Display()>([&app] {
-    return app.state.editor.snapshots.empty() ? Display::Flex : Display::None;
+    return app.state.editor.photo.snapshots.empty() ? Display::Flex : Display::None;
   });
   snapshotsPane.addChild(std::move(snapshotsEmpty));
 
@@ -97,11 +97,11 @@ inline View buildSnapshotsPane(App &app) {
 
   snapshotsPane.addChild(sidebarButton(
       "Delete selected snapshot",
-      [&app] { app.controller.editor.deleteSelectedSnapshot(); }, {}, false,
+      [&app] { app.controller.photo.deleteSelectedSnapshot(); }, {}, false,
       [&app] {
         return app.state.ui.snapshots.sel >= 0 &&
                static_cast<size_t>(app.state.ui.snapshots.sel) <
-                   app.state.editor.snapshots.size();
+                   app.state.editor.photo.snapshots.size();
       }));
 
   return snapshotsPane;

@@ -3,7 +3,7 @@
 // The ONE place that decides what "the sidecar" of a picture is on disk: which
 // file (sidecarFileOf, through fsPath so a non-ASCII path survives on Windows),
 // whether it is absent or merely unreadable, and how big a file may be. The
-// editor (loadSidecar), Sync Settings, the filmstrip's ThumbWorker and the
+// editor (SidecarSession::load), Sync Settings, the filmstrip's ThumbWorker and the
 // batch export all read through readSidecarFile, so a fix here reaches all
 // four. What the text MEANS is sidecar.hpp's job (sidecarCheckText, then
 // sidecarEditsFromJson / AdjustmentSet::loadJson); what to do about a bad one is
@@ -34,7 +34,7 @@ enum class SidecarRead {
 
 // The sidecar's file as a filesystem path (UTF-8 safe). The ONE definition of
 // where a picture's sidecar lives: readSidecarFile reads it, and every writer
-// (the editor's saveSidecar, Sync Settings) writes it, through this, so reading
+// (SidecarSession::save, Sync Settings) writes it, through this, so reading
 // and writing can't disagree.
 inline std::filesystem::path sidecarFilePath(const std::string &imagePath) {
   return fsPath(sidecarFileOf(imagePath));

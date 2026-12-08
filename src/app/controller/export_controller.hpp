@@ -9,8 +9,8 @@
 #include <utility>   // std::move
 #include <vector>    // std::vector
 
-#include "app/controller/editor_controller.hpp" // EditorController
-                                    // (flushSidecar)
+#include "app/controller/sidecar_session.hpp" // SidecarSession
+                                    // (SidecarSession::flush)
 #include "app/services/saved_edits.hpp"     // pictureLabel
 #include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
 #include "app/platform/dialogs.hpp"       // Dialogs
@@ -30,9 +30,9 @@ public:
   // The editor is only asked to put the open picture's latest edits on disk
   // before a batch (the single export works from memory). (Controller builds it
   // after `editor`.)
-  ExportController(State &state, Workers &workers, EditorController &editor,
+  ExportController(State &state, Workers &workers, SidecarSession &sidecar,
                    UiController &ui, Dialogs &dialogs)
-      : state_(state), workers_(workers), editor_(editor), ui_(ui),
+      : state_(state), workers_(workers), sidecar_(sidecar), ui_(ui),
         dialogs_(dialogs) {}
 
   // ---------------- Format ----------------
@@ -91,7 +91,7 @@ public:
 
   // "Export..." needs an open picture and no export already running.
   bool canExportImage() const {
-    return state_.editor.image != nullptr && !busy();
+    return state_.editor.chain.image != nullptr && !busy();
   }
 
   // "Export Selected..." / "Export All Shown..." need pictures in the strip and
@@ -142,7 +142,7 @@ public:
   void exportAllShown() { startExportBatch(exportTargets(false)); }
 
   void startExportBatch(std::vector<std::string> paths) {
-    if (state_.editor.dragging || refuseWhileBusy())
+    if (state_.editor.chain.dragging || refuseWhileBusy())
       return;
     if (paths.empty()) {
       ui_.setStatus(
@@ -154,7 +154,7 @@ public:
     auto dir = dialogs_.openFolder("Export to Folder");
     if (!dir)
       return;       // user cancelled
-    editor_.flushSidecar(); // the open picture's latest edits must be on disk
+    sidecar_.flush(); // the open picture's latest edits must be on disk
     ExportSettings s = makeSettings(*dir);
     const size_t n = paths.size();
     if (!workers_.exporter.start(std::move(paths), std::move(s)))
@@ -238,7 +238,7 @@ public:
   // The result is reported by collectExportJob().
   void exportImage() {
     const EditorState &e = state_.editor;
-    if (!e.image || !e.original || refuseWhileBusy())
+    if (!e.chain.image || !e.chain.original || refuseWhileBusy())
       return; // nothing open to export, or an export already running
 
     // "photo", or "photo-copy2" for a virtual copy, so a copy's export is kept
@@ -272,7 +272,7 @@ public:
     }
 
     // The dialog took time: the picture may have been closed meanwhile.
-    if (!e.original) {
+    if (!e.chain.original) {
       ui_.setStatus("Export failed: the picture was closed", true);
       return;
     }
@@ -291,7 +291,7 @@ public:
       return;
     }
     ExportInMemory mem;
-    mem.original = e.original;
+    mem.original = e.chain.original;
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
@@ -313,7 +313,7 @@ public:
 private:
   State &state_;
   Workers &workers_;
-  EditorController &editor_;
+  SidecarSession &sidecar_;
   UiController &ui_;
   Dialogs &dialogs_;
 

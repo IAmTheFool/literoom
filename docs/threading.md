@@ -75,7 +75,7 @@ The first four and Sync are `LatestWorker`s; Thumbnail and Export are FIFO queue
 
 A virtual copy is another set of edits for the same file, identified by a path with a `|vc<n>` marker (see [sidecar-format.md](sidecar-format.md#virtual-copies)). Workers see only that string, so the rule is: **a worker that needs the real file calls `vcImageOf(path)` first.** The decode worker does (`runDecodeJob`), as does the Sync batch when it must learn a picture's size. The thumbnail worker skips decoding for copies altogether (see below), and the other workers never touch files.
 
-Switching between copies of the picture that is already open needs **no decode**: `filmOpenIndex` invalidates the decode worker (a decode of some other file is no longer wanted) and calls `adoptDecoded` directly with a copy of `state.original`, so the usual consequences follow synchronously: the old copy's edits are saved, the render, geometry and segmentation workers are invalidated, and `imageSerial` is bumped. This is safe because the editor never edits images in place and `state.original` is the untouched decoded picture.
+Switching between copies of the picture that is already open needs **no decode**: `filmOpenIndex` invalidates the decode worker (a decode of some other file is no longer wanted) and calls `adoptDecoded` directly with a copy of `state.editor.chain.original`, so the usual consequences follow synchronously: the old copy's edits are saved, the render, geometry and segmentation workers are invalidated, and `imageSerial` is bumped. This is safe because the editor never edits images in place and `state.editor.chain.original` is the untouched decoded picture.
 
 ### The geometry worker rebuilds everything
 
@@ -83,7 +83,7 @@ A render job can start from `source`, because the source has not changed. A geom
 
 Its result is a `GeometryBundle` containing every geometry-derived field, The UI thread adopts it as **one atomic swap** (`adoptGeometryBundle`), so the picture, the document size and the crop selection always change together.
 
-While a geometry job is running, `state.rotated`, `state.source` and the crop selection still describe the *previous* geometry although the edit state already holds the new one. So `geometryBusy()` is true until the bundle lands, and any edit that measures against those (a second rotate that remaps the crop, Apply Crop) is ignored; their buttons are dimmed to match. The status bar shows "Applying changes..." meanwhile.
+While a geometry job is running, `state.editor.chain.rotated`, `state.editor.chain.source` and the crop selection still describe the *previous* geometry although the edit state already holds the new one. So `geometryBusy()` is true until the bundle lands, and any edit that measures against those (a second rotate that remaps the crop, Apply Crop) is ignored; their buttons are dimmed to match. The status bar shows "Applying changes..." meanwhile.
 
 ### The thumbnail worker is not a `LatestWorker`
 

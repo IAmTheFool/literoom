@@ -133,9 +133,9 @@ inline View buildExportPane(App &app) {
 
   Text resizeInfo;
   resizeInfo.label = std::function<std::string()>([&app]() -> std::string {
-    if (!app.state.editor.image)
+    if (!app.state.editor.chain.image)
       return "";
-    const int w = app.state.editor.image->width, h = app.state.editor.image->height;
+    const int w = app.state.editor.chain.image->width, h = app.state.editor.chain.image->height;
     const Dims d = fitLongEdge(w, h, app.state.exportCfg.longEdge);
     if (d.w == w && d.h == h)
       return "Already within " + std::to_string(app.state.exportCfg.longEdge) +

@@ -1,9 +1,17 @@
 // app/state/editor_state.hpp: the open picture and its editing tools
 // (`state.editor`)
 //
-// The image pipeline (original -> oriented -> rotated -> source -> image), the
-// edits (`adjust`), the open picture's sidecar data (meta, snapshots), zoom and
-// scroll, before/after, the live crop and mask tool state.
+// EditorState is the open picture, grouped by what changes it. Each group is a
+// struct in its own header:
+//
+//   chain    ChainState        the pixels, stage by stage (original -> ... -> image)
+//   adjust   AdjustmentSet     the edits and their undo history
+//   sidecar  SidecarState      the saved-edits file: what was saved, may it be written
+//   photo    PhotoRecordState  rating, snapshots, camera data, colour tag
+//   view     ViewState         zoom, scroll, before/after compare
+//
+// plus which file is open (imagePath, imageSerial), the repaint request, and the
+// live tool state that has no group of its own yet (crop, masks, WB picker).
 
 #pragma once
 
@@ -20,10 +28,6 @@
 #include "engine/core/geometry.hpp"       // Orient, CropRect
 #include "engine/core/image16.hpp"        // Image16
 #include "engine/edit/adjustment_set.hpp" // AdjustmentSet
-#include "engine/io/color_tag.hpp"        // color_tag::ColorTag
-#include "engine/io/exif.hpp"             // exif::PhotoInfo
-#include "engine/io/photo_meta.hpp"       // PhotoMeta
-#include "engine/io/sidecar.hpp"          // SnapshotList
 #include "engine/mask/mask.hpp"           // MaskPart
 #include "engine/mask/mask_brush.hpp"     // BrushShape, kBrushDefaultSize
 #include "engine/mask/mask_object.hpp"    // ObjectPrompt
@@ -31,6 +35,10 @@
 #include "engine/mask/mask_range.hpp"     // LuminosityShape
 
 #include "app/constants/layout.hpp" // kPlaceholderW/H
+#include "app/state/chain_state.hpp"        // ChainState
+#include "app/state/photo_record_state.hpp" // PhotoRecordState
+#include "app/state/sidecar_state.hpp"      // SidecarState
+#include "app/state/view_state.hpp"         // ViewState, View2D, CompareMode
 #include "app/shared/crop_geom.hpp"  // CropSel, kEdge* (the crop math lives there)
 
 // ---------------- Crop tool state ----------------
@@ -144,126 +152,24 @@ struct MaskUi {
   uint64_t encodedKey = 0; // imageSerial the segmenter has already analyzed
 };
 
-// ---------------- Canvas view state ----------------
-
-// What the pointer is doing to the canvas view (not to the picture's edits).
-enum class ViewDrag { None, Pan, VThumb, HThumb };
-
-// The canvas is as big as the area it fills (not as big as the zoomed
-// picture), so its texture stays window-sized at any zoom. The picture is
-// drawn into it at an offset that we compute: centered when it fits, scrolled
-// by scrollX/scrollY (logical units, in the padded picture) when it doesn't.
-struct View2D {
-  float w = 0, h = 0; // canvas size, from onLayout
-  float scrollX = 0, scrollY = 0;
-  ViewDrag drag = ViewDrag::None;
-  float dragX = 0, dragY = 0;             // pointer at press
-  float dragScrollX = 0, dragScrollY = 0; // scroll at press
-};
-
-// What the canvas shows: the edited picture, the same picture with every
-// edit switched off (crop and rotation stay), or both side by side.
-enum class CompareMode { Off, Before, Split };
 
 struct EditorState {
-  // ONE picture chain, all Image16 (16 bits per channel, RGBA, straight alpha).
-  // A 16-bit PNG keeps its full precision; any other file is widened exactly
-  // when it is opened (v * 257), so an 8-bit file loses nothing and costs twice
-  // the memory of its bytes. Every stage is built once, by the same functions,
-  // and every tool measures the same pictures the render starts from. Only
-  // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
-  std::shared_ptr<Image16> original; // untouched decoded pixels; null
-                                     // until something is opened
-  std::shared_ptr<Image16> oriented; // original rotated/flipped per
-                                     // adjust.orient() (== original if
-                                     // none); crops are measured on this
-  Orient orientedFor;                // the orientation `oriented` has
-  std::shared_ptr<Image16>
-      orientedPreview;                // `oriented` downsampled for
-                                      // live angle drags (null if small)
-  std::shared_ptr<Image16> rotated;   // oriented, straightened by the
-                                      // angle (== oriented at 0 degrees);
-                                      // crops are measured on this
-  float rotatedAngle = 0.0f;          // the angle `rotated` was built with
-  bool rotatedExpand = false;         // ...and its corner mode
-  std::shared_ptr<Image16> source;    // rotated with the committed crop
-                                      // applied (== rotated if none) -
-                                      // what adjustments are run on
-  CropRect sourceCrop;                // the crop `source` was built with
-  // The "Before" picture: `source` as the 8-bit picture the canvas can draw
-  // (the nearest byte of every sample), made on first use and dropped when
-  // `source` changes. Only the Before / Split views and the pixel readout
-  // under them need it; EditorController::refreshBeforeView() keeps it in step
-  // (the prepare stage of pumpFrame), the canvas painter only reads it.
-  std::shared_ptr<CanvasImage> beforeView;
-  std::weak_ptr<Image16> beforeViewOf; // the `source` beforeView was made from
-  std::shared_ptr<CanvasImage> image; // source + adjustments applied —
-                                      // this is what's drawn and exported
-  std::string imagePath;              // full path of the opened file
-  exif::PhotoInfo
-      photoInfo; // its camera data (Info pane); see
-                 // EditorController::currentPhotoInfo()
-  uint64_t photoInfoSerial =
-      ~uint64_t{0};             // the imageSerial photoInfo was read for
-  color_tag::ColorTag colorTag; // what the open file says its color space is
-                                // (Info pane); see
-                                // EditorController::currentColorTag()
-  uint64_t colorTagSerial =
-      ~uint64_t{0}; // the imageSerial colorTag was read for
-  bool colorNoticePending =
-      false; // the open's color notice may still be wiped by a geometry job;
-             // show it again when that lands
-  // Zoom. Everything on screen (the canvas size, overlays, hit-testing) is in
-  // LOGICAL units, so `zoom` is logical units per image pixel, and every use of
-  // it (lx / state.zoom, ctx.scale(state.zoom), ...) stays correct on a HiDPI
-  // display. What the user sees ("100%") is device-based: zoomDev is device
-  // pixels per image pixel, so 100% really is one image pixel per physical
-  // pixel (pixel-exact), and zoom = zoomDev / dpr. Change them only through
-  // EditorController::setZoom() / setDpr().
-  float zoom = 1.0f;
-  float zoomDev = 1.0f;
-  float dpr = 1.0f; // device pixels per logical unit (LiteUI::contentScale())
-  View2D view; // where the picture sits in the canvas (see View2D above)
-  AdjustmentSet adjust;      // current slider values + their undo/redo history
-  uint64_t sidecarSaved = 0; // adjust.version() at the last sidecar save / load
-  PhotoMeta meta;            // the open picture's rating / flag / color label
-                             // (not an edit: no undo step, see EditorController::ratePhoto)
-  bool metaDirty = false;    // meta changed since the last sidecar save / load
-  SnapshotList snapshots;    // the open picture's named snapshots: saved in its
-                             // sidecar, not edits (see EditorController::addSnapshot)
-  bool snapshotsDirty =
-      false; // snapshots changed since the last sidecar save / load
-  bool sidecarBlocked =
-      false; // the open picture's saved-edits file exists but could not be
-             // read (see EditorController::loadSidecar): saveSidecar
-             // must not replace it
+  // Which picture is open. Shared by every group below, so it stays here.
+  std::string imagePath;    // full path of the opened file
+  uint64_t imageSerial = 0; // bumps on every opened file (keys segmenter caches)
 
-  CompareMode compare = CompareMode::Off; // Before / After view
-  float splitPos = 0.5f; // Split view: line position, 0..1 of width
+  // The open picture, by who changes it (each group has its own header):
+  ChainState chain;       // the pixels, stage by stage, and the drag-preview path
+  AdjustmentSet adjust;   // current slider values + their undo/redo history
+  SidecarState sidecar;   // the saved-edits file: what was last saved, may it be written
+  PhotoRecordState photo; // the picture's rating / snapshots / camera data / colour tag
+  ViewState view;         // zoom, scroll and compare: how the picture is shown
+
   // Repaint requests for the main canvas. Thread safe (CanvasDamage), but the
   // controllers only ever call invalidate() from the UI thread. The canvas
   // drains it itself (View::canvasDamage); nothing polls a flag any more.
   DamageHandle damage; // LiteUI's: stays with this object (see CanvasDamage)
   void invalidate() { damage->invalidateAll(); } // a repaint is wanted
-
-  // Set by a slider drag (many events per second while held). The actual
-  // pixel recompute is deferred until the next poll (ui.setPollHandler runs
-  // pumpFrame()) — which happens at most once per rendered frame — instead of running once per
-  // drag event, so a flurry of mouse-move events between two frames only
-  // costs one recompute, not one per event.
-  bool adjustDirty = false;
-
-  // Interactive-preview path for large images. While a slider is being
-  // dragged, adjustments are applied to `previewBase` (`source`
-  // box-downsampled to roughly kPreviewMaxEdge on its long side) instead
-  // of the full-resolution original, and the result (`previewImage`) is
-  // drawn stretched to the document's full size. One full-resolution
-  // recompute runs when the drag ends (pointer up / cancel). `previewBase` is
-  // null for images already small enough that a preview wouldn't be
-  // cheaper, in which case dragging just uses the full-resolution path.
-  std::shared_ptr<Image16> previewBase;
-  std::shared_ptr<CanvasImage> previewImage;
-  bool dragging = false;
 
   CropUi crop; // live crop selection; only shown/editable while the Crop pane
                // (activity 2) is open
@@ -277,33 +183,15 @@ struct EditorState {
       0; // index into kMaskTintPalette (session only, not saved)
   MaskUi mask;
 
-  // While an angle drag shows its low-res preview, the picture's size is
-  // changing every frame but `image` (full-res) isn't rebuilt until the drag
-  // ends — so the document size comes from these overrides instead.
-  float previewDocW = 0.0f, previewDocH = 0.0f;
-  bool dragIsAngle = false; // the drag in progress is the angle slider
-
-  uint64_t imageSerial =
-      0; // bumps on every opened file (keys segmenter caches)
-
-  bool previewDocActive() const {
-    return dragging && previewImage && previewDocW > 0.0f;
-  }
-  float docWidth() const {
-    if (previewDocActive())
-      return previewDocW;
-    return image ? static_cast<float>(image->width) : kPlaceholderW;
-  }
-  float docHeight() const {
-    if (previewDocActive())
-      return previewDocH;
-    return image ? static_cast<float>(image->height) : kPlaceholderH;
-  }
-
   // White-balance picker (a button in the Adjust pane, key W). While armed, one
   // click on the picture sets Temperature and Tint so that spot turns gray.
-  // Read it through EditorController::wbPickerActive(), which also drops it when
+  // Read it through PickerTools::wbPickerActive(), which also drops it when
   // it no longer
   // applies.
   bool wbPicking = false;
+
+  // The picture's size as the canvas and every tool measure it (see ChainState).
+  bool previewDocActive() const { return chain.previewDocActive(); }
+  float docWidth() const { return chain.docWidth(); }
+  float docHeight() const { return chain.docHeight(); }
 };

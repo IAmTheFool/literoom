@@ -72,7 +72,7 @@ inline View buildPresetRow(App &app, size_t i) {
 // a line about the file. Click applies it (undoable). With no picture open a
 // row is just the name.
 inline View buildLutRow(App &app, size_t i) {
-  const auto withPicture = [&app] { return app.state.editor.original != nullptr; };
+  const auto withPicture = [&app] { return app.state.editor.chain.original != nullptr; };
   const auto isCur = [i, &app] {
     const LutRef &r = app.state.editor.adjust.lut();
     return i < app.state.lut.rows.size() && !r.empty() &&
@@ -177,7 +177,7 @@ inline View buildSnapshotRow(App &app, size_t i) {
   b.style.hoverColor = kColorActivityHover;
   b.style.display = std::function<Display()>([i, &app] {
     return app.state.ui.activeActivity == kSnapshotsActivity &&
-                   i < app.state.editor.snapshots.size()
+                   i < app.state.editor.photo.snapshots.size()
                ? Display::Flex
                : Display::None;
   });
@@ -192,7 +192,7 @@ inline View buildSnapshotRow(App &app, size_t i) {
 
   Text t;
   t.label = std::function<std::string()>([i, &app]() -> std::string {
-    return i < app.state.editor.snapshots.size() ? app.state.editor.snapshots[i].name : std::string();
+    return i < app.state.editor.photo.snapshots.size() ? app.state.editor.photo.snapshots[i].name : std::string();
   });
   t.fontSize = 13.0f;
   t.wrap = TextWrap::NoWrap;

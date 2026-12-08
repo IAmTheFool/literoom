@@ -52,7 +52,7 @@ inline View buildNoImagePlaceholder(App &app) {
   placeholder.style.direction = FlexDirection::Column;
   placeholder.style.gap = 14.0f;
   placeholder.style.display = std::function<Display()>(
-      [&app] { return app.state.editor.image ? Display::None : Display::Flex; });
+      [&app] { return app.state.editor.chain.image ? Display::None : Display::Flex; });
 
   // Logo. Skipped if the file is missing or its header cannot be read.
   if (const std::optional<std::string> logoPath = findLogoPath()) {

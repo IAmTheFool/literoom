@@ -1,110 +1,62 @@
-// app/controller/editor_controller.hpp: everything that CHANGES `state.editor`
-
+// app/controller/editor_controller.hpp: the open picture's lifecycle and its edit commands
+//
+// What is left of the editor once every part with a job of its own has its own class.
+// It is the facade the shell and the panes call for:
+//
+//   opening        adoptDecoded, collectDecodeJob
+//   the frame      pump (collects every finished job, autosaves, refreshes what is pending)
+//   edits          setAdjustment, sliderMoved, adjustChanged, repaint; rotate / flip /
+//                  straighten (applyGeoOp, resetOrientation, setAngle*, setCornerMode);
+//                  applyCrop, removeCrop; applySnapshotEntry
+//   history        undo, redo, jumpToHistory, historyStepForRow
+//
+// Every command that changes the picture ends in PictureChain::refreshImage(). The
+// rest of what used to live here, each with its own header and its own tests:
+//
+//   PictureChain     the pixel pipeline: stages, drag preview, render / geometry jobs
+//   CropController   the Crop pane's selection tool (applying it stays here: an edit)
+//   Viewport         the canvas view: zoom, scroll, Before / After
+//   SidecarSession   the saved-edits file
+//   PhotoRecord      rating / flag / label, snapshots, Sync Settings, Info
+//   PickerTools      Auto Tone and the white-balance picker
+//
+// Thread model: UI thread only, like `state`.
 #pragma once
 
-#include <algorithm>   // std::clamp, std::min, std::max, std::remove_if
-#include <cmath>       // std::abs, std::lround, std::round
-#include <cstddef>     // size_t
-#include <cstdint>     // uint8_t
-#include <exception>   // std::exception, std::rethrow_exception
-#include <filesystem>  // std::filesystem::path
-#include <memory>      // std::shared_ptr, std::make_shared
-#include <stdexcept>   // std::logic_error, std::runtime_error
-#include <string>      // std::string, std::to_string
-#include <utility>     // std::move
-#include <vector>      // std::vector
+#include <cstddef>  // size_t
+#include <optional> // std::optional
+#include <string>   // std::string
+#include <utility>  // std::move
 
-#include "liteui.hpp" // CanvasImage
-
-#include "app/constants/activity.hpp" // kAdjustActivity, kCropActivity
-#include "app/constants/layout.hpp" // kCropHitPx, kCropMinPx
-#include "app/shared/crop_geom.hpp"         // CropSel, crop* (the selection math)
-#include "app/shared/view_geo.hpp"          // ViewGeo, view* (the view math), kViewPad,
-                                    // kViewBar
-#include "app/controller/library_controller.hpp" // LibraryController
-#include "app/shared/film_list.hpp"          // starsText, kLabelDisplay
-#include "app/services/lut_queries.hpp"         // dropLutCache, resolveCurrentLut,
-                                    // backUpIgnoredSidecar
-#include "app/services/saved_edits.hpp"      // sidecarPath, pictureLabel
-#include "app/controller/ui_controller.hpp" // UiController::setStatus, clearStatus
-#include "app/state/state.hpp"      // State
-#include "app/services/sync_busy.hpp"        // syncBusy
-#include "app/services/workers.hpp"          // Workers
-#include "engine/color/color_pass.hpp"     // solveWhiteBalance, WbPick, WbPickStatus
-#include "engine/core/auto_tone.hpp"       // AutoTone, AutoToneStatus, solveAutoTone
-#include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, Dims,
-                                    // rotatedDims, snapAngle
-#include "engine/core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
-                                    // cropImage, makePreviewBase
-#include "engine/io/color_tag.hpp"         // color_tag::ColorTag, colorTagOf
-#include "engine/io/exif.hpp"              // exif::PhotoInfo
-#include "engine/io/file_utils.hpp"        // writeBytesAtomic, AtomicWrite, baseName
-#include "engine/io/image_meta.hpp"        // photoInfoOf
-#include "engine/io/minijson.hpp"          // mj::Json
-#include "engine/io/photo_meta.hpp"        // PhotoMeta, PhotoFlag, MetaPatch,
-                                    // kMaxRating, kLabelCount,
-                                    // photoMetaSanitized
-#include "engine/io/sidecar.hpp"           // sidecarFileText, sidecarCheckText,
-                                    // sidecarMetaFromRoot,
-                                    // sidecarSnapshotsFromJson,
-                                    // sidecarNeutralEditsDump, NamedSnapshot,
-                                    // kMaxSnapshots, kSnapshotsMaxBytes,
-                                    // sanitizeSnapshotName,
-                                    // sidecarSnapshotsToJson
-#include "engine/io/sidecar_file.hpp"      // SidecarRead, readSidecarFile
-#include "engine/io/virtual_copy.hpp"      // vcImageOf, vcCopyOf
-#include "engine/render/histogram.hpp"     // histogram::compute
-#include "engine/render/render.hpp"        // renderAdjusted
-#include "engine/render/render_core.hpp"   // renderToDisplay
+#include "engine/core/geometry.hpp"        // GeoOp, geoStep, Orient, CropRect, snapAngle
+#include "engine/io/sidecar.hpp"           // NamedSnapshot
 #include "engine/workers/decode_job.hpp"   // DecodeWorker
-#include "engine/workers/geometry_job.hpp" // GeometryJob, GeometryBundle,
-                                    // GeometryWorker
-#include "engine/workers/render_job.hpp"   // RenderJob, RenderWorker
-#include "engine/workers/sync_job.hpp"     // SyncJob, SyncOutcome
+
+#include "app/controller/library_controller.hpp" // LibraryController
+#include "app/controller/photo_record.hpp"       // PhotoRecord
+#include "app/controller/picture_chain.hpp"      // PictureChain
+#include "app/controller/sidecar_session.hpp"    // SidecarSession
+#include "app/controller/ui_controller.hpp"      // UiController::setStatus, clearStatus
+#include "app/controller/viewport.hpp"           // Viewport
+#include "app/services/lut_queries.hpp"          // collectLutResolve
+#include "app/services/saved_edits.hpp"          // pictureLabel
+#include "app/services/workers.hpp"              // Workers
+#include "app/shared/crop_geom.hpp"              // cropToPixels, CropPx
+#include "app/state/state.hpp"                   // State
 
 class EditorController {
 public:
   EditorController(State &state, Workers &workers, LibraryController &library,
-                   UiController &ui)
-      : state_(state), workers_(workers), library_(library), ui_(ui) {}
+                   UiController &ui, Viewport &viewport, SidecarSession &sidecar,
+                   PhotoRecord &photo, PictureChain &chain)
+      : state_(state), workers_(workers), library_(library), ui_(ui),
+        viewport_(viewport), sidecar_(sidecar), photo_(photo), chain_(chain) {}
 
   // ---------------- Queries ----------------
 
-  bool hasPicture() const { return state_.editor.original != nullptr; }
+  bool hasPicture() const { return state_.editor.chain.original != nullptr; }
   bool canUndo() const { return state_.editor.adjust.canUndo(); }
   bool canRedo() const { return state_.editor.adjust.canRedo(); }
-
-  // True when the committed orientation / angle / corner mode / crop has not
-  // been built into oriented / rotated / source yet. Mirrors syncSource's own
-  // checks as a read-only predicate. It also folds in "a geometry job is
-  // already running": checking both directly, rather than relying on the
-  // invariant that one implies the other, means a bug elsewhere costs one
-  // wasted resubmit instead of adopting a stale in-flight job.
-  bool geometryDirty() const {
-    const EditorState &e = state_.editor;
-    if (workers_.geometry.outstanding())
-      return true;
-    if (!e.oriented || !e.rotated)
-      return true;
-    const Orient orient = e.adjust.orient();
-    const float angle = e.adjust.angle();
-    const bool expand = e.adjust.expand();
-    if (orient != e.orientedFor)
-      return true;
-    if (angle != e.rotatedAngle)
-      return true;
-    if (angle != 0.0f && expand != e.rotatedExpand)
-      return true;
-    return e.adjust.crop() != e.sourceCrop;
-  }
-
-  // A crop / rotate / flip / straighten rebuild is still running. Until it
-  // lands, rotated / source / the crop selection describe the PREVIOUS
-  // geometry while `adjust` already holds the new one, so any edit that
-  // measures against them (a second rotate, Apply Crop, the white-balance
-  // picker) would compute from stale sizes. Those are ignored while this is
-  // true; their buttons are dimmed to match.
-  bool geometryBusy() const { return workers_.geometry.outstanding(); }
 
   // ---------------- Opening a picture ----------------
 
@@ -125,7 +77,7 @@ public:
     e.wbPicking = false;           // a new picture: the picker must be armed again
     ui_.resetForNewPicture(); // selections of the previous picture
     ui_.clearStatus();
-    flushSidecar();                // the picture being replaced keeps its latest edits
+    sidecar_.flush(); // the picture being replaced keeps its latest edits
     library_.leaveOpenPicture();   // ...and its filmstrip thumbnail shows them
 
     // Anything still in flight belongs to the previous picture; its result
@@ -136,25 +88,33 @@ public:
     e.mask.objPending = {};
     ++e.imageSerial;
 
-    e.original = std::move(r.image); // Image16, whatever the file was
+    e.chain.original = std::move(r.image); // Image16, whatever the file was
     e.imagePath = std::move(r.path);
-    applyZoomDev(1.0f); // every newly opened image starts at 100%
+    viewport_.resetZoomForNewPicture(); // every newly opened image starts at 100%
     e.view.scrollX = e.view.scrollY = 0.0f; // centered
     e.adjust.reset();   // no adjustment, crop or rotation applied yet
-    e.adjust.setOriginalSize(e.original->width, e.original->height);
+    e.adjust.setOriginalSize(e.chain.original->width, e.chain.original->height);
     e.maskSel = -1;
     e.mask.part = 0;
-    loadSidecar(); // this picture's saved edits, if any (before syncSource: crop
-                   // / rotation)
+    // This picture's saved edits, if any: loaded BEFORE syncSource so a saved crop /
+    // rotation is what gets built, but announced at the end (see below).
+    const SidecarLoadResult saved = sidecar_.loadFile();
     library_.followOpenPicture(e.imagePath); // folder, selection, thumbnails
-    e.dragging = false;
-    e.dragIsAngle = false;
-    e.image.reset();  // the old file's pixels: force the synchronous path
-    syncSource(true); // source = original; builds previewBase, resets selection
-    refreshImage();   // builds e.image from e.source
-    e.colorNoticePending = true; // a large picture's geometry job would clear
+    e.chain.dragging = false;
+    e.chain.dragIsAngle = false;
+    e.chain.image.reset();  // the old file's pixels: force the synchronous path
+    chain_.syncSource(true); // source = original; builds previewBase, resets selection
+    chain_.refreshImage();   // builds e.image from e.source
+    e.photo.colorNoticePending = true; // a large picture's geometry job would clear
                                  // the notice when it lands
-    announceColorTag();
+    photo_.announceColorTag();
+    // What the sidecar has to say (edits restored, a file ignored, a file that will
+    // not be overwritten) outranks the colour notice, so it is said last. The
+    // refresh above clears the status and the colour notice replaces it, so saying
+    // it earlier would lose it. When the sidecar has nothing to say, the colour
+    // notice stays.
+    if (sidecar_.announce(saved))
+      e.photo.colorNoticePending = false; // nothing may replace it when a geometry job lands
   }
 
   // Non-blocking; polled once per frame from pump().
@@ -175,46 +135,17 @@ public:
   // (LookController::pollLutPreviews) and ExportController::collectExportJob()
   // are polled by pumpFrame(), not from here.
   void pump() {
-    collectFullRender();  // a finished background render, if any
-    collectGeometryJob(); // a finished background geometry rebuild, if any
-    collectDecodeJob();   // a finished background file decode, if any
-    collectSyncJob();     // a finished Sync Settings / batch rating, if any
+    chain_.collectFullRender();  // a finished background render, if any
+    chain_.collectGeometryJob(); // a finished background geometry rebuild, if any
+    collectDecodeJob();          // a finished background file decode, if any
+    photo_.collectSyncJob();     // a finished Sync Settings / batch rating, if any
     if (collectLutResolve(state_, workers_))
-      state_.editor.adjustDirty = true; // the LUT's table is in: render with it
-    autosaveSidecar();    // a finished change, once the mouse is released
-
-    EditorState &e = state_.editor;
-    if (!e.adjustDirty)
-      return;
-    e.adjustDirty = false;
-    if (e.dragging && e.dragIsAngle && e.orientedPreview)
-      refreshAnglePreview(); // cheap: turns the small preview, mid-drag
-    else if (e.dragging && !e.dragIsAngle && e.previewBase)
-      refreshPreview(); // cheap: small image, mid-drag
-    else
-      refreshImage(); // full-res: rebuilds e.image
-  }
-
-  // ---------------- Drag: preview path ----------------
-
-  // A drag starts (or continues) on the preview path. A full-resolution render
-  // still in flight would be for values the drag is about to change, so drop it.
-  void beginDrag(bool isAngle) {
-    if (!state_.editor.dragging)
-      workers_.render.invalidate();
-    state_.editor.dragging = true; // recompute + paint switch to the preview path
-    state_.editor.dragIsAngle = isAngle;
-  }
-
-  // The drag ended: leave the preview path and ask for one full-resolution
-  // render (deferred to the next pump(), like any other adjustment change).
-  // The caller ends its own edit first (adjust.endCurveEdit() etc.).
-  void endDrag() {
-    if (!state_.editor.dragging)
-      return;
-    state_.editor.dragging = false;
-    state_.editor.dragIsAngle = false;
-    state_.editor.adjustDirty = true;
+      state_.editor.chain.adjustDirty = true; // the LUT's table is in: render with it
+    chain_.refreshIfPending(); // the deferred recompute of a drag / an adjustment
+    // AFTER the refresh: a refresh clears the status line, and a save that was
+    // refused ("Not saved: ...") must still be there when the frame is drawn. The
+    // save needs nothing the refresh builds: it reads only the edits.
+    sidecar_.autosave(); // a finished change, once the mouse is released
   }
 
   // ---------------- Slider edits ----------------
@@ -234,8 +165,8 @@ public:
       state_.editor.invalidate();
       return;
     }
-    beginDrag(isAngle);
-    state_.editor.adjustDirty = true;
+    chain_.beginDrag(isAngle);
+    state_.editor.chain.adjustDirty = true;
   }
 
   // Asks for a repaint without a recompute (an overlay or handle moved).
@@ -243,202 +174,7 @@ public:
 
   // The edits changed outside a slider drag (a wheel, a toggle): asks for a
   // recompute through the normal, drag-safe path before the next frame paints.
-  void adjustChanged() { state_.editor.adjustDirty = true; }
-
-  // The canvas was laid out at w x h (every relayout, window resize included).
-  void setViewSize(float w, float h) {
-    state_.editor.view.w = w;
-    state_.editor.view.h = h;
-    clampView(); // keep the scroll offsets in range
-  }
-
-  // ---------------- The "Before" picture ----------------
-
-  // The prepare stage's step (pumpFrame -> prepareFrame): makes `beforeView`
-  // match what the canvas is about to paint, so the painter only reads it.
-  // While comparing (Before / Split) it is `source` as the 8-bit picture the
-  // canvas can draw (the nearest byte of every sample), made on first use and
-  // kept until `source` is replaced; otherwise (or with no `source`) the copy
-  // is given back. A picture that is never compared never pays for it.
-  void refreshBeforeView() {
-    EditorState &e = state_.editor;
-    if (e.compare == CompareMode::Off || !e.source) {
-      dropBeforeView();
-      return;
-    }
-    const bool same = !e.beforeViewOf.owner_before(e.source) &&
-                      !e.source.owner_before(e.beforeViewOf);
-    if (!e.beforeView || !same) {
-      e.beforeView = std::make_shared<CanvasImage>(narrowImage(*e.source));
-      e.beforeViewOf = e.source;
-    }
-  }
-
-  void dropBeforeView() {
-    if (!state_.editor.beforeView && state_.editor.beforeViewOf.expired())
-      return;
-    state_.editor.beforeView.reset();
-    state_.editor.beforeViewOf.reset();
-  }
-
-  // ---------------- Pipeline: the shown picture ----------------
-
-  // Rebuilds `image` (what is drawn and exported) from the untouched `source`
-  // using the current adjustment values. Call it after every change to `adjust`
-  // that is not a drag: undo, redo, a crop, a rotation, a new picture.
-  //
-  // Two paths:
-  //  * Deferred (adjustment-only changes on a picture with a preview base):
-  //    render the cheap preview now so the picture updates at once, and let the
-  //    render worker produce the full-resolution `image` in the background.
-  //    The canvas keeps showing the preview (showPreview(state_, workers_)) until it arrives.
-  //  * Synchronous (everything else): small pictures, where the pass is faster
-  //    than the hand-off, and any change that alters the picture's geometry,
-  //    because then source, image, the document size and the crop selection
-  //    must all change together. Orient / straighten / crop of a LARGE picture
-  //    go to the geometry worker instead of blocking here.
-  void refreshImage() {
-    EditorState &e = state_.editor;
-    if (!e.original)
-      return;
-    ui_.clearStatus(); // the image is about to change: an old message is stale
-    e.colorNoticePending = false;
-    workers_.render.invalidate(); // whatever was in flight is now out of date
-
-    // submit() replaces whatever is in flight, so this is safe to call every
-    // time (geometryDirty() already folds in "a job is running").
-    if (isLargeImage(*e.original) && geometryDirty()) {
-      submitGeometryJob();
-      return; // keep showing the current picture until the bundle lands
-    }
-
-    const std::shared_ptr<Image16> sourceBefore = e.source;
-    syncSource(false); // picks up a crop change from apply / undo / redo
-    const bool sourceChanged = e.source != sourceBefore;
-    const bool canDefer = e.previewBase && !sourceChanged && e.image &&
-                          e.image->width == e.source->width &&
-                          e.image->height == e.source->height;
-    if (canDefer) {
-      refreshPreview(); // cheap stand-in, shown immediately
-      workers_.render.submit(
-          RenderJob{e.source, e.adjust.buildRenderParams(lutTable())});
-      return;
-    }
-    e.image = renderAdjusted(e.adjust, *e.source, lutTable());
-    e.previewImage.reset(); // superseded by the full-resolution result
-    e.previewDocW = e.previewDocH = 0.0f;
-    markHistogramStale();
-    e.invalidate();
-  }
-
-  // The table of the picture's LUT for a render being built right now. Never reads a file: while
-  // the LUT is still being loaded this is null (the picture renders without it) and pump() renders
-  // again when it arrives. See resolveCurrentLut.
-  std::shared_ptr<const Lut3D> lutTable() {
-    return resolveCurrentLut(state_, workers_).table;
-  }
-
-  // Like refreshImage(), but on the small preview. Only touches previewImage:
-  // `image` (and so the document size, export and the info labels) is left
-  // alone until the drag ends.
-  void refreshPreview() {
-    EditorState &e = state_.editor;
-    if (!e.previewBase)
-      return;
-    e.previewImage = renderAdjusted(e.adjust, *e.previewBase, lutTable());
-    markHistogramStale();
-    e.invalidate();
-  }
-
-  // Interactive path for an angle drag on a large picture: turns the small
-  // `orientedPreview` instead of the full-resolution one, drawn stretched to the
-  // size the full-resolution result will have (previewDocW / H). The
-  // full-resolution turn runs once, when the drag ends.
-  void refreshAnglePreview() {
-    EditorState &e = state_.editor;
-    if (!e.orientedPreview || !e.oriented)
-      return;
-    const float a = e.adjust.angle();
-    const bool ex = e.adjust.expand();
-    auto turned = rotateArbitrary(*e.orientedPreview, a, ex);
-    e.previewImage = renderAdjusted(e.adjust, *turned, lutTable());
-    markHistogramStale();
-    const Dims d = rotatedDims(e.oriented->width, e.oriented->height, a, ex);
-    e.previewDocW = static_cast<float>(d.w);
-    e.previewDocH = static_cast<float>(d.h);
-    e.invalidate();
-  }
-
-  // Non-blocking; polled once per frame from pump().
-  void collectFullRender() {
-    try {
-      if (auto r = workers_.render.collect())
-        adoptFullRender(std::move(*r));
-    } catch (const std::exception &ex) {
-      ui_.setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
-    }
-  }
-
-  // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
-
-  void submitGeometryJob() {
-    const EditorState &e = state_.editor;
-    workers_.geometry.submit(GeometryJob{
-        e.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams(lutTable())});
-    ui_.setStatus("Applying changes...", /*isError=*/false);
-  }
-
-  // Non-blocking; polled once per frame from pump().
-  void collectGeometryJob() {
-    try {
-      if (auto r = workers_.geometry.collect())
-        adoptGeometryBundle(std::move(*r));
-    } catch (const std::exception &ex) {
-      ui_.setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
-    }
-  }
-
-  // Rebuilds oriented / source (and the preview base derived from it) when the
-  // committed crop or orientation no longer matches what they were built with:
-  // after applying or removing a crop, a rotate / flip / straighten, an
-  // undo / redo across any of them, or (force) when a new picture is opened.
-  // Also re-seeds the crop selection, since the picture it is measured against
-  // just changed size.
-  void syncSource(bool force) {
-    EditorState &e = state_.editor;
-    if (!e.original)
-      return;
-    const CropRect crop = e.adjust.crop();
-    const Orient orient = e.adjust.orient();
-    const float angle = e.adjust.angle();
-    const bool expand = e.adjust.expand();
-
-    const bool orientChanged = force || !e.oriented || orient != e.orientedFor;
-    // The corner mode only matters while there is an angle to straighten.
-    const bool rotateChanged = orientChanged || !e.rotated ||
-                               angle != e.rotatedAngle ||
-                               (angle != 0.0f && expand != e.rotatedExpand);
-    if (!force && e.source && !rotateChanged && crop == e.sourceCrop)
-      return;
-
-    if (orientChanged) {
-      e.oriented = orientImage(e.original, orient);
-      e.orientedFor = orient;
-      e.orientedPreview = makePreviewBase(*e.oriented);
-    }
-    if (rotateChanged) {
-      e.rotated = angle == 0.0f ? e.oriented
-                                : rotateArbitrary(*e.oriented, angle, expand);
-      e.rotatedAngle = angle;
-      e.rotatedExpand = expand;
-    }
-    e.sourceCrop = crop;
-    e.source = crop.empty() ? e.rotated : cropImage(*e.rotated, crop);
-    e.previewBase = makePreviewBase(*e.source);
-    e.previewImage.reset();
-    resetCropSelection();
-  }
+  void adjustChanged() { state_.editor.chain.adjustDirty = true; }
 
   // ---------------- History ----------------
 
@@ -447,7 +183,7 @@ public:
       return;
     state_.editor.adjust.undo();
     ui_.dropCurveSelections(); // the curves may be different ones now
-    refreshImage();
+    chain_.refreshImage();
   }
 
   void redo() {
@@ -455,7 +191,7 @@ public:
       return;
     state_.editor.adjust.redo();
     ui_.dropCurveSelections();
-    refreshImage();
+    chain_.refreshImage();
   }
 
   // History panel: row r shows step (n - 1 - r), newest at the top and the
@@ -466,12 +202,12 @@ public:
   }
 
   void jumpToHistory(size_t step) {
-    if (state_.editor.dragging || step >= state_.editor.adjust.historySize() ||
+    if (state_.editor.chain.dragging || step >= state_.editor.adjust.historySize() ||
         step == state_.editor.adjust.historyIndex())
       return;
     state_.editor.adjust.goToHistory(step);
     ui_.dropCurveSelections();
-    refreshImage(); // same follow-up as undo() / redo()
+    chain_.refreshImage(); // same follow-up as undo() / redo()
   }
 
   // ---------------- Rotate / flip / straighten ----------------
@@ -480,34 +216,34 @@ public:
   // the (W, H) geoStep needs.
   void applyGeoOp(GeoOp op) {
     EditorState &e = state_.editor;
-    if (!e.original || !e.rotated || geometryBusy())
+    if (!e.chain.original || !e.chain.rotated || chain_.geometryBusy())
       return;
     Orient o = e.adjust.orient();
     float angle = e.adjust.angle();
     CropRect c = e.adjust.crop();
-    int W = e.rotated->width, H = e.rotated->height;
+    int W = e.chain.rotated->width, H = e.chain.rotated->height;
     geoStep(o, angle, c, W, H, op);
     e.adjust.setGeometry(o, angle, c);
-    refreshImage(); // syncSource() rebuilds oriented / rotated / source
+    chain_.refreshImage(); // syncSource() rebuilds oriented / rotated / source
   }
 
   // Undoes every 90-degree turn and flip in one step (the crop follows, staying
   // on the same part of the picture; the straighten angle is kept).
   void resetOrientation() {
     EditorState &e = state_.editor;
-    if (!e.original || !e.rotated || geometryBusy() ||
+    if (!e.chain.original || !e.chain.rotated || chain_.geometryBusy() ||
         e.adjust.orient().identity())
       return;
     Orient o = e.adjust.orient();
     float angle = e.adjust.angle();
     CropRect c = e.adjust.crop();
-    int W = e.rotated->width, H = e.rotated->height;
+    int W = e.chain.rotated->width, H = e.chain.rotated->height;
     if (o.flip)
       geoStep(o, angle, c, W, H, GeoOp::FlipH); // leaves a pure rotation
     while (o.rot != 0)
       geoStep(o, angle, c, W, H, GeoOp::RotateCCW);
     e.adjust.setGeometry(o, angle, c);
-    refreshImage();
+    chain_.refreshImage();
   }
 
   // Slider drag: one undo step per drag. Only records the value; the resample
@@ -519,10 +255,10 @@ public:
   // A discrete change (nudge button / reset): its own undo step, resampled at
   // full resolution on the next frame.
   void setAngleDiscrete(float deg) {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     state_.editor.adjust.setAngle(snapAngle(deg), /*coalesce=*/false);
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
   void nudgeAngle(float delta) {
@@ -530,998 +266,72 @@ public:
   }
 
   void setCornerMode(bool expand) {
-    if (!state_.editor.original)
+    if (!state_.editor.chain.original)
       return;
     state_.editor.adjust.setExpand(expand);
-    state_.editor.adjustDirty = true;
+    state_.editor.chain.adjustDirty = true;
   }
 
-  // ---------------- Crop ----------------
-
-  // The Crop pane is open on a shown picture: the selection is visible and
-  // editable.
-  bool cropToolActive() const {
-    return state_.ui.activeActivity == kCropActivity &&
-           state_.editor.image != nullptr;
-  }
-
-  // Width / height ratio the selection is locked to, or 0 for free-form.
-  float cropAspect() const {
-    const EditorState &e = state_.editor;
-    return cropAspectRatio(kCropAspects[e.crop.aspectIdx].ratio,
-                           e.source ? e.source->width : 0,
-                           e.source ? e.source->height : 0);
-  }
-
-  void setCropAspect(size_t idx) {
-    state_.editor.crop.aspectIdx = idx;
-    cropFitToAspect(state_.editor.crop, cropAspect());
-    state_.editor.invalidate();
-  }
-
-  // Selection = the whole picture being cropped (then fitted to the aspect lock).
-  void resetCropSelection() {
-    EditorState &e = state_.editor;
-    CropUi &c = e.crop;
-    static_cast<CropSel &>(c) =
-        cropWholePicture(e.source ? e.source->width : 0,
-                         e.source ? e.source->height : 0, cropAspect());
-    c.drag = CropUi::Drag::None;
-  }
-
-  // Canvas mouse handlers. (lx, ly) are canvas-local screen px; dividing by the
-  // zoom gives picture pixels.
-  void cropPress(float lx, float ly) {
-    state_.ui.openMenu = -1; // the canvas swallows presses that used to fall
-                            // through to the workspace's "close menu" handler
-    if (!cropToolActive())
-      return;
-    EditorState &e = state_.editor;
-    CropUi &c = e.crop;
-    const float px = cropPointerPx(lx, e.zoom, e.docWidth());
-    const float py = cropPointerPx(ly, e.zoom, e.docHeight());
-    const int hit = cropHitTest(c, px, py, kCropHitPx / e.zoom);
-    if (hit == kEdgeMove) {
-      c.drag = CropUi::Drag::Move;
-      c.grabX = px - c.l;
-      c.grabY = py - c.t;
-    } else if (hit) {
-      c.drag = CropUi::Drag::Resize;
-      c.mask = hit;
-    } else {
-      // Empty area: start a new selection here. The old one stays until the
-      // pointer actually moves, so a plain click doesn't wipe it out.
-      c.drag = CropUi::Drag::New;
-      c.ax = px;
-      c.ay = py;
-    }
-  }
-
-  void cropDrag(float lx, float ly) {
-    EditorState &e = state_.editor;
-    CropUi &c = e.crop;
-    if (!cropToolActive() || c.drag == CropUi::Drag::None)
-      return;
-    const float W = e.docWidth(), H = e.docHeight();
-    const float px = cropPointerPx(lx, e.zoom, W);
-    const float py = cropPointerPx(ly, e.zoom, H);
-    switch (c.drag) {
-    case CropUi::Drag::New:
-      cropDragCorner(c, c.ax, c.ay, px, py, W, H, cropAspect());
-      break;
-    case CropUi::Drag::Resize:
-      cropResize(c, c.mask, px, py, W, H, cropAspect(), kCropMinPx);
-      break;
-    case CropUi::Drag::Move:
-      cropMove(c, px, py, c.grabX, c.grabY, W, H);
-      break;
-    case CropUi::Drag::None:
-      break;
-    }
-    e.invalidate();
-  }
-
-  // The pointer was released (or the press cancelled).
-  void cropRelease() { state_.editor.crop.drag = CropUi::Drag::None; }
+  // ---------------- Crop: Apply and Remove ----------------
+  // The selection (its gestures, the aspect lock, resetting it) is CropController's.
+  // Committing it is an edit: one undo step, then the picture is rebuilt, so it
+  // stays here, with the other commands that end in refreshImage().
 
   // Commits the current selection as the crop (one undo step).
   void applyCrop() {
     EditorState &e = state_.editor;
-    if (!e.source || geometryBusy())
+    if (!e.chain.source || chain_.geometryBusy())
       return;
     const std::optional<CropPx> px =
-        cropToPixels(e.crop, e.source->width, e.source->height);
+        cropToPixels(e.crop, e.chain.source->width, e.chain.source->height);
     if (!px)
       return; // nothing to crop (under a pixel, or the whole picture)
     // The selection is relative to the already-cropped `source`; the stored
     // crop is relative to the untouched original, so add the existing offset.
     const CropRect base = e.adjust.crop(); // 0,0 when there is no crop yet
     e.adjust.setCrop(CropRect{base.x + px->x, base.y + px->y, px->w, px->h});
-    refreshImage(); // syncSource() rebuilds source + selection
+    chain_.refreshImage(); // syncSource() rebuilds source + selection
   }
 
   // Drops the committed crop, restoring the full original (one undo step).
   void removeCrop() {
-    if (geometryBusy() || state_.editor.adjust.crop().empty())
+    if (chain_.geometryBusy() || state_.editor.adjust.crop().empty())
       return;
     state_.editor.adjust.setCrop(CropRect{});
-    refreshImage();
+    chain_.refreshImage();
   }
 
-  // ---------------- Before / After ----------------
-  // "Before" is `source`: the picture with its crop and rotation but none of the
-  // slider, curve, color or mask edits. Keeping the geometry means the canvas
-  // does not change size, so the comparison is pixel for pixel.
-
-  void toggleBefore() {
-    if (!state_.editor.image)
-      return;
-    state_.editor.compare = state_.editor.compare == CompareMode::Before
-                               ? CompareMode::Off
-                               : CompareMode::Before;
-    state_.editor.invalidate();
-  }
-
-  void toggleSplit() {
-    if (!state_.editor.image)
-      return;
-    state_.editor.compare = state_.editor.compare == CompareMode::Split
-                               ? CompareMode::Off
-                               : CompareMode::Split;
-    state_.editor.invalidate();
-  }
-
-  // Dragging in the canvas moves the split line.
-  void splitFromX(float localX) {
-    const float w = state_.editor.docWidth() * state_.editor.zoom;
-    if (w <= 0.0f)
-      return;
-    state_.editor.splitPos = std::clamp(localX / w, 0.02f, 0.98f);
-    state_.editor.invalidate();
-  }
-
-  // ---------------- View: zoom, scroll, scrollbars ----------------
-  // The picture is docWidth() x docHeight() pixels shown at `zoom` logical
-  // units per pixel, with kViewPad of margin all round. If it fits an axis it is
-  // centered there; otherwise that axis scrolls.
-
-  // Geometry of the view; also keeps the scroll offsets inside their range (the
-  // picture can change size under us: crop, rotate, a new zoom).
-  // Pure: what a painter calls. It does NOT touch the scroll offsets.
-  ViewGeo viewGeo() const {
-    const View2D &v = state_.editor.view;
-    const EditorState &e = state_.editor;
-    return viewGeometry(e.docWidth(), e.docHeight(), e.zoom, v.w, v.h);
-  }
-
-  // viewGeo() after writing the scroll offsets back inside their range. The
-  // handlers that move the view call it, and so does the prepare stage once per
-  // frame, which is why painting needs no write.
-  ViewGeo clampView() {
-    View2D &v = state_.editor.view;
-    const ViewGeo g = viewGeo();
-    const ViewXY s = viewClampScroll(g, v.scrollX, v.scrollY);
-    v.scrollX = s.x;
-    v.scrollY = s.y;
-    return g;
-  }
-
-  // The picture's top-left corner in canvas coordinates, on a whole device pixel
-  // so a 100% picture is drawn pixel-exact at any display scale.
-  void viewOrigin(const ViewGeo &g, float &ox, float &oy) const {
-    const View2D &v = state_.editor.view;
-    const ViewXY o = viewOriginPx(g, v.scrollX, v.scrollY, state_.editor.dpr);
-    ox = o.x;
-    oy = o.y;
-  }
-
-  // Canvas coordinates -> picture-local coordinates (what the crop, mask, picker
-  // and readout code take: divide by `zoom` to get picture pixels).
-  void viewLocal(float x, float y, float &lx, float &ly) {
-    float ox, oy;
-    viewOrigin(clampView(), ox, oy);
-    lx = x - ox;
-    ly = y - oy;
-  }
-
-  // Changes the display scale and / or the device-pixel zoom, keeping the
-  // picture point under canvas position (ax, ay) where it is.
-  void changeView(float newDpr, float newZoomDev, float ax, float ay) {
-    EditorState &e = state_.editor;
-    View2D &v = e.view;
-    const bool have = e.image && e.zoom > 0.0f;
-    float ix = 0, iy = 0; // picture-pixel point under the anchor
-    if (have) {
-      const ViewXY p =
-          viewPictureAt(clampView(), v.scrollX, v.scrollY, e.zoom, ax, ay);
-      ix = p.x;
-      iy = p.y;
-    }
-    e.dpr = std::max(1.0f, newDpr);
-    applyZoomDev(newZoomDev);
-    if (have) {
-      const ViewXY sc = viewScrollKeeping(viewGeo(), ix, iy, e.zoom, ax, ay);
-      v.scrollX = sc.x;
-      v.scrollY = sc.y;
-    }
-    clampView();
-    e.invalidate();
-  }
-
-  void zoomAbout(float zoomDev, float ax, float ay) {
-    changeView(state_.editor.dpr, zoomDev, ax, ay);
-  }
-
-  // Zooms about the middle of the canvas (menus, buttons, shortcuts).
-  void setZoom(float zoomDev) {
-    zoomAbout(zoomDev, state_.editor.view.w / 2.0f, state_.editor.view.h / 2.0f);
-  }
-
-  // The display scale changed (first known at startup, or the window moved to
-  // another monitor): keep the same device zoom, so 100% stays 100%.
-  void setDpr(float dpr) {
-    changeView(dpr, state_.editor.zoomDev, state_.editor.view.w / 2.0f,
-               state_.editor.view.h / 2.0f);
-  }
-
-  // A press at canvas position (x, y): starts a scrollbar drag, or pages the
-  // view when it lands on a track. Returns true if it landed on a bar.
-  bool viewBarPress(float x, float y) {
-    if (!state_.editor.image)
-      return false;
-    View2D &v = state_.editor.view;
-    const ViewGeo g = clampView();
-    const ViewXY avail = viewBarAvail(g, v.w, v.h);
-    const ViewBarHit hit =
-        viewBarHit(g, v.w, v.h, v.scrollX, v.scrollY, x, y);
-    switch (hit) {
-    case ViewBarHit::VThumb:
-      v.drag = ViewDrag::VThumb;
-      v.dragY = y;
-      v.dragScrollY = v.scrollY;
-      return true;
-    case ViewBarHit::HThumb:
-      v.drag = ViewDrag::HThumb;
-      v.dragX = x;
-      v.dragScrollX = v.scrollX;
-      return true;
-    case ViewBarHit::VPageUp:
-    case ViewBarHit::VPageDown:
-      v.scrollY += (hit == ViewBarHit::VPageUp ? -avail.y : avail.y);
-      break;
-    case ViewBarHit::HPageLeft:
-    case ViewBarHit::HPageRight:
-      v.scrollX += (hit == ViewBarHit::HPageLeft ? -avail.x : avail.x);
-      break;
-    case ViewBarHit::None:
-      return false;
-    }
-    clampView();
-    state_.editor.invalidate();
-    return true;
-  }
-
-  void viewPanBegin(float x, float y) {
-    View2D &v = state_.editor.view;
-    v.drag = ViewDrag::Pan;
-    v.dragX = x;
-    v.dragY = y;
-    v.dragScrollX = v.scrollX;
-    v.dragScrollY = v.scrollY;
-  }
-
-  void viewDragTo(float x, float y) {
-    View2D &v = state_.editor.view;
-    if (!state_.editor.image || v.drag == ViewDrag::None)
-      return;
-    const ViewGeo g = clampView();
-    const ViewXY avail = viewBarAvail(g, v.w, v.h);
-    switch (v.drag) {
-    case ViewDrag::Pan:
-      v.scrollX = v.dragScrollX - (x - v.dragX);
-      v.scrollY = v.dragScrollY - (y - v.dragY);
-      break;
-    case ViewDrag::VThumb:
-      v.scrollY = viewThumbDragScroll(avail.y, g.ch, v.scrollY, g.maxY,
-                                      v.dragScrollY, y - v.dragY);
-      break;
-    case ViewDrag::HThumb:
-      v.scrollX = viewThumbDragScroll(avail.x, g.cw, v.scrollX, g.maxX,
-                                      v.dragScrollX, x - v.dragX);
-      break;
-    default:
-      break;
-    }
-    clampView();
-    state_.editor.invalidate();
-  }
-
-  // The pointer was released (or the press cancelled).
-  void viewDragEnd() { state_.editor.view.drag = ViewDrag::None; }
-
-  // ---------------- Auto Tone ----------------
-  // The Adjust pane's Auto Tone button, the A key and Image > Auto Tone. The
-  // math is solveAutoTone (engine/core/auto_tone.hpp); the edit is
-  // AdjustmentSet::setAutoTone (Exposure, Contrast, Whites and Blacks in one
-  // undo step). Measured on `source`, the picture the adjustments run on, NOT on
-  // the shown picture: the shown one already has the tone sliders applied, so
-  // its histogram would change every time this ran. Reading `source` makes the
-  // answer the same whatever the sliders say, so pressing it twice is a no-op.
-  void autoTone() {
-    EditorState &e = state_.editor;
-    if (e.dragging || !e.source)
-      return;
-    if (geometryBusy()) {
-      ui_.setStatus("Wait for the changes to finish applying", true);
-      return;
-    }
-    const histogram::Counts c = histogram::compute(e.source.get());
-    const AutoTone at = solveAutoTone(c.l);
-    if (at.status == AutoToneStatus::NoPixels) {
-      ui_.setStatus("Auto Tone: nothing to measure in this picture", true);
-      return;
-    }
-    if (at.status == AutoToneStatus::Flat) {
-      ui_.setStatus("Auto Tone: this picture has almost no tonal range to adjust",
-                true);
-      return;
-    }
-    if (!e.adjust.setAutoTone(at.exposure, at.contrast, at.whites, at.blacks)) {
-      ui_.setStatus("Auto Tone: the tone is already set for this picture", false);
-      return;
-    }
-    e.adjustDirty = true; // re-render through the normal (drag-safe) path
-    e.invalidate();
-    ui_.setStatus("Auto Tone: Exposure " + signedInt(at.exposure) + ", Contrast " +
-                  signedInt(at.contrast) + ", Whites " + signedInt(at.whites) +
-                  ", Blacks " + signedInt(at.blacks) +
-                  (at.status == AutoToneStatus::Limited
-                       ? " (the slider ranges are not enough to go further)"
-                       : ""),
-              false);
-  }
-
-  // ---------------- White-balance picker ----------------
-  // Armed from the Adjust pane's button or the W key. Its math is
-  // solveWhiteBalance (color_pass.hpp); this is the UI side: reading the spot
-  // under the click and reporting the result.
-
-  // Half-width of the square patch averaged around the click: 2 = 5 x 5 pixels,
-  // so one noisy pixel cannot decide the result.
-  static constexpr int kWbPatchRadius = 2;
-
-  // True while the picker is armed and still makes sense. It only works in the
-  // Adjust pane on a shown picture, outside Before / After; once any of those
-  // stops being true it disarms itself, so it can never wake up later.
-  bool wbPickerActive() {
-    EditorState &e = state_.editor;
-    if (!e.wbPicking)
-      return false;
-    if (state_.ui.activeActivity != kAdjustActivity || !e.image ||
-        e.compare != CompareMode::Off) {
-      e.wbPicking = false;
-      return false;
-    }
-    return true;
-  }
-
-  void toggleWbPicker() {
-    EditorState &e = state_.editor;
-    if (e.dragging)
-      return;
-    if (e.wbPicking) {
-      e.wbPicking = false;
-      ui_.clearStatus();
-      e.invalidate();
-      return;
-    }
-    if (!e.image)
-      return;
-    if (e.compare != CompareMode::Off) {
-      ui_.setStatus("Leave Before / After to pick a white balance", true);
-      return;
-    }
-    ui_.showActivity(kAdjustActivity); // the picker lives in Adjust (this also makes the picker the canvas tool)
-    e.wbPicking = true;
-    ui_.setStatus("White balance: click a neutral gray in the picture (Esc cancels)",
-              false);
-    e.invalidate();
-  }
-
-  // Esc: disarms the picker if it is armed. Unlike toggleWbPicker it never
-  // arms it, so Esc can always be sent safely.
-  void cancelWbPicker() {
-    EditorState &e = state_.editor;
-    if (!e.wbPicking)
-      return;
-    e.wbPicking = false;
-    ui_.clearStatus();
-    e.invalidate();
-  }
-
-  // The average color of the patch under canvas point (lx, ly), as the color
-  // pass will receive it: `source` through the current tone tables, before any
-  // white balance. False if the point is outside the picture or the patch has no
-  // visible pixel (straighten's empty corners).
-  bool wbSampleSpot(float lx, float ly, float out[3]) const {
-    const EditorState &e = state_.editor;
-    const float docW = e.docWidth(), docH = e.docHeight();
-    const Image16 *src = e.source.get();
-    if (!src || src->width <= 0 || src->height <= 0 || docW <= 0.0f ||
-        docH <= 0.0f || e.zoom <= 0.0f)
-      return false;
-    const float dx = lx / e.zoom, dy = ly / e.zoom;
-    if (dx < 0.0f || dy < 0.0f || dx >= docW || dy >= docH)
-      return false;
-    const int cx =
-        std::clamp(static_cast<int>(dx / docW * src->width), 0, src->width - 1);
-    const int cy = std::clamp(static_cast<int>(dy / docH * src->height), 0,
-                              src->height - 1);
-    const auto luts = e.adjust.buildChannelLuts();
-    double sum[3] = {0, 0, 0};
-    int count = 0;
-    for (int y = std::max(0, cy - kWbPatchRadius);
-         y <= std::min(src->height - 1, cy + kWbPatchRadius); ++y)
-      for (int x = std::max(0, cx - kWbPatchRadius);
-           x <= std::min(src->width - 1, cx + kWbPatchRadius); ++x) {
-        const uint16_t *p =
-            src->pixels.data() + (static_cast<size_t>(y) * src->width + x) * 4;
-        if (p[3] == 0)
-          continue;
-        // the byte tables are indexed by the nearest byte of each sample
-        sum[0] += luts[0][narrow16(p[0])];
-        sum[1] += luts[1][narrow16(p[1])];
-        sum[2] += luts[2][narrow16(p[2])];
-        ++count;
-      }
-    if (count == 0)
-      return false;
-    for (int c = 0; c < 3; ++c)
-      out[c] = static_cast<float>(sum[c] / count);
-    return true;
-  }
-
-  // A click while the picker is armed. Returns true if it consumed the press (so
-  // the crop and mask tools never see it). A click that cannot be used (outside
-  // the picture, too dark, clipped) keeps the picker armed so you can try again;
-  // a pick that sets the white balance disarms it.
-  bool wbPress(float lx, float ly) {
-    if (!wbPickerActive())
-      return false;
-    if (geometryBusy()) {
-      ui_.setStatus("Wait for the changes to finish applying", true);
-      return true;
-    }
-    float c[3];
-    if (!wbSampleSpot(lx, ly, c))
-      return true;
-    const WbPick pick = solveWhiteBalance(c[0], c[1], c[2]);
-    if (pick.status == WbPickStatus::Clipped) {
-      ui_.setStatus(
-          "That spot is clipped (pure white): pick a gray that is not blown out",
-          true);
-      return true;
-    }
-    if (!pick.usable()) {
-      ui_.setStatus("That spot is too dark to read a color: pick a brighter gray",
-                true);
-      return true;
-    }
-    state_.editor.wbPicking = false;
-    state_.editor.invalidate();
-    if (!state_.editor.adjust.setWhiteBalance(pick.temperature, pick.tint)) {
-      ui_.setStatus("White balance is already set for that spot", false);
-      return true;
-    }
-    state_.editor.adjustDirty = true; // re-render through the normal path
-    ui_.setStatus("White balance: Temperature " + signedInt(pick.temperature) +
-                  ", Tint " + signedInt(pick.tint) +
-                  (pick.status == WbPickStatus::Limited
-                       ? " (that spot cannot be made fully gray)"
-                       : ""),
-              false);
-    return true;
-  }
-
-  // ---------------- Snapshots ----------------
-  // A snapshot is a named, complete copy of the picture's edits (sliders,
-  // curves, Color Mix, Color Grading, crop, rotation, straighten AND masks; see
-  // NamedSnapshot in engine/io/sidecar.hpp). They live in `snapshots`, are saved in the
-  // picture's sidecar (snapshotsDirty makes autosave write when only the list
-  // changed), and are not edits themselves: adding or deleting one is not an
-  // undo step. Restoring one IS: one step, "Snapshot: <n>".
-
-  // Saves the current edits as a snapshot named like the pane's field (or
-  // "Snapshot <n>" when it is blank).
-  void addSnapshot() {
-    EditorState &e = state_.editor;
-    if (!e.original)
-      return;
-    if (e.snapshots.size() >= kMaxSnapshots) {
-      ui_.setStatus("A picture holds at most " + std::to_string(kMaxSnapshots) +
-                    " snapshots: delete one first",
-                true);
-      return;
-    }
-    std::string name = sanitizeSnapshotName(
-        state_.ui.names.snapshot ? state_.ui.names.snapshot->text : std::string());
-    if (name.empty())
-      name = nextSnapshotName();
-    NamedSnapshot s;
-    s.name = name;
-    s.edits = e.adjust.currentEdits();
-    // Every snapshot repeats every mask (object bitmaps included) in the
-    // sidecar, so the list is bounded in bytes as well as in count.
-    SnapshotList trial = e.snapshots;
-    trial.push_back(s);
-    if (sidecarSnapshotsToJson(trial).dump().size() > kSnapshotsMaxBytes) {
-      ui_.setStatus("Too many masks to keep another snapshot: delete one first",
-                true);
-      return;
-    }
-    e.snapshots = std::move(trial);
-    e.snapshotsDirty = true; // autosave writes it
-    state_.ui.snapshots.sel = static_cast<int>(e.snapshots.size()) - 1;
-    if (state_.ui.names.snapshot) {
-      state_.ui.names.snapshot->text.clear();
-      state_.ui.names.snapshot->cursor = 0;
-      state_.ui.names.snapshot->scrollOffset = 0.0f;
-      state_.ui.names.snapshot->dirty = true;
-    }
-    e.invalidate();
-    ui_.setStatus("Saved snapshot: " + name, false);
-  }
+  // ---------------- Restoring a snapshot ----------------
+  // The snapshot LIST (adding, deleting, the names) is PhotoRecord's. Restoring one
+  // is an edit, so it stays here: one undo step, then the picture is refreshed
+  // exactly as after an undo.
 
   // Puts the picture back as snapshot i describes it: one undo step. Geometry
   // and masks come back too, so the picture is refreshed exactly as after an
   // undo.
   void applySnapshotEntry(size_t i) {
     EditorState &e = state_.editor;
-    if (e.dragging || !e.original || i >= e.snapshots.size())
+    if (e.chain.dragging || !e.chain.original || i >= e.photo.snapshots.size())
       return;
     state_.ui.snapshots.sel = static_cast<int>(i);
-    const NamedSnapshot &s = e.snapshots[i];
+    const NamedSnapshot &s = e.photo.snapshots[i];
     if (!e.adjust.restoreEdits(s.edits, s.name)) {
       ui_.setStatus("Already looks like \"" + s.name + "\"", false);
       e.invalidate();
       return;
     }
     ui_.dropCurveSelections(); // curves and masks may both have changed
-    refreshImage();                 // clears the status...
+    chain_.refreshImage();                 // clears the status...
     ui_.setStatus("Restored snapshot: " + s.name, false); // ...so say it after
   }
 
-  void deleteSelectedSnapshot() {
-    EditorState &e = state_.editor;
-    const int sel = state_.ui.snapshots.sel;
-    if (sel < 0 || static_cast<size_t>(sel) >= e.snapshots.size())
-      return;
-    const std::string name = e.snapshots[static_cast<size_t>(sel)].name;
-    e.snapshots.erase(e.snapshots.begin() + sel);
-    state_.ui.snapshots.sel = -1;
-    e.snapshotsDirty = true;
-    e.invalidate();
-    ui_.setStatus("Deleted snapshot: " + name, false);
-  }
-
-  // ---------------- Rating, flag and color label ----------------
-  // Not edits: no undo step, no History label, adjust.version() is not touched.
-  // The open picture's value lives in `meta`, is mirrored into the strip's entry
-  // (LibraryController::mirrorOpenMeta) and is saved in the sidecar's "meta"
-  // object (autosaveSidecar / flushSidecar look at metaDirty).
-  //
-  // applyMetaPatch changes the open picture at once. If other pictures are
-  // selected in the filmstrip it changes them too, on the Sync Settings worker:
-  // their sidecars are patched in the background and the strip updates when the
-  // batch finishes (collectSyncJob). The open picture is never in that batch, so
-  // it cannot race with autosave. "Choose the value it already has to clear it"
-  // is decided from the open picture, and the result (set or clear) is then
-  // applied to every selected picture alike.
-
-  void setPhotoMeta(const PhotoMeta &in, const std::string &message) {
-    const PhotoMeta m = photoMetaSanitized(in);
-    if (m == state_.editor.meta)
-      return;
-    state_.editor.meta = m;
-    state_.editor.metaDirty = true;
-    library_.mirrorOpenMeta(m); // the strip's entry, the filter, a repaint
-    ui_.setStatus(message, false);
-  }
-
-  void applyMetaPatch(const MetaPatch &patch, const std::string &message) {
-    if (!state_.editor.original || state_.editor.imagePath.empty()) {
-      ui_.setStatus("Open a picture first", true);
-      return;
-    }
-    std::vector<std::string> others = library_.selectedOthers();
-    if (!others.empty() && syncBusy(workers_, ui_.statusSink())) // one batch at a time; nothing changes yet
-      return;
-    setPhotoMeta(patch.applyTo(state_.editor.meta), message);
-    if (others.empty())
-      return;
-    SyncJob job;
-    job.paths = std::move(others);
-    job.metaOnly = true;
-    job.patch = patch;
-    const size_t n = job.paths.size();
-    workers_.sync.submit(std::move(job));
-    ui_.setStatus(message + " \u2014 updating " + std::to_string(n) +
-                  " selected photo(s)...",
-              false);
-  }
-
-  void ratePhoto(int n) {
-    n = std::clamp(n, 0, kMaxRating);
-    const int v = n == state_.editor.meta.rating ? 0 : n;
-    MetaPatch p;
-    p.rating = v;
-    applyMetaPatch(p, v > 0 ? "Rating: " + starsText(v)
-                            : std::string("Rating cleared"));
-  }
-
-  // Pick or Reject toggles; PhotoFlag::None clears.
-  void flagPhoto(PhotoFlag flag) {
-    const PhotoFlag v = flag == state_.editor.meta.flag ? PhotoFlag::None : flag;
-    MetaPatch p;
-    p.flag = v;
-    applyMetaPatch(p, v == PhotoFlag::Pick     ? "Flagged as pick"
-                      : v == PhotoFlag::Reject ? "Flagged as rejected"
-                                               : "Flag cleared");
-  }
-
-  // 1..kLabelCount toggles that color; 0 clears.
-  void labelPhoto(int c) {
-    c = std::clamp(c, 0, kLabelCount);
-    const int v = c == state_.editor.meta.label ? 0 : c;
-    MetaPatch p;
-    p.label = v;
-    applyMetaPatch(p, v > 0 ? std::string("Label: ") + kLabelDisplay[v - 1]
-                            : std::string("Label cleared"));
-  }
-
-  // ---------------- Sync Settings ----------------
-
-  // Image > Sync Settings to Selected.
-  void syncSettings() {
-    if (state_.editor.dragging || !state_.editor.original || syncBusy(workers_, ui_.statusSink()))
-      return;
-    SyncJob job;
-    job.paths = library_.selectedOthers();
-    if (job.paths.empty()) {
-      ui_.setStatus(
-          "Select other photos in the filmstrip first (Ctrl+click, Shift+click)",
-          true);
-      return;
-    }
-    job.look = state_.editor.adjust.currentPreset(std::string());
-    const size_t n = job.paths.size();
-    workers_.sync.submit(std::move(job));
-    ui_.setStatus("Syncing settings to " + std::to_string(n) + " photo(s)...", false);
-  }
-
-  // Non-blocking; polled once per frame from pump(). Ends both a Sync Settings
-  // batch and a batch rating (metaOnly).
-  void collectSyncJob() {
-    auto r = workers_.sync.collect();
-    if (!r)
-      return;
-    size_t ok = 0, bad = 0;
-    std::string firstErr;
-    for (const SyncOutcome &o : r->items) {
-      if (o.ok) {
-        ++ok;
-        if (r->metaOnly)
-          library_.applyMeta(o.path, o.meta); // a rating alone sets no "has
-                                              // edits" dot
-        else
-          library_.markEdited(o.path); // the strip's "has edits" dot
-      } else if (++bad == 1)
-        firstErr = pictureLabel(o.path) + ": " + o.error;
-    }
-    if (r->metaOnly) {
-      if (bad == 0)
-        ui_.setStatus("Updated " + std::to_string(ok) + " selected photo(s)", false);
-      else
-        ui_.setStatus("Updated " + std::to_string(ok) + ", skipped " +
-                      std::to_string(bad) + " (" + firstErr + ")",
-                  true);
-      return;
-    }
-    if (bad == 0)
-      ui_.setStatus("Synced settings to " + std::to_string(ok) + " photo(s)", false);
-    else
-      ui_.setStatus("Synced " + std::to_string(ok) + ", skipped " +
-                    std::to_string(bad) + " (" + firstErr + ")",
-                true);
-  }
-
-  // ---------------- Saved edits: the sidecar file ----------------
-  // photo.jpg's edits live in photo.jpg.literoom.json beside it. They are
-  // written (temp file, then rename, so a crash can't leave half a file)
-  //   - after any change, once no mouse drag is in progress (autosaveSidecar,
-  //     polled every frame from pump()),
-  //   - when another picture replaces this one (adoptDecoded), and when the app
-  //     closes (flushSidecar);
-  // and read back when the picture is opened (loadSidecar). A missing file is
-  // normal; a damaged one, one from a newer version, or one written for a
-  // different-sized picture is ignored (the editor starts clean) and the status
-  // bar says so. Opening a picture and touching nothing writes nothing. The undo
-  // history is not saved, but what is saved is the NEWEST history step
-  // (latestToJson), so stepping back to "Original" and closing the app keeps the
-  // edits above it.
-
-  // Applies the picture's saved edits, if it has any. Call right after
-  // adjust.reset() + setOriginalSize() and BEFORE syncSource(), so the saved
-  // crop / rotation is what gets built.
-  //
-  // A saved-edits file this function can't use must not be lost to the next
-  // autosave, which would write the picture's (empty) edits over it. Two kinds:
-  //  * UNREADABLE: the file is there but can't be opened, read or checked
-  //    (locked by another program, no permission, too big). Its content is
-  //    unknown and can't be copied either, so the picture is opened with
-  //    sidecarBlocked set: nothing may write its sidecar until the picture is
-  //    opened again (see saveSidecar).
-  //  * UNUSABLE: the file was read but can't be applied (damaged, written by a
-  //    newer Literoom, made for a picture of another size, or its edits don't
-  //    parse). It is copied to "<sidecar>.bak" first and the picture opens clean.
-  //    Only if even that copy fails does it count as unreadable.
-  void loadSidecar() {
-    EditorState &e = state_.editor;
-    e.sidecarSaved = e.adjust.version(); // pristine unless loaded below
-    e.meta = PhotoMeta{};                // unrated unless the file says so
-    e.metaDirty = false;
-    e.snapshots.clear(); // none unless the file has some
-    e.snapshotsDirty = false;
-    e.sidecarBlocked = false; // set below if the file can't be touched safely
-    dropLutCache(state_); // a LUT file may have changed since the last picture was open
-
-    const std::filesystem::path sidecar = sidecarPath(e.imagePath);
-
-    // setStatus cuts a message at 110 characters, so the part that matters
-    // comes first.
-    const auto blocked = [&](const std::string &why) {
-      e.sidecarBlocked = true;
-      ui_.setStatus("Changes won't be saved: saved edits unreadable (" + why + ")",
-                true);
-    };
-    const auto unusable = [&](const std::string &why) {
-      if (backUpIgnoredSidecar(sidecar))
-        ui_.setStatus("Ignored saved edits: " + why + " (old file kept as .bak)",
-                  true);
-      else
-        blocked("can't back up the old file");
-    };
-
-    std::string text, why;
-    switch (readSidecarFile(e.imagePath, &text, &why)) {
-    case SidecarRead::Absent:
-      return;                // no saved edits: the normal case
-    case SidecarRead::Empty: // an empty file holds nothing to lose
-      ui_.setStatus("Ignored saved edits: the file is empty", true);
-      return;
-    case SidecarRead::TooBig:
-    case SidecarRead::Unreadable:
-      blocked(why);
-      return;
-    case SidecarRead::Ok:
-      break;
-    }
-    // The reader has closed the file, so the backup below can copy it.
-    SidecarHead head;
-    switch (sidecarCheckText(text, e.original->width, e.original->height,
-                             &head)) {
-    case SidecarCheck::Ok:
-      break;
-    case SidecarCheck::Unparsable:
-      unusable(head.parseError.empty() ? std::string("unreadable")
-                                       : head.parseError);
-      return;
-    case SidecarCheck::Newer:
-      unusable("made by a newer Literoom");
-      return;
-    case SidecarCheck::NoSize:
-    case SidecarCheck::SizeChanged:
-      unusable("the picture's size has changed");
-      return;
-    }
-    const mj::Json &root = head.root;
-    const mj::Json *edits = root.find("edits");
-    if (!edits || !e.adjust.loadJson(*edits)) {
-      unusable("unreadable");
-      return;
-    }
-    e.sidecarSaved = e.adjust.version();
-    e.meta = sidecarMetaFromRoot(root);
-    e.snapshots = sidecarSnapshotsFromJson(root.find("snapshots"),
-                                           e.original->width, e.original->height);
-    if (edits->dump() != sidecarNeutralEditsDump()) // a rating alone isn't "edits"
-      ui_.setStatus("Restored saved edits", false);
-  }
-
-  // Writes the sidecar for the open picture. On failure (read-only folder...)
-  // the status bar says so; the change still counts as "seen" so a failing disk
-  // isn't retried every frame, only on the next edit.
-  void saveSidecar() {
-    EditorState &e = state_.editor;
-    if (!e.original || e.imagePath.empty())
-      return;
-    const bool editsChanged = e.adjust.version() != e.sidecarSaved;
-    e.sidecarSaved = e.adjust.version();
-    e.metaDirty = false;
-    e.snapshotsDirty = false;
-
-    // The file is there but loadSidecar could not read it, so what it holds is
-    // unknown: writing now would replace it with this picture's (possibly empty)
-    // edits. Same policy as a failing disk: the change counts as "seen", and the
-    // bar says why.
-    if (e.sidecarBlocked) {
-      ui_.setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
-                true);
-      return;
-    }
-
-    const std::string text = sidecarFileText(
-        baseName(vcImageOf(e.imagePath)), e.original->width, e.original->height,
-        e.adjust.latestToJson(), e.meta, e.snapshots);
-
-    std::string renameErr;
-    switch (writeBytesAtomic(sidecarPath(e.imagePath), text.data(), text.size(),
-                             &renameErr)) {
-    case AtomicWrite::Ok:
-      if (editsChanged)
-        library_.markEdited(e.imagePath); // the strip's "has edits" dot (a rating
-                                          // alone doesn't set it)
-      break;
-    case AtomicWrite::WriteFailed:
-      ui_.setStatus("Couldn't save edits next to " + pictureLabel(e.imagePath),
-                true);
-      break;
-    case AtomicWrite::RenameFailed:
-      ui_.setStatus("Couldn't save edits: " + renameErr, true);
-      break;
-    }
-  }
-
-  // Saves now if anything changed since the last save / load.
-  void flushSidecar() {
-    const EditorState &e = state_.editor;
-    if (e.original && (e.adjust.version() != e.sidecarSaved || e.metaDirty ||
-                       e.snapshotsDirty))
-      saveSidecar();
-  }
-
-  // Per frame: saves a finished change, but not while the mouse is still
-  // dragging a slider or a mask (that would write on every frame).
-  void autosaveSidecar() {
-    const EditorState &e = state_.editor;
-    if (!e.original || (e.adjust.version() == e.sidecarSaved && !e.metaDirty &&
-                        !e.snapshotsDirty))
-      return;
-    if (e.dragging || e.mask.drag != MaskUi::Drag::None)
-      return;
-    saveSidecar();
-  }
-
-  // ---------------- Info about the open file ----------------
-
-  // The open picture's camera data for the Info pane (make, model, lens, ISO,
-  // shutter, ...), read from the file once per opened picture: the first time
-  // the pane asks after imageSerial changed. It reads the first 256 KiB of the
-  // file on the UI thread, which is a fraction of a millisecond; nothing here
-  // touches the render pipeline. A picture with no readable camera data (a PNG,
-  // a JPEG without EXIF) gives an empty PhotoInfo.
-  const exif::PhotoInfo &currentPhotoInfo() {
-    EditorState &e = state_.editor;
-    if (e.photoInfoSerial != e.imageSerial) {
-      e.photoInfoSerial = e.imageSerial;
-      e.photoInfo = exif::PhotoInfo{};
-      if (!e.imagePath.empty())
-        photoInfoOf(e.imagePath, &e.photoInfo);
-    }
-    return e.photoInfo;
-  }
-
-  // What the open file says its color space is, for the Info pane and the status
-  // bar: read once per opened picture, like currentPhotoInfo (a PNG's color
-  // chunks, or a JPEG's ICC profile). The editor converts nothing: it edits the
-  // file's numbers as they are and carries the tag into PNG exports.
-  const color_tag::ColorTag &currentColorTag() {
-    EditorState &e = state_.editor;
-    if (e.colorTagSerial != e.imageSerial) {
-      e.colorTagSerial = e.imageSerial;
-      e.colorTag = color_tag::ColorTag{};
-      if (!e.imagePath.empty())
-        e.colorTag = color_tag::colorTagOf(vcImageOf(e.imagePath));
-    }
-    return e.colorTag;
-  }
-
-  // The status-bar notice for the file just opened: what it says its color space
-  // is, for every file (sRGB, untagged, or something else). A picture tagged as
-  // something other than sRGB also gets the reminder that nothing is converted.
-  // Short on purpose: setStatus cuts a message at 110 characters, so the part
-  // that matters comes first and the rest is brief.
-  void announceColorTag() {
-    const color_tag::ColorTag &tag = currentColorTag();
-    if (tag.text.empty())
-      return; // the file could not be read
-    ui_.setStatus("Color: " + tag.text +
-                  (tag.srgb ? std::string()
-                            : std::string(". Shown as sRGB, not converted")),
-              false);
-  }
-
 private:
-  // Sets the zoom from a device-pixel zoom (1.0 = 100%, pixel-exact) and derives
-  // the logical scale everything else uses. Does not mark dirty.
-  void applyZoomDev(float zoomDev) {
-    EditorState &e = state_.editor;
-    e.zoomDev = std::clamp(zoomDev, kZoomMin, kZoomMax);
-    e.zoom = e.zoomDev / e.dpr;
-  }
-
   State &state_;
   Workers &workers_;
   LibraryController &library_;
   UiController &ui_;
-
-  // "+3", "0", "-12": a slider value as the status line shows it.
-  static std::string signedInt(float v) {
-    const int i = static_cast<int>(std::lround(v));
-    return (i > 0 ? "+" : "") + std::to_string(i);
-  }
-
-  // The render code's way of saying "the histogram is out of date"; the rebuild
-  // is UiController::recomputeIfStale().
-  void markHistogramStale() { state_.ui.analysis.histStale = true; }
-
-  // Swaps in the finished full-resolution render: it replaces the stand-in.
-  void adoptFullRender(RenderWorker::Result &&r) {
-    state_.editor.image = std::move(r.image);
-    state_.editor.previewImage.reset();
-    markHistogramStale();
-    state_.editor.invalidate();
-  }
-
-  // Swaps in every field of a finished geometry rebuild together, so the
-  // picture, its document size and the crop selection never show a combination
-  // that belonged to two different requests.
-  void adoptGeometryBundle(GeometryWorker::Result &&r) {
-    EditorState &e = state_.editor;
-    GeometryBundle &b = r.bundle;
-    e.oriented = std::move(b.oriented);
-    e.orientedFor = b.orientedFor;
-    e.orientedPreview = std::move(b.orientedPreview);
-    e.rotated = std::move(b.rotated);
-    e.rotatedAngle = b.rotatedAngle;
-    e.rotatedExpand = b.rotatedExpand;
-    e.source = std::move(b.source);
-    e.sourceCrop = b.sourceCrop;
-    e.previewBase = std::move(b.previewBase);
-    e.image = std::move(b.image);
-    e.previewImage.reset(); // the real thing replaces any stand-in
-    e.previewDocW = e.previewDocH = 0.0f;
-    resetCropSelection(); // the crop UI must match the new source's size
-    markHistogramStale();
-    ui_.clearStatus(); // the "Applying changes..." message is no longer true
-    if (e.colorNoticePending) {
-      e.colorNoticePending = false;
-      announceColorTag(); // a freshly opened picture's notice, wiped by the
-                          // line above
-    }
-    e.invalidate();
-  }
-
-  // "Snapshot 1", "Snapshot 2", ...: the first one no snapshot already uses.
-  std::string nextSnapshotName() const {
-    for (size_t n = 1; n <= kMaxSnapshots + 1; ++n) {
-      const std::string cand = "Snapshot " + std::to_string(n);
-      bool used = false;
-      for (const NamedSnapshot &s : state_.editor.snapshots)
-        used = used || s.name == cand;
-      if (!used)
-        return cand;
-    }
-    return "Snapshot";
-  }
+  Viewport &viewport_; // adoptDecoded resets the zoom through it
+  SidecarSession &sidecar_; // adoptDecoded flushes / loads; pump autosaves
+  PhotoRecord &photo_;      // adoptDecoded announces the colour tag; pump collects Sync Settings batches
+  PictureChain &chain_;     // every edit ends in chain_.refreshImage(); open builds the stages
 };

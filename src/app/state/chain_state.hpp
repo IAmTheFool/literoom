@@ -1,0 +1,94 @@
+// app/state/chain_state.hpp: the picture's pixels, stage by stage
+// (`state.editor.chain`)
+//
+// original -> oriented -> rotated -> source -> image, plus the cheaper path the
+// canvas takes while a slider is being dragged. Everything here is DERIVED: each
+// stage is rebuilt from the one before it and from `adjust` (the edits, which are
+// not part of this struct), by the same functions the render uses. Nothing in it
+// is saved; it is rebuilt when a picture is opened.
+#pragma once
+
+#include <memory> // shared_ptr, weak_ptr
+
+#include "liteui.hpp" // CanvasImage
+
+#include "engine/core/geometry.hpp" // Orient, CropRect
+#include "engine/core/image16.hpp"  // Image16
+
+#include "app/constants/layout.hpp" // kPlaceholderW/H
+
+struct ChainState {
+  // ONE picture chain, all Image16 (16 bits per channel, RGBA, straight alpha).
+  // A 16-bit PNG keeps its full precision; any other file is widened exactly
+  // when it is opened (v * 257), so an 8-bit file loses nothing and costs twice
+  // the memory of its bytes. Every stage is built once, by the same functions,
+  // and every tool measures the same pictures the render starts from. Only
+  // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
+  std::shared_ptr<Image16> original; // untouched decoded pixels; null
+                                     // until something is opened
+  std::shared_ptr<Image16> oriented; // original rotated/flipped per
+                                     // adjust.orient() (== original if
+                                     // none); crops are measured on this
+  Orient orientedFor;                // the orientation `oriented` has
+  std::shared_ptr<Image16>
+      orientedPreview;                // `oriented` downsampled for
+                                      // live angle drags (null if small)
+  std::shared_ptr<Image16> rotated;   // oriented, straightened by the
+                                      // angle (== oriented at 0 degrees);
+                                      // crops are measured on this
+  float rotatedAngle = 0.0f;          // the angle `rotated` was built with
+  bool rotatedExpand = false;         // ...and its corner mode
+  std::shared_ptr<Image16> source;    // rotated with the committed crop
+                                      // applied (== rotated if none) -
+                                      // what adjustments are run on
+  CropRect sourceCrop;                // the crop `source` was built with
+  // The "Before" picture: `source` as the 8-bit picture the canvas can draw
+  // (the nearest byte of every sample), made on first use and dropped when
+  // `source` changes. Only the Before / Split views and the pixel readout
+  // under them need it; Viewport::refreshBeforeView() keeps it in step
+  // (the prepare stage of pumpFrame), the canvas painter only reads it.
+  std::shared_ptr<CanvasImage> beforeView;
+  std::weak_ptr<Image16> beforeViewOf; // the `source` beforeView was made from
+  std::shared_ptr<CanvasImage> image;  // source + adjustments applied -
+                                       // this is what's drawn and exported
+
+  // Set by a slider drag (many events per second while held). The actual
+  // pixel recompute is deferred until the next poll (ui.setPollHandler runs
+  // pumpFrame()) - which happens at most once per rendered frame - instead of
+  // running once per drag event, so a flurry of mouse-move events between two
+  // frames only costs one recompute, not one per event.
+  bool adjustDirty = false;
+
+  // Interactive-preview path for large images. While a slider is being
+  // dragged, adjustments are applied to `previewBase` (`source`
+  // box-downsampled to roughly kPreviewMaxEdge on its long side) instead
+  // of the full-resolution original, and the result (`previewImage`) is
+  // drawn stretched to the document's full size. One full-resolution
+  // recompute runs when the drag ends (pointer up / cancel). `previewBase` is
+  // null for images already small enough that a preview wouldn't be
+  // cheaper, in which case dragging just uses the full-resolution path.
+  std::shared_ptr<Image16> previewBase;
+  std::shared_ptr<CanvasImage> previewImage;
+  bool dragging = false;
+
+  // While an angle drag shows its low-res preview, the picture's size is
+  // changing every frame but `image` (full-res) isn't rebuilt until the drag
+  // ends - so the document size comes from these overrides instead.
+  float previewDocW = 0.0f, previewDocH = 0.0f;
+  bool dragIsAngle = false; // the drag in progress is the angle slider
+
+  bool previewDocActive() const {
+    return dragging && previewImage && previewDocW > 0.0f;
+  }
+  // The size of the picture as the canvas and every tool measure it.
+  float docWidth() const {
+    if (previewDocActive())
+      return previewDocW;
+    return image ? static_cast<float>(image->width) : kPlaceholderW;
+  }
+  float docHeight() const {
+    if (previewDocActive())
+      return previewDocH;
+    return image ? static_cast<float>(image->height) : kPlaceholderH;
+  }
+};

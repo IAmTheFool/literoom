@@ -28,7 +28,7 @@ inline View buildHistoryPane(App &app) {
 
   Text historyHint;
   historyHint.label = std::function<std::string()>([&app]() -> std::string {
-    return app.state.editor.image
+    return app.state.editor.chain.image
                ? "Click a step to go back to it. Dimmed steps are ahead of "
                  "you: a new edit discards them."
                : "Open an image to see its edit history.";

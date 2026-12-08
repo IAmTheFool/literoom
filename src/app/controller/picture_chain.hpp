@@ -1,0 +1,335 @@
+// app/controller/picture_chain.hpp: the picture pipeline of the open picture
+//
+// Builds and rebuilds `state.editor.chain`: original -> oriented -> rotated ->
+// source -> image, plus the cheap preview the canvas shows while a slider is being
+// dragged. Everything in it is derived from the edits (`state.editor.adjust`) by the
+// engine's functions (orientImage, rotateArbitrary, cropImage, renderAdjusted);
+// this class decides WHICH stages to rebuild, whether to do it now or on a worker,
+// and what is shown meanwhile.
+//
+//   refreshImage      the one call every edit ends with: rebuild what the edits changed
+//   syncSource        the geometry stages (orient / straighten / crop), also on open
+//   beginDrag/endDrag enter and leave the low-resolution preview path of a drag
+//   refreshIfPending  what pump() does with a deferred change (adjustDirty)
+//   collect*          adopt a finished render / geometry rebuild from its worker
+//   geometryDirty/Busy  the stages lag the edits / a rebuild is running
+//
+// A rebuilt picture changes what other parts measure against, so adopting one also
+// resets the crop selection (CropController) and, for a freshly opened picture,
+// re-announces its colour tag (PhotoRecord). Both are leaves: neither depends on this
+// class, so there is no cycle.
+//
+// Who calls it: EditorController (open, pump, history, rotate, apply crop, snapshot
+// restore), MaskController and LookController (they refresh and drag-preview the
+// picture they edit), PickerTools (waits out a geometry job) and the panes (dimming
+// buttons while one runs).
+//
+// Thread model: UI thread only, like `state`; the workers it submits to run the
+// engine's pure functions and hand a result back through collect().
+#pragma once
+
+#include <exception> // std::exception
+#include <memory>    // std::shared_ptr
+#include <string>    // std::string
+#include <utility>   // std::move
+
+#include "engine/core/geometry.hpp"        // Orient, CropRect, Dims, rotatedDims
+#include "engine/core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
+                                           // cropImage, makePreviewBase
+#include "engine/render/render.hpp"        // renderAdjusted
+#include "engine/workers/geometry_job.hpp" // GeometryJob, GeometryBundle, GeometryWorker
+#include "engine/workers/render_job.hpp"   // RenderJob, RenderWorker
+
+#include "app/controller/crop_controller.hpp"  // CropController::resetSelection
+#include "app/controller/photo_record.hpp"     // PhotoRecord::announceColorTag
+#include "app/controller/ui_controller.hpp"    // UiController::setStatus, clearStatus
+#include "app/services/lut_queries.hpp"        // resolveCurrentLut
+#include "app/services/workers.hpp"            // Workers
+#include "app/state/state.hpp"                 // State
+
+class PictureChain {
+public:
+  PictureChain(State &state, Workers &workers, UiController &ui, CropController &crop,
+               PhotoRecord &photo)
+      : state_(state), workers_(workers), ui_(ui), crop_(crop), photo_(photo) {}
+
+  // ---------------- Queries ----------------
+
+  // True when the committed orientation / angle / corner mode / crop has not
+  // been built into oriented / rotated / source yet. Mirrors syncSource's own
+  // checks as a read-only predicate. It also folds in "a geometry job is
+  // already running": checking both directly, rather than relying on the
+  // invariant that one implies the other, means a bug elsewhere costs one
+  // wasted resubmit instead of adopting a stale in-flight job.
+  bool geometryDirty() const {
+    const EditorState &e = state_.editor;
+    if (workers_.geometry.outstanding())
+      return true;
+    if (!e.chain.oriented || !e.chain.rotated)
+      return true;
+    const Orient orient = e.adjust.orient();
+    const float angle = e.adjust.angle();
+    const bool expand = e.adjust.expand();
+    if (orient != e.chain.orientedFor)
+      return true;
+    if (angle != e.chain.rotatedAngle)
+      return true;
+    if (angle != 0.0f && expand != e.chain.rotatedExpand)
+      return true;
+    return e.adjust.crop() != e.chain.sourceCrop;
+  }
+
+  // A crop / rotate / flip / straighten rebuild is still running. Until it
+  // lands, rotated / source / the crop selection describe the PREVIOUS
+  // geometry while `adjust` already holds the new one, so any edit that
+  // measures against them (a second rotate, Apply Crop, the white-balance
+  // picker) would compute from stale sizes. Those are ignored while this is
+  // true; their buttons are dimmed to match.
+  bool geometryBusy() const { return workers_.geometry.outstanding(); }
+
+  // ---------------- Drag: preview path ----------------
+
+  // A drag starts (or continues) on the preview path. A full-resolution render
+  // still in flight would be for values the drag is about to change, so drop it.
+  void beginDrag(bool isAngle) {
+    if (!state_.editor.chain.dragging)
+      workers_.render.invalidate();
+    state_.editor.chain.dragging = true; // recompute + paint switch to the preview path
+    state_.editor.chain.dragIsAngle = isAngle;
+  }
+
+  // The drag ended: leave the preview path and ask for one full-resolution
+  // render (deferred to the next pump(), like any other adjustment change).
+  // The caller ends its own edit first (adjust.endCurveEdit() etc.).
+  void endDrag() {
+    if (!state_.editor.chain.dragging)
+      return;
+    state_.editor.chain.dragging = false;
+    state_.editor.chain.dragIsAngle = false;
+    state_.editor.chain.adjustDirty = true;
+  }
+
+  // ---------------- Pipeline: the shown picture ----------------
+
+  // Rebuilds `image` (what is drawn and exported) from the untouched `source`
+  // using the current adjustment values. Call it after every change to `adjust`
+  // that is not a drag: undo, redo, a crop, a rotation, a new picture.
+  //
+  // Two paths:
+  //  * Deferred (adjustment-only changes on a picture with a preview base):
+  //    render the cheap preview now so the picture updates at once, and let the
+  //    render worker produce the full-resolution `image` in the background.
+  //    The canvas keeps showing the preview (showPreview(state_, workers_)) until it arrives.
+  //  * Synchronous (everything else): small pictures, where the pass is faster
+  //    than the hand-off, and any change that alters the picture's geometry,
+  //    because then source, image, the document size and the crop selection
+  //    must all change together. Orient / straighten / crop of a LARGE picture
+  //    go to the geometry worker instead of blocking here.
+  void refreshImage() {
+    EditorState &e = state_.editor;
+    if (!e.chain.original)
+      return;
+    ui_.clearStatus(); // the image is about to change: an old message is stale
+    e.photo.colorNoticePending = false;
+    workers_.render.invalidate(); // whatever was in flight is now out of date
+
+    // submit() replaces whatever is in flight, so this is safe to call every
+    // time (geometryDirty() already folds in "a job is running").
+    if (isLargeImage(*e.chain.original) && geometryDirty()) {
+      submitGeometryJob();
+      return; // keep showing the current picture until the bundle lands
+    }
+
+    const std::shared_ptr<Image16> sourceBefore = e.chain.source;
+    syncSource(false); // picks up a crop change from apply / undo / redo
+    const bool sourceChanged = e.chain.source != sourceBefore;
+    const bool canDefer = e.chain.previewBase && !sourceChanged && e.chain.image &&
+                          e.chain.image->width == e.chain.source->width &&
+                          e.chain.image->height == e.chain.source->height;
+    if (canDefer) {
+      refreshPreview(); // cheap stand-in, shown immediately
+      workers_.render.submit(
+          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable())});
+      return;
+    }
+    e.chain.image = renderAdjusted(e.adjust, *e.chain.source, lutTable());
+    e.chain.previewImage.reset(); // superseded by the full-resolution result
+    e.chain.previewDocW = e.chain.previewDocH = 0.0f;
+    markHistogramStale();
+    e.invalidate();
+  }
+
+  // The table of the picture's LUT for a render being built right now. Never reads a file: while
+  // the LUT is still being loaded this is null (the picture renders without it) and pump() renders
+  // again when it arrives. See resolveCurrentLut.
+  std::shared_ptr<const Lut3D> lutTable() {
+    return resolveCurrentLut(state_, workers_).table;
+  }
+
+  // Like refreshImage(), but on the small preview. Only touches previewImage:
+  // `image` (and so the document size, export and the info labels) is left
+  // alone until the drag ends.
+  void refreshPreview() {
+    EditorState &e = state_.editor;
+    if (!e.chain.previewBase)
+      return;
+    e.chain.previewImage = renderAdjusted(e.adjust, *e.chain.previewBase, lutTable());
+    markHistogramStale();
+    e.invalidate();
+  }
+
+  // Interactive path for an angle drag on a large picture: turns the small
+  // `orientedPreview` instead of the full-resolution one, drawn stretched to the
+  // size the full-resolution result will have (previewDocW / H). The
+  // full-resolution turn runs once, when the drag ends.
+  void refreshAnglePreview() {
+    EditorState &e = state_.editor;
+    if (!e.chain.orientedPreview || !e.chain.oriented)
+      return;
+    const float a = e.adjust.angle();
+    const bool ex = e.adjust.expand();
+    auto turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
+    e.chain.previewImage = renderAdjusted(e.adjust, *turned, lutTable());
+    markHistogramStale();
+    const Dims d = rotatedDims(e.chain.oriented->width, e.chain.oriented->height, a, ex);
+    e.chain.previewDocW = static_cast<float>(d.w);
+    e.chain.previewDocH = static_cast<float>(d.h);
+    e.invalidate();
+  }
+
+  // Non-blocking; polled once per frame from pump().
+  void collectFullRender() {
+    try {
+      if (auto r = workers_.render.collect())
+        adoptFullRender(std::move(*r));
+    } catch (const std::exception &ex) {
+      ui_.setStatus(std::string("Render failed: ") + ex.what(), /*isError=*/true);
+    }
+  }
+
+  // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
+
+  void submitGeometryJob() {
+    const EditorState &e = state_.editor;
+    workers_.geometry.submit(GeometryJob{
+        e.chain.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
+        e.adjust.crop(), e.adjust.buildRenderParams(lutTable())});
+    ui_.setStatus("Applying changes...", /*isError=*/false);
+  }
+
+  // Non-blocking; polled once per frame from pump().
+  void collectGeometryJob() {
+    try {
+      if (auto r = workers_.geometry.collect())
+        adoptGeometryBundle(std::move(*r));
+    } catch (const std::exception &ex) {
+      ui_.setStatus(std::string("Rebuild failed: ") + ex.what(), /*isError=*/true);
+    }
+  }
+
+  // Rebuilds oriented / source (and the preview base derived from it) when the
+  // committed crop or orientation no longer matches what they were built with:
+  // after applying or removing a crop, a rotate / flip / straighten, an
+  // undo / redo across any of them, or (force) when a new picture is opened.
+  // Also re-seeds the crop selection, since the picture it is measured against
+  // just changed size.
+  void syncSource(bool force) {
+    EditorState &e = state_.editor;
+    if (!e.chain.original)
+      return;
+    const CropRect crop = e.adjust.crop();
+    const Orient orient = e.adjust.orient();
+    const float angle = e.adjust.angle();
+    const bool expand = e.adjust.expand();
+
+    const bool orientChanged = force || !e.chain.oriented || orient != e.chain.orientedFor;
+    // The corner mode only matters while there is an angle to straighten.
+    const bool rotateChanged = orientChanged || !e.chain.rotated ||
+                               angle != e.chain.rotatedAngle ||
+                               (angle != 0.0f && expand != e.chain.rotatedExpand);
+    if (!force && e.chain.source && !rotateChanged && crop == e.chain.sourceCrop)
+      return;
+
+    if (orientChanged) {
+      e.chain.oriented = orientImage(e.chain.original, orient);
+      e.chain.orientedFor = orient;
+      e.chain.orientedPreview = makePreviewBase(*e.chain.oriented);
+    }
+    if (rotateChanged) {
+      e.chain.rotated = angle == 0.0f ? e.chain.oriented
+                                : rotateArbitrary(*e.chain.oriented, angle, expand);
+      e.chain.rotatedAngle = angle;
+      e.chain.rotatedExpand = expand;
+    }
+    e.chain.sourceCrop = crop;
+    e.chain.source = crop.empty() ? e.chain.rotated : cropImage(*e.chain.rotated, crop);
+    e.chain.previewBase = makePreviewBase(*e.chain.source);
+    e.chain.previewImage.reset();
+    crop_.resetSelection();
+  }
+
+  // What pump() does with a deferred change (`adjustDirty`, set by a slider move or
+  // adjustChanged()): recompute exactly once per pending change, on the cheapest path
+  // that is right: the angle preview, the slider preview, or the full-resolution
+  // picture.
+  void refreshIfPending() {
+    EditorState &e = state_.editor;
+    if (!e.chain.adjustDirty)
+      return;
+    e.chain.adjustDirty = false;
+    if (e.chain.dragging && e.chain.dragIsAngle && e.chain.orientedPreview)
+      refreshAnglePreview(); // cheap: turns the small preview, mid-drag
+    else if (e.chain.dragging && !e.chain.dragIsAngle && e.chain.previewBase)
+      refreshPreview(); // cheap: small image, mid-drag
+    else
+      refreshImage(); // full-res: rebuilds e.image
+  }
+
+private:
+  State &state_;
+  Workers &workers_;
+  UiController &ui_;
+  CropController &crop_;
+  PhotoRecord &photo_;
+
+  // The render code's way of saying "the histogram is out of date"; the rebuild
+  // is UiController::recomputeIfStale().
+  void markHistogramStale() { state_.ui.analysis.histStale = true; }
+
+  // Swaps in the finished full-resolution render: it replaces the stand-in.
+  void adoptFullRender(RenderWorker::Result &&r) {
+    state_.editor.chain.image = std::move(r.image);
+    state_.editor.chain.previewImage.reset();
+    markHistogramStale();
+    state_.editor.invalidate();
+  }
+
+  // Swaps in every field of a finished geometry rebuild together, so the
+  // picture, its document size and the crop selection never show a combination
+  // that belonged to two different requests.
+  void adoptGeometryBundle(GeometryWorker::Result &&r) {
+    EditorState &e = state_.editor;
+    GeometryBundle &b = r.bundle;
+    e.chain.oriented = std::move(b.oriented);
+    e.chain.orientedFor = b.orientedFor;
+    e.chain.orientedPreview = std::move(b.orientedPreview);
+    e.chain.rotated = std::move(b.rotated);
+    e.chain.rotatedAngle = b.rotatedAngle;
+    e.chain.rotatedExpand = b.rotatedExpand;
+    e.chain.source = std::move(b.source);
+    e.chain.sourceCrop = b.sourceCrop;
+    e.chain.previewBase = std::move(b.previewBase);
+    e.chain.image = std::move(b.image);
+    e.chain.previewImage.reset(); // the real thing replaces any stand-in
+    e.chain.previewDocW = e.chain.previewDocH = 0.0f;
+    crop_.resetSelection(); // the crop UI must match the new source's size
+    markHistogramStale();
+    ui_.clearStatus(); // the "Applying changes..." message is no longer true
+    if (e.photo.colorNoticePending) {
+      e.photo.colorNoticePending = false;
+      photo_.announceColorTag(); // a freshly opened picture's notice, wiped by the
+                          // line above
+    }
+    e.invalidate();
+  }
+};

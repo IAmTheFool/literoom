@@ -60,7 +60,7 @@ inline std::shared_ptr<Image16> makeLumTintBase(const std::shared_ptr<Image16> &
 // The same picture for a caller that is not painting (the colour picker): the
 // memo when it is current, else computed afresh and not kept.
 inline std::shared_ptr<Image16> lumTintBaseOf(const State &state) {
-  const std::shared_ptr<Image16> src = state.editor.source;
+  const std::shared_ptr<Image16> src = state.editor.chain.source;
   if (!src || src->width <= 0 || src->height <= 0)
     return nullptr;
   const MaskUi &u = state.editor.mask;

@@ -30,14 +30,14 @@ inline View buildStatusBar(App &app) {
 
   Text statusLeft;
   statusLeft.label = std::function<std::string()>([&app] {
-    std::string s = app.state.editor.image
+    std::string s = app.state.editor.chain.image
                         ? pictureLabel(app.state.editor.imagePath) + "  —  " +
-                              std::to_string(app.state.editor.image->width) + " x " +
-                              std::to_string(app.state.editor.image->height) + " px"
+                              std::to_string(app.state.editor.chain.image->width) + " x " +
+                              std::to_string(app.state.editor.chain.image->height) + " px"
                         : std::string("No image open");
-    if (app.state.editor.image && app.state.editor.compare == CompareMode::Before)
+    if (app.state.editor.chain.image && app.state.editor.view.compare == CompareMode::Before)
       s += "     •     Before (press \\ to return)";
-    else if (app.state.editor.image && app.state.editor.compare == CompareMode::Split)
+    else if (app.state.editor.chain.image && app.state.editor.view.compare == CompareMode::Split)
       s += "     •     Before | After (Y to close, drag to move the line)";
     if (!app.state.ui.statusMsg.empty())
       s += "     •     " + app.state.ui.statusMsg;
@@ -109,12 +109,12 @@ inline View buildStatusBar(App &app) {
 
   zoomControls.addChild(
       statusGlyphBtn("-", [&app] {
-        app.controller.editor.setZoom(app.state.editor.zoomDev / kZoomStep);
+        app.controller.viewport.setZoom(app.state.editor.view.zoomDev / kZoomStep);
       }));
 
   Text zoomLabel;
   zoomLabel.label = [&app] {
-    return std::to_string(static_cast<int>(app.state.editor.zoomDev * 100.0f + 0.5f)) +
+    return std::to_string(static_cast<int>(app.state.editor.view.zoomDev * 100.0f + 0.5f)) +
            "%";
   };
   zoomLabel.fontSize = 12.0f;
@@ -124,7 +124,7 @@ inline View buildStatusBar(App &app) {
 
   zoomControls.addChild(
       statusGlyphBtn("+", [&app] {
-        app.controller.editor.setZoom(app.state.editor.zoomDev * kZoomStep);
+        app.controller.viewport.setZoom(app.state.editor.view.zoomDev * kZoomStep);
       }));
 
   View zoomResetSpacer;
@@ -137,7 +137,7 @@ inline View buildStatusBar(App &app) {
   zoomResetBtn.style.hoverColor = kColorStatusHover;
   zoomResetBtn.style.borderRadius = 3.0f;
   zoomResetBtn.style.padding = EdgeInsets{2, 6, 2, 6};
-  zoomResetBtn.onClick = [&app] { app.controller.editor.setZoom(1.0f); };
+  zoomResetBtn.onClick = [&app] { app.controller.viewport.setZoom(1.0f); };
   {
     Text t;
     t.label = std::string("100%");

@@ -46,7 +46,7 @@ enum {
 // body. The four handles sit on the rotated axes at the ellipse outline.
 inline int maskHit(const State &state, const RadialShape &r, float px, float py, bool handles) {
   const MaskGeom g = radialGeom(state, r);
-  const float tol = kMaskHitPx / state.editor.zoom;
+  const float tol = kMaskHitPx / state.editor.view.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
     const float hy[2] = {g.cy + g.rx * g.s, g.cy - g.rx * g.s};
@@ -96,7 +96,7 @@ inline LinGeom linearGeom(const State &state, const LinearShape &l) {
 // body is the band between the lines.
 inline int linearHit(const State &state, const LinearShape &l, float px, float py, bool handles) {
   const LinGeom g = linearGeom(state, l);
-  const float tol = kMaskHitPx / state.editor.zoom;
+  const float tol = kMaskHitPx / state.editor.view.zoom;
   if (handles) {
     if (std::hypot(px - g.ex(), py - g.ey()) <= tol)
       return kMaskHitLinEnd;
@@ -127,7 +127,7 @@ inline MaskGeom rectGeom(const State &state, const RectShape &r) {
 // Handles (selected part only) win over the body, which is the rectangle.
 inline int rectHit(const State &state, const RectShape &r, float px, float py, bool handles) {
   const MaskGeom g = rectGeom(state, r);
-  const float tol = kMaskHitPx / state.editor.zoom;
+  const float tol = kMaskHitPx / state.editor.view.zoom;
   if (handles) {
     const float hx[2] = {g.cx + g.rx * g.c, g.cx - g.rx * g.c};
     const float hy[2] = {g.cy + g.rx * g.s, g.cy - g.rx * g.s};
@@ -153,7 +153,7 @@ inline bool brushPinHit(const State &state, const BrushShape &b, float px, float
   if (b.strokes.empty() || b.strokes.front().pts.empty())
     return false;
   const BrushPt &p = b.strokes.front().pts.front();
-  const float tol = kMaskHitPx / state.editor.zoom;
+  const float tol = kMaskHitPx / state.editor.view.zoom;
   return std::hypot(px - p.x * state.editor.docWidth(),
                     py - p.y * state.editor.docHeight()) <= tol;
 }

@@ -210,10 +210,10 @@ static void testLutPane(App &app)
   const auto pic = makePicture(300, 200);
   app.state.editor.adjust.reset();
   app.state.editor.adjust.setOriginalSize(300, 200);
-  app.state.editor.original = pic;
-  app.state.editor.source = pic;
-  app.state.editor.previewBase = nullptr;
-  app.state.editor.dragging = false;
+  app.state.editor.chain.original = pic;
+  app.state.editor.chain.source = pic;
+  app.state.editor.chain.previewBase = nullptr;
+  app.state.editor.chain.dragging = false;
   app.state.ui.activeActivity = kLutsActivity;
   app.state.lut.loaded = false;
 
@@ -254,16 +254,16 @@ static void testLutPane(App &app)
   CHECK(app.state.editor.adjust.lut().name == "B warm" && app.state.editor.adjust.lut().hash == fileHash(b->entry.path));
   CHECK(app.state.editor.adjust.get(AdjId::LutAmount) == 100.0f && acquireLut(app.state.editor.adjust.lut()).status == LutStatus::Ok);
   CHECK(app.state.ui.statusMsg == "Applied LUT: B warm" && !app.state.ui.statusIsError);
-  CHECK(app.state.editor.adjustDirty && app.state.editor.damage->take().any); // the render and the repaint are asked for
+  CHECK(app.state.editor.chain.adjustDirty && app.state.editor.damage->take().any); // the render and the repaint are asked for
   CHECK(lutCurrentText(app.state) == "LUT: B warm");
   CHECK(resolveNow(app).table != nullptr);
   app.controller.look.pollLutPreviews(); // the LUTs pane's own change does not make the previews stale
   CHECK(app.state.lut.serial == serial0);
 
   // The very same LUT again: nothing happens.
-  app.state.editor.adjustDirty = false;
+  app.state.editor.chain.adjustDirty = false;
   app.controller.look.applyLutRow(indexOf(app.state, "B warm"));
-  CHECK(app.state.ui.statusMsg == "Already using the LUT B warm" && !app.state.editor.adjustDirty);
+  CHECK(app.state.ui.statusMsg == "Already using the LUT B warm" && !app.state.editor.chain.adjustDirty);
   // A broken row can't be applied, and says why.
   app.controller.look.applyLutRow(indexOf(app.state, "D broken"));
   CHECK(app.state.ui.statusIsError && app.state.ui.statusMsg.rfind("Can't use D broken: ", 0) == 0 &&
@@ -279,9 +279,9 @@ static void testLutPane(App &app)
   }
   // Out-of-range rows and a busy drag are ignored.
   app.controller.look.applyLutRow(1000);
-  app.state.editor.dragging = true;
+  app.state.editor.chain.dragging = true;
   app.controller.look.applyLutRow(indexOf(app.state, "A invert"));
-  app.state.editor.dragging = false;
+  app.state.editor.chain.dragging = false;
   CHECK(app.state.editor.adjust.lut().name == "B warm");
 
   // Another LUT replaces it, keeping the amount the user had set.
@@ -293,10 +293,10 @@ static void testLutPane(App &app)
 
   // ---- an edit made elsewhere makes the previews stale ----
   app.state.editor.adjust.set(AdjId::Exposure, 15.0f);
-  app.state.editor.dragging = true; // ...but not in the middle of a drag
+  app.state.editor.chain.dragging = true; // ...but not in the middle of a drag
   app.controller.look.pollLutPreviews();
   CHECK(app.state.lut.serial == serial0);
-  app.state.editor.dragging = false;
+  app.state.editor.chain.dragging = false;
   app.controller.look.pollLutPreviews();
   CHECK(app.state.lut.serial == serial0 + 1);
   const uint64_t pv = app.state.lut.rows[0].paintVersion;
@@ -316,26 +316,26 @@ static void testLutPane(App &app)
   app.controller.look.pollLutPreviews();
   CHECK(app.state.lut.serial == serial1 + 1);
   app.state.ui.activeActivity = kLutsActivity;
-  const auto keepOriginal = app.state.editor.original;
-  app.state.editor.original = nullptr;
+  const auto keepOriginal = app.state.editor.chain.original;
+  app.state.editor.chain.original = nullptr;
   app.controller.look.pollLutPreviews();
   CHECK(app.state.lut.serial == serial1 + 1);
-  app.state.editor.original = keepOriginal;
+  app.state.editor.chain.original = keepOriginal;
   app.controller.look.pollLutPreviews(); // back: it catches up
   CHECK(app.state.lut.serial == serial1 + 2);
   CHECK(pump(app, [&app] { return allSettled(app.state); }));
 
   // A different picture: the old previews are dropped at once, new ones come.
   const auto pic2 = makePicture(160, 120);
-  app.state.editor.source = pic2;
-  app.state.editor.original = pic2;
+  app.state.editor.chain.source = pic2;
+  app.state.editor.chain.original = pic2;
   app.controller.look.pollLutPreviews();
   CHECK(app.state.lut.serial == serial1 + 3);
   CHECK(!app.state.lut.rows[0].thumb && !app.state.lut.rows[1].thumb);
   CHECK(pump(app, [&app] { return allSettled(app.state); }));
   CHECK(app.state.lut.rows[0].thumb && app.state.lut.rows[0].thumb->width <= kFilmThumbW);
-  app.state.editor.source = pic;
-  app.state.editor.original = pic;
+  app.state.editor.chain.source = pic;
+  app.state.editor.chain.original = pic;
   app.controller.look.pollLutPreviews();
   CHECK(pump(app, [&app] { return allSettled(app.state); }));
 
@@ -428,23 +428,23 @@ static void testLutPane(App &app)
     EditorState &e = app.state.editor;
     e.adjust.setLut(LutRef{"A invert", 0}); // the amount becomes 100
     const AdjustmentSet adj = e.adjust;
-    const auto with = renderAdjusted(adj, *e.source, acquireLut(adj.lut()).lut); // (reads it here: the test is no UI)
-    const auto without = renderAdjusted(adj, *e.source, nullptr);
+    const auto with = renderAdjusted(adj, *e.chain.source, acquireLut(adj.lut()).lut); // (reads it here: the test is no UI)
+    const auto without = renderAdjusted(adj, *e.chain.source, nullptr);
     CHECK(with && without && with->pixels != without->pixels);
 
     dropLutCache(app.state); // as opening another picture does
     CHECK(!peekLut(adj.lut()).has_value());
-    e.image.reset();
-    app.controller.editor.refreshImage(); // the first render after that
-    CHECK(e.image && e.image->pixels == without->pixels); // shown without the LUT: it was not in memory, and not read here
+    e.chain.image.reset();
+    app.controller.chain.refreshImage(); // the first render after that
+    CHECK(e.chain.image && e.chain.image->pixels == without->pixels); // shown without the LUT: it was not in memory, and not read here
     // The pump takes the worker's answer in and renders again with the table.
     const auto t0 = std::chrono::steady_clock::now();
-    while ((!e.image || e.image->pixels != with->pixels) && std::chrono::steady_clock::now() - t0 < kWait)
+    while ((!e.chain.image || e.chain.image->pixels != with->pixels) && std::chrono::steady_clock::now() - t0 < kWait)
     {
       app.controller.editor.pump();
       std::this_thread::sleep_for(2ms);
     }
-    CHECK(e.image && e.image->pixels == with->pixels);
+    CHECK(e.chain.image && e.chain.image->pixels == with->pixels);
     CHECK(currentLutStatus(app.state) == LutStatus::Ok);
     CHECK(knownLutTable(app.state) != nullptr);
     // What the UI resolved survives the cache being pushed out (it keeps its own reference).

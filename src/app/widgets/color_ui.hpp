@@ -140,7 +140,7 @@ inline View buildGradeWheel(App &app, int range, int diameter, float pad) {
   c.style.flexShrink = 0;
 
   auto apply = [range, diameter, size, &app](float lx, float ly, bool drag) {
-    if (!app.state.editor.original)
+    if (!app.state.editor.chain.original)
       return; // no image loaded yet — nothing to grade
     const float R = diameter / 2.0f, cx = size / 2.0f, cy = size / 2.0f;
     const float dx = lx - cx, dy = ly - cy;
@@ -159,7 +159,7 @@ inline View buildGradeWheel(App &app, int range, int diameter, float pad) {
         range);
     app.controller.ui.setGradeActive(range);
     if (drag)
-      app.controller.editor.beginDrag(false); // switches recompute+paint to the
+      app.controller.chain.beginDrag(false); // switches recompute+paint to the
                                           // preview path
     app.controller.editor.adjustChanged();
   };
@@ -170,7 +170,7 @@ inline View buildGradeWheel(App &app, int range, int diameter, float pad) {
   c.onContextMenu =
       [range, &app](PointerEvent &e) { // reset hue + sat, keep luminance
         e.stopPropagation();
-        if (!app.state.editor.original)
+        if (!app.state.editor.chain.original)
           return;
         app.controller.look.editGrade(
             [&](ColorGrade &g) {
@@ -259,7 +259,7 @@ inline View buildGradeEye(App &app, int range) {
   c.style.height = Size::pixel(14);
   c.style.flexShrink = 0;
   c.onClick = [range, &app] {
-    if (!app.state.editor.original)
+    if (!app.state.editor.chain.original)
       return;
     app.controller.look.editGrade(
         [&](ColorGrade &g) {
@@ -371,5 +371,5 @@ inline View buildGradeSingle(App &app, int range) {
 
 // Draws the crop selection over the image: dimmed surround, rule-of-thirds
 // guides, border, and eight drag handles. Expects the CTM to already be
-// scaled by state.editor.zoom (so everything here is in image pixels), and divides
+// scaled by state.editor.view.zoom (so everything here is in image pixels), and divides
 // line widths / handle sizes by the zoom to keep them constant on screen.

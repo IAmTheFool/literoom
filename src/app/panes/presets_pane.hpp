@@ -73,7 +73,7 @@ inline View buildPresetsPane(App &app) {
   }
   presetsPane.addChild(sidebarButton(
       "Save current look", [&app] { app.controller.look.saveCurrentPreset(); }, {},
-      true, [&app] { return app.state.editor.original != nullptr; }));
+      true, [&app] { return app.state.editor.chain.original != nullptr; }));
 
   Text presetsEmpty;
   presetsEmpty.label =

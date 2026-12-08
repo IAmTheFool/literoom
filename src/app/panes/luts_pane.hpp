@@ -87,7 +87,7 @@ inline View buildLutsPane(App &app) {
   lutsPane.addChild(sidebarButton(
       "Remove LUT", [&app] { app.controller.look.removeLut(); }, {}, false,
       [&app] {
-        return !app.state.editor.adjust.lut().empty() && !app.state.editor.dragging;
+        return !app.state.editor.adjust.lut().empty() && !app.state.editor.chain.dragging;
       }));
 
   Text lutsEmpty;

@@ -52,7 +52,7 @@ struct GeometryResult {
 struct GeometryJob {
   // Non-const, unlike RenderJob::src: orientImage (identity case) and the rest
   // of this pipeline are written in terms of the same shared_ptr<Image16>
-  // type `state.original` already is, so this just carries that type through -
+  // type `state.editor.chain.original` already is, so this just carries that type through -
   // never a license to mutate it.
   std::shared_ptr<Image16> original;
   Orient orient;

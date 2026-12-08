@@ -21,3 +21,9 @@
 #include "app_fixture.hpp" // fixture::HeadlessApp, ScriptedDialogs, Folder
 
 #include "controller/headless_app.inc"
+#include "controller/sidecar.inc"
+#include "controller/crop.inc"
+#include "controller/view.inc"
+#include "controller/picker.inc"
+#include "controller/photo.inc"
+#include "controller/chain.inc"

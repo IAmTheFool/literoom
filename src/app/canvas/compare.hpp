@@ -10,7 +10,7 @@
 
 // BEGIN compare
 // ---------------- Before / After ----------------
-// "Before" is state.editor.source: the picture with its crop and rotation but none
+// "Before" is state.editor.chain.source: the picture with its crop and rotation but none
 // of the slider, curve, color or mask edits. Keeping the geometry means the
 // canvas doesn't change size, so the comparison is pixel for pixel.
 // Switching it on and off (toggleBefore, toggleSplit) and dragging the split
@@ -34,13 +34,13 @@ inline void paintCompareLabel(CanvasContext &ctx, const std::string &text,
 
 // Screen-space decoration over the canvas: labels and the split line.
 inline void paintCompareOverlay(const State &state, CanvasContext &ctx) {
-  const float W = state.editor.docWidth() * state.editor.zoom;
-  const float H = state.editor.docHeight() * state.editor.zoom;
-  if (state.editor.compare == CompareMode::Before) {
+  const float W = state.editor.docWidth() * state.editor.view.zoom;
+  const float H = state.editor.docHeight() * state.editor.view.zoom;
+  if (state.editor.view.compare == CompareMode::Before) {
     paintCompareLabel(ctx, "Before", 10.0f, 10.0f, false);
     return;
   }
-  const float x = std::floor(W * state.editor.splitPos);
+  const float x = std::floor(W * state.editor.view.splitPos);
   ctx.setStrokeColor(kColorWhite);
   ctx.setLineWidth(2.0f);
   ctx.beginPath();

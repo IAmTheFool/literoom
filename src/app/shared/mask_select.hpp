@@ -45,7 +45,7 @@ inline const MaskTintRgb &maskTint(const State &state) {
   return kMaskTintPalette[i];
 }
 inline bool maskToolActive(const State &state) {
-  return state.ui.activeActivity == kMasksActivity && state.editor.image != nullptr;
+  return state.ui.activeActivity == kMasksActivity && state.editor.chain.image != nullptr;
 }
 
 // The selected mask's index, or -1. Clamped on read instead of at every place

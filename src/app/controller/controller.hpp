@@ -3,7 +3,15 @@
 // The counterpart of app/state/state.hpp. Include this where you need to
 // change the state; it pulls in all the controllers and owns one of each.
 //
-//   controller.editor    the open picture: pipeline, edits, crop, view,
+//   controller.crop      the Crop pane's selection tool (crop_controller.hpp)
+//   controller.viewport  the canvas view: zoom, scroll, scrollbars, Before / After
+//                        (viewport.hpp)
+//   controller.sidecar   the saved-edits file: load, save, autosave (sidecar_session.hpp)
+//   controller.photo     rating / flag / label, snapshots, Sync Settings, Info (photo_record.hpp)
+//   controller.chain     the picture pipeline: stages, preview, render / geometry jobs (picture_chain.hpp)
+//   controller.picker    Auto Tone and the white-balance picker
+//                        (picker_tools.hpp)
+//   controller.editor    the open picture: pipeline, edits, crop,
 //                        sidecar, rating (editor_controller.hpp)
 //   controller.ui        shell, pane tabs, histogram, scopes, readout
 //                        (ui_controller.hpp)
@@ -63,11 +71,17 @@
 #include "app/canvas/tools/wb_picker_tool.hpp"     // WbPickerTool
 #include "app/constants/activity.hpp"              // kAdjustActivity, kCropActivity, kMasksActivity
 #include "app/controller/editor_controller.hpp"
+#include "app/controller/crop_controller.hpp"
 #include "app/controller/export_controller.hpp"
 #include "app/controller/library_controller.hpp"
 #include "app/controller/look_controller.hpp"
 #include "app/controller/mask_controller.hpp"
+#include "app/controller/photo_record.hpp"
+#include "app/controller/picture_chain.hpp"
+#include "app/controller/picker_tools.hpp"
+#include "app/controller/sidecar_session.hpp"
 #include "app/controller/ui_controller.hpp"
+#include "app/controller/viewport.hpp"
 #include "app/platform/dialogs.hpp"     // Dialogs
 #include "app/services/workers.hpp" // Workers
 #include "app/state/state.hpp"      // State
@@ -80,10 +94,17 @@
 
 struct Controller {
   // `ui` comes first: every other controller reports through it (status line,
-  // selection drops). `library` is built before `editor`, which is built before
-  // the three that ask it to settle the picture.
+  // selection drops). `chain` (the pixels) is built after the two it notifies when
+  // a picture is rebuilt (`crop`, `photo`) and before everyone who asks it to
+  // refresh the picture: the picker, the editor, and the look and mask controllers.
   UiController ui;
   LibraryController library;
+  CropController crop; // state only; the editor resets the selection when the picture is rebuilt
+  Viewport viewport; // state only; the editor resets its zoom when a picture opens
+  SidecarSession sidecar; // the saved-edits file; the editor loads / flushes it, export flushes it
+  PhotoRecord photo; // marks and file data about the picture; needs the sidecar to mark them changed
+  PictureChain chain; // the pixels; the editor, mask, look and picker tools work through it
+  PickerTools picker; // Auto Tone and the white-balance picker; the WB tool drives it
   EditorController editor;
   ExportController exporter;
   LookController look;
@@ -99,12 +120,18 @@ struct Controller {
   Controller(State &state, Workers &workers, Dialogs &dialogs)
       : ui(state, workers),
         library(state, workers, ui, dialogs),
-        editor(state, workers, library, ui),
-        exporter(state, workers, editor, ui, dialogs),
-        look(state, workers, editor, ui, dialogs),
-        mask(state, workers, editor, ui),
-        cropTool(state, editor),
-        wbTool(editor),
+        crop(state),
+        viewport(state),
+        sidecar(state, library, ui),
+        photo(state, workers, library, ui, sidecar),
+        chain(state, workers, ui, crop, photo),
+        picker(state, chain, ui),
+        editor(state, workers, library, ui, viewport, sidecar, photo, chain),
+        exporter(state, workers, sidecar, ui, dialogs),
+        look(state, workers, chain, ui, dialogs),
+        mask(state, workers, chain, ui),
+        cropTool(state, crop),
+        wbTool(picker),
         maskTool(state, mask) {
     ui.registerTool(kCropActivity, cropTool);
     ui.registerTool(kAdjustActivity, wbTool); // engaged only while the picker is armed
@@ -112,7 +139,7 @@ struct Controller {
     library.setAdoptHandler([this](DecodeWorker::Result &&r) {
       editor.adoptDecoded(std::move(r));
     });
-    library.setFlushHandler([this] { editor.flushSidecar(); });
+    library.setFlushHandler([this] { sidecar.flush(); });
   }
   Controller(const Controller &) = delete; // the handler captures `this`
   Controller &operator=(const Controller &) = delete;

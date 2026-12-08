@@ -100,9 +100,9 @@ inline void pollCanvasDamage(App &app) {
 //   4. the mask overlay's tint bitmaps (they read the picture and the masks).
 // Idempotent: each step compares a key and does nothing when it still holds.
 inline void prepareFrame(App &app) {
-  app.controller.editor.clampView();
+  app.controller.viewport.clampView();
   app.controller.ui.recomputeIfStale();
-  app.controller.editor.refreshBeforeView();
+  app.controller.viewport.refreshBeforeView();
   app.controller.mask.refreshOverlayCaches();
 }
 

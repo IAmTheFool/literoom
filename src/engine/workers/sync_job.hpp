@@ -14,12 +14,12 @@
 // The same worker also does the **batch rating**: when pictures are selected, a
 // rating / flag / color label command is applied to the open picture at once
 // and to the other selected pictures here, as `metaOnly` jobs (see
-// applyMetaPatch). That is a sidecarPatchMeta per picture instead of a
+// PhotoRecord::applyMetaPatch). That is a sidecarPatchMeta per picture instead of a
 // sidecarSyncLook, with the same rules and the same refusals.
 //
 // This part is pure (no editor state). The one SyncWorker lives in `Workers`
 // (app/services/workers.hpp); the UI-thread glue (syncBusy in
-// app/services/sync_busy.hpp, syncSettings in EditorController) is in app/.
+// app/services/sync_busy.hpp, syncSettings in PhotoRecord) is in app/.
 //
 // Failure handling.
 //  * A sidecar that EXISTS but can't be opened (locked, no permission) is
@@ -66,7 +66,7 @@ struct SyncResult {
   std::vector<SyncOutcome> items;
 };
 
-// Temp file, then rename (writeBytesAtomic), like saveSidecar. Any thread.
+// Temp file, then rename (writeBytesAtomic), like SidecarSession::save. Any thread.
 inline bool writeTextAtomic(const std::filesystem::path &path,
                             const std::string &text, std::string *err) {
   std::string renameErr;

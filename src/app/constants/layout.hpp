@@ -30,7 +30,7 @@ inline constexpr float kZoomMax = 8.0f;
 inline constexpr float kZoomStep = 1.25f;
 
 // Crop tool. Sizes marked "screen px" are constant on screen regardless of
-// zoom (the overlay divides by state.zoom when drawing/hit-testing).
+// zoom (the overlay divides by state.editor.view.zoom when drawing/hit-testing).
 inline constexpr float kCropMinPx = 16.0f;   // smallest selection edge, image px
 inline constexpr float kCropHandlePx = 8.0f; // drawn handle size, screen px
 inline constexpr float kCropHitPx = 10.0f;   // handle grab tolerance, screen px

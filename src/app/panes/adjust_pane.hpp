@@ -102,8 +102,8 @@ inline View buildAdjustPane(App &app) {
 
   page(AdjustTab::Tone)
       .addChild(sidebarButton(
-          "Auto Tone (A)", [&app] { app.controller.editor.autoTone(); }, {}, false,
-          [&app] { return app.state.editor.source != nullptr && !app.state.editor.dragging; }));
+          "Auto Tone (A)", [&app] { app.controller.picker.autoTone(); }, {}, false,
+          [&app] { return app.state.editor.chain.source != nullptr && !app.state.editor.chain.dragging; }));
 
   bool pastGreyscale = false;
   for (const auto &spec : kAdjustmentSpecs) {
@@ -120,9 +120,9 @@ inline View buildAdjustPane(App &app) {
     if (spec.id == AdjId::Temperature)
       dst.addChild(sidebarButton(
           "Pick White Balance (W)",
-          [&app] { app.controller.editor.toggleWbPicker(); },
-          [&app] { return app.controller.editor.wbPickerActive(); }, false,
-          [&app] { return app.state.editor.image != nullptr && !app.state.editor.dragging; }));
+          [&app] { app.controller.picker.toggleWbPicker(); },
+          [&app] { return app.controller.picker.wbPickerActive(); }, false,
+          [&app] { return app.state.editor.chain.image != nullptr && !app.state.editor.chain.dragging; }));
     dst.addChild(buildAdjustmentSlider(app, spec));
   }
 

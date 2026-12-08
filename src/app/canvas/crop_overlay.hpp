@@ -2,7 +2,7 @@
 
 // Draws the crop selection over the image: dimmed surround, rule-of-thirds
 // guides, border, and eight drag handles. Expects the CTM to already be
-// scaled by state.editor.zoom (so everything here is in image pixels), and divides
+// scaled by state.editor.view.zoom (so everything here is in image pixels), and divides
 // line widths / handle sizes by the zoom to keep them constant on screen.
 #pragma once
 
@@ -14,7 +14,7 @@
 inline void paintCropOverlay(const State &state, CanvasContext &ctx) {
   const auto &c = state.editor.crop;
   const float W = state.editor.docWidth(), H = state.editor.docHeight();
-  const float px = 1.0f / state.editor.zoom; // one screen pixel, in image units
+  const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   const float sw = c.r - c.l, sh = c.b - c.t;
 
   ctx.setFillColor(Color{0, 0, 0, 120});

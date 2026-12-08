@@ -1445,9 +1445,9 @@ namespace golden
   // flags: bit 0 shadows, bit 1 highlights, bit 2 per-channel
   static void histogramShot(App &app, const std::string &name, const CanvasImage &img, int flags)
   {
-    app.state.editor.image = std::make_shared<CanvasImage>(img);
-    app.state.editor.previewImage.reset();
-    app.state.editor.dragging = false;
+    app.state.editor.chain.image = std::make_shared<CanvasImage>(img);
+    app.state.editor.chain.previewImage.reset();
+    app.state.editor.chain.dragging = false;
     app.state.ui.analysis.clipShadowsOn = (flags & 1) != 0;
     app.state.ui.analysis.clipHighlightsOn = (flags & 2) != 0;
     app.state.ui.analysis.clipPerChannel = (flags & 4) != 0;
@@ -1523,16 +1523,16 @@ namespace golden
 
     // Nothing to count.
     histogramShot(app, "histogram/empty_image", CanvasImage(), 3);
-    app.state.editor.image.reset();
+    app.state.editor.chain.image.reset();
     app.state.ui.analysis.histStale = true;
     app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = true;
     app.controller.ui.computeHistogram();
     histogramRecord(app.state, "histogram/no_image");
 
     // While a drag is in progress the preview stands in for the picture.
-    app.state.editor.image = std::make_shared<CanvasImage>(img);
-    app.state.editor.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
-    app.state.editor.dragging = true;
+    app.state.editor.chain.image = std::make_shared<CanvasImage>(img);
+    app.state.editor.chain.previewImage = std::make_shared<CanvasImage>(makeScene(100, 75, 9));
+    app.state.editor.chain.dragging = true;
     app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = true;
     app.state.ui.analysis.clipPerChannel = false;
     app.state.ui.analysis.histStale = true;
@@ -1540,9 +1540,9 @@ namespace golden
     histogramRecord(app.state, "histogram/preview_dragging");
 
     // Leave the shared state as the other scenarios expect it.
-    app.state.editor.image.reset();
-    app.state.editor.previewImage.reset();
-    app.state.editor.dragging = false;
+    app.state.editor.chain.image.reset();
+    app.state.editor.chain.previewImage.reset();
+    app.state.editor.chain.dragging = false;
     app.state.ui.analysis.clipShadowsOn = app.state.ui.analysis.clipHighlightsOn = app.state.ui.analysis.clipPerChannel = false;
     app.state.ui.analysis.clipOverlay.reset();
     app.state.ui.analysis.histStale = true;

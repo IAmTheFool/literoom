@@ -16,7 +16,7 @@ The edit state is everything needed to reproduce the picture from the original:
 
 A picture's **rating, flag and color label** are not edits either. They are kept beside the edit state (see [sidecar-format.md](sidecar-format.md#rating-flag-color-label-and-the-filmstrip-filter)), have no undo step and no History label, and never bump `version()`.
 
-What the file says about its **color space** (`state.colorTag`, read from the picture file) is not an edit either: it has no step, no History label and is never saved (see [architecture.md](architecture.md#color-space-tags)).
+What the file says about its **color space** (`state.editor.photo.colorTag`, read from the picture file) is not an edit either: it has no step, no History label and is never saved (see [architecture.md](architecture.md#color-space-tags)).
 
 **Named snapshots** are not edits either: they are kept beside the edit state, saved in the sidecar, and adding or deleting one has no undo step. Restoring one *is* an edit (see [Named snapshots](#named-snapshots)).
 
@@ -153,7 +153,7 @@ It is a normal edit afterwards: it bumps `version()`, is autosaved to the sideca
 
 ## Named snapshots
 
-A **named snapshot** is a saved, named copy of the whole edit state (a `SidecarEdits`: sliders, curves, Color Mixer, Color Grading, crop, orientation, straighten angle, corner mode, masks **and the 3D LUT**). It is the user-facing cousin of the history's internal snapshots, and it is stored differently: not in the undo history but in the picture's sidecar (see [sidecar-format.md](sidecar-format.md#named-snapshots)), so it survives closing the picture. The list itself lives in `main.cpp` (`state.snapshots`), not in `AdjustmentSet`, for the same reason a rating does: it is not an edit.
+A **named snapshot** is a saved, named copy of the whole edit state (a `SidecarEdits`: sliders, curves, Color Mixer, Color Grading, crop, orientation, straighten angle, corner mode, masks **and the 3D LUT**). It is the user-facing cousin of the history's internal snapshots, and it is stored differently: not in the undo history but in the picture's sidecar (see [sidecar-format.md](sidecar-format.md#named-snapshots)), so it survives closing the picture. The list itself lives in `main.cpp` (`state.editor.photo.snapshots`), not in `AdjustmentSet`, for the same reason a rating does: it is not an edit.
 
 `AdjustmentSet` has two calls for them:
 
@@ -169,7 +169,7 @@ How `restoreEdits` fits the history:
 - **Its own label.** `Snapshot: <name>` (the name cleaned again), or `Snapshot` for a blank one. Like a preset's label it is stored in the history step, so it survives undo, redo and History jumps. It is not saved: the sidecar stores the restored edits, not where they came from.
 - **The picture must be refreshed.** Because geometry can change, the caller does what it does after an undo: `applySnapshotEntry` calls `updateImageFromAdjustments()`, which also hands a crop or rotation change to the geometry worker, and sets its status message afterwards (that function clears the status).
 
-Adding or deleting a snapshot only changes `state.snapshots` and sets `state.snapshotsDirty`, so autosave writes the sidecar. It adds no step, no History label and no `version()` bump. The snapshot list is replaced when another picture (or another virtual copy) is opened.
+Adding or deleting a snapshot only changes `state.editor.photo.snapshots` and sets `state.editor.sidecar.snapshotsDirty`, so autosave writes the sidecar. It adds no step, no History label and no `version()` bump. The snapshot list is replaced when another picture (or another virtual copy) is opened.
 
 ## 3D LUT
 
