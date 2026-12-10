@@ -5,7 +5,9 @@
 //     embedded thumbnail erased, and the picture's new size filled in,
 //   * the camera data the Info panel shows (readPhotoInfo): make, model, lens,
 //     date taken, ISO, shutter, aperture and focal length, plus the functions
-//     that turn them into display text.
+//     that turn them into display text,
+//   * the color hints of a JPEG with no ICC profile (readColorHints): the EXIF
+//     ColorSpace and the interoperability index (R03 = Adobe RGB).
 // Everything works on byte buffers and bounds-checks every read, so a damaged
 // or hostile file can't read out of range; it just yields "no metadata".
 //
@@ -830,6 +832,53 @@ std::string dateTaken; // "YYYY-MM-DD HH:MM:SS" (DateTimeOriginal, else DateTime
         }
         if (iso >= 1 && iso <= static_cast<uint32_t>(kInfoMaxIso))
             out->iso = static_cast<int>(iso);
+        return true;
+    }
+
+    // What a JPEG says about its color space in its EXIF block (the ICC profile, when there is one, is
+    // read separately and wins). Cameras that shoot Adobe RGB very often write NO profile: they set
+    // ColorSpace to 0xFFFF ("uncalibrated") and the interoperability index to "R03" (DCF's Adobe RGB
+    // option), and rely on the reader knowing. Without this the picture would be taken for sRGB.
+    struct ColorHints
+    {
+        int colorSpace = 0;   // EXIF ColorSpace (0xA001): 1 sRGB, 2 Adobe RGB (some writers), 0xFFFF
+                              // uncalibrated, 0 absent
+        std::string interop;  // InteroperabilityIndex: "R98" sRGB, "R03" Adobe RGB, "THM" a thumbnail
+        bool any() const { return colorSpace != 0 || !interop.empty(); }
+    };
+
+    // Reads the ColorSpace and the interoperability index of the first EXIF block of a JPEG held in memory
+    // (a prefix of the file is fine). False if it isn't a JPEG at all; true otherwise, with the fields left
+    // empty when there is no EXIF block or no such tag. Bounds-checked like readPhotoInfo.
+    inline bool readColorHints(const uint8_t *data, size_t size, ColorHints *out)
+    {
+        *out = ColorHints{};
+        if (!data || size < 4 || data[0] != 0xFF || data[1] != 0xD8)
+            return false;
+        const uint8_t *payload = nullptr;
+        size_t plen = 0;
+        if (!detail::findExifSegment(data, size, &payload, &plen))
+            return true;
+        std::vector<uint8_t> tiffBytes(payload + 6, payload + plen);
+        detail::Tiff t{tiffBytes};
+        uint32_t ifd0 = 0;
+        if (!detail::tiffHeader(t, &ifd0))
+            return true;
+        uint32_t sub = 0;
+        if (!detail::uintTag(t, ifd0, 0x8769, &sub) || sub < 8)
+            return true;
+        uint32_t cs = 0;
+        if (detail::uintTag(t, sub, 0xA001, &cs) && cs <= 0xFFFF)
+            out->colorSpace = static_cast<int>(cs);
+        uint32_t interopIfd = 0;
+        std::string idx;
+        if (detail::uintTag(t, sub, 0xA005, &interopIfd) && interopIfd >= 8 &&
+            detail::textTag(t, interopIfd, 0x0001, &idx))
+        {
+            for (const char c : idx)
+                if (std::isalnum(static_cast<unsigned char>(c)) && out->interop.size() < 8)
+                    out->interop.push_back(c);
+        }
         return true;
     }
 

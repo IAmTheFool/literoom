@@ -7,6 +7,8 @@
 
 #include "engine/io/color_tag.hpp"
 
+#include "icc_fixture.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -469,5 +471,395 @@ TEST_CASE("color_tag: carryColorToPng", "[color_tag]")
   spit(d.file("notpng.png"), bytesOf("garbage"));
   CHECK(carryColorToPng(d.file("notpng.png"), d.file("src.png")).empty());
   CHECK(slurp(d.file("notpng.png")) == bytesOf("garbage"));
+}
+
+// ======================================================================== what the tags MEAN 
+// The profile itself is read now (engine/io/icc.hpp), so these cases build real profiles with
+// tests/icc_fixture.hpp and check what colorTagOf / profileOfFile / profileOfPng make of them.
+
+// The EXIF block of a JPEG: ColorSpace (0xA001, skipped when 0) and an interoperability index (skipped when
+// empty). Little-endian TIFF: IFD0 -> Exif IFD -> interoperability IFD.
+static Bytes exifApp1(int colorSpace, const std::string &interop)
+{
+  const auto le16 = [](Bytes &b, uint32_t v) { b.push_back(static_cast<uint8_t>(v)), b.push_back(static_cast<uint8_t>(v >> 8)); };
+  const auto le32 = [&](Bytes &b, uint32_t v) { le16(b, v & 0xFFFF), le16(b, v >> 16); };
+  const auto entry = [&](Bytes &b, uint32_t tag, uint32_t type, uint32_t count, uint32_t value)
+  {
+    le16(b, tag);
+    le16(b, type);
+    le32(b, count);
+    if (type == 3) // a SHORT sits in the first two bytes of the value field
+    {
+      le16(b, value);
+      le16(b, 0);
+    }
+    else
+      le32(b, value);
+  };
+  const int n = (colorSpace != 0 ? 1 : 0) + (!interop.empty() ? 1 : 0);
+  const uint32_t exifAt = 8 + 2 + 12 + 4;
+  const uint32_t interopAt = exifAt + 2 + 12 * static_cast<uint32_t>(n) + 4;
+  Bytes t{'I', 'I', 0x2A, 0};
+  le32(t, 8);
+  le16(t, 1); // IFD0: one entry, the pointer to the Exif IFD
+  entry(t, 0x8769, 4, 1, exifAt);
+  le32(t, 0);
+  le16(t, static_cast<uint32_t>(n)); // Exif IFD
+  if (colorSpace != 0)
+    entry(t, 0xA001, 3, 1, static_cast<uint32_t>(colorSpace));
+  if (!interop.empty())
+    entry(t, 0xA005, 4, 1, interopAt);
+  le32(t, 0);
+  if (!interop.empty())
+  {
+    le16(t, 1); // interoperability IFD: the index, 4 bytes inline ("R03" and its NUL)
+    le16(t, 0x0001);
+    le16(t, 2);
+    le32(t, 4);
+    Bytes v(4, 0);
+    for (size_t i = 0; i < 3 && i < interop.size(); ++i)
+      v[i] = static_cast<uint8_t>(interop[i]);
+    t.insert(t.end(), v.begin(), v.end());
+    le32(t, 0);
+  }
+  Bytes payload = bytesOf("Exif");
+  payload.push_back(0);
+  payload.push_back(0);
+  payload.insert(payload.end(), t.begin(), t.end());
+  const size_t len = payload.size() + 2;
+  Bytes seg{0xFF, 0xE1, static_cast<uint8_t>(len >> 8), static_cast<uint8_t>(len)};
+  seg.insert(seg.end(), payload.begin(), payload.end());
+  return seg;
+}
+// SOI, the EXIF block, an ICC profile if given (as jpegWithIcc does), EOI.
+static Bytes jpegWithExif(int colorSpace, const std::string &interop, const Bytes *icc = nullptr)
+{
+  Bytes j{0xFF, 0xD8};
+  const Bytes e = exifApp1(colorSpace, interop);
+  j.insert(j.end(), e.begin(), e.end());
+  if (icc)
+  {
+    const Bytes withIcc = jpegWithIcc(*icc);
+    j.insert(j.end(), withIcc.begin() + 2, withIcc.end()); // its segments and EOI
+  }
+  else
+  {
+    j.push_back(0xFF);
+    j.push_back(0xD9);
+  }
+  return j;
+}
+static PngColor chrmOf(const icc_fixture::Primaries &p)
+{
+  PngColor c;
+  for (const double v : {p.white.x, p.white.y, p.r.x, p.r.y, p.g.x, p.g.y, p.b.x, p.b.y})
+    putBe32(c.chrm, static_cast<uint32_t>(std::lround(v * 100000.0)));
+  return c;
+}
+
+TEST_CASE("color_tag: pngIccBytes", "[color_tag]")
+{
+  const Bytes profile = icc_fixture::displayP3();
+  PngColor c;
+  c.iccp = iccpPayload("Display P3", profile);
+  Bytes out;
+  CHECK(pngIccBytes(c, &out));
+  CHECK(out == profile);
+  // Refusals: no data after the name, a compression method other than 0, a name with no end, damaged zlib.
+  c.iccp = iccpPayload("x", profile);
+  c.iccp.resize(3);
+  CHECK(!pngIccBytes(c, &out));
+  c.iccp = iccpPayload("x", profile);
+  c.iccp[2] = 1; // compression method 1
+  CHECK(!pngIccBytes(c, &out));
+  c.iccp = Bytes(90, 'n'); // 90 characters and no NUL
+  CHECK(!pngIccBytes(c, &out));
+  c.iccp = iccpPayload("x", profile);
+  c.iccp.back() ^= 0xFF; // the checksum
+  CHECK(!pngIccBytes(c, &out));
+  CHECK(out.empty());
+  c.iccp.clear();
+  CHECK(!pngIccBytes(c, &out));
+  // A 79-character name is the longest PNG allows, and works.
+  c.iccp = iccpPayload(std::string(79, 'n'), profile);
+  CHECK(pngIccBytes(c, &out));
+}
+
+TEST_CASE("color_tag: profileOfPngByTheProfileNotTheName", "[color_tag]")
+{
+  using color::Known;
+  using color::Origin;
+  const auto of = [](const std::string &chunkName, const Bytes &profile) {
+    PngColor c;
+    c.iccp = iccpPayload(chunkName, profile);
+    return profileOfPng(c);
+  };
+  {
+    const color::ColorProfile p = of("Display P3", icc_fixture::displayP3());
+    CHECK(p.origin == Origin::Icc);
+    CHECK(p.known == Known::DisplayP3);
+    CHECK(p.supported);
+    CHECK(p.name == "Display P3");
+    CHECK(p.icc == icc_fixture::displayP3()); // the raw profile is kept
+    CHECK(color::classify(p.space) == Known::DisplayP3);
+  }
+  CHECK(of("anything", icc_fixture::srgb(false)).known == Known::Srgb);
+  CHECK(of("anything", icc_fixture::srgb(true)).known == Known::Srgb);
+  CHECK(of("anything", icc_fixture::adobeRgb()).known == Known::AdobeRgb);
+  CHECK(of("anything", icc_fixture::proPhoto()).known == Known::ProPhoto);
+  // The two names that lie: a linear profile called sRGB, and sRGB's colors under another name.
+  {
+    const color::ColorProfile p = of("sRGB linear", icc_fixture::linearSrgb());
+    CHECK(p.known == Known::Other);
+    CHECK(p.supported);
+    CHECK(describeProfileOf(p).text == "sRGB linear (embedded profile, not sRGB)");
+    CHECK(!describeProfileOf(p).srgb);
+  }
+  {
+    const color::ColorProfile p = of("Camera RGB", icc_fixture::srgb());
+    CHECK(p.known == Known::Srgb);
+    CHECK(describeProfileOf(p).text == "sRGB (embedded profile)");
+  }
+  // No name in the chunk: the profile's own description is used.
+  {
+    const color::ColorProfile p = of("", icc_fixture::adobeRgb());
+    CHECK(p.name == "Adobe RGB (1998)");
+    CHECK(describeProfileOf(p).text == "Adobe RGB (1998) (embedded profile, not sRGB)");
+  }
+}
+
+TEST_CASE("color_tag: profilesThatCannotBeRead", "[color_tag]")
+{
+  using color::Known;
+  using color::Origin;
+  const auto of = [](const std::string &chunkName, const Bytes &profile) {
+    PngColor c;
+    c.iccp = iccpPayload(chunkName, profile);
+    return profileOfPng(c);
+  };
+  // Lookup-table and CMYK profiles: not supported, judged by name as before, sRGB colors assumed.
+  const color::ColorProfile lut = of("Coated FOGRA39", icc_fixture::lutOnly());
+  CHECK(lut.origin == Origin::IccUnread);
+  CHECK(!lut.supported);
+  CHECK(!lut.problem.empty());
+  CHECK(lut.known == Known::Other);
+  CHECK(color::classify(lut.space) == Known::Srgb); // the assumption the pixels are shown under
+  CHECK(describeProfileOf(lut).text == "Coated FOGRA39 (embedded profile, not sRGB)");
+  const color::ColorProfile sl = of("sRGB_ICC_v4_Appearance", icc_fixture::lutOnly());
+  CHECK(sl.known == Known::Srgb); // a LUT-only profile that says it is sRGB is taken at its word
+  CHECK(!sl.supported);
+  CHECK(of("CMYK", icc_fixture::cmyk()).origin == Origin::IccUnread);
+  // A damaged payload (not a zlib stream at all) and one that inflates to garbage.
+  PngColor c;
+  c.iccp = iccpPayload("Display P3", bytesOf("not a profile"));
+  const color::ColorProfile junk = profileOfPng(c);
+  CHECK(junk.origin == Origin::IccUnread);
+  CHECK(junk.known == Known::Other);
+  c.iccp = Bytes{'P', '3', 0, 0, 'x', 'y', 'z'};
+  const color::ColorProfile notZlib = profileOfPng(c);
+  CHECK(notZlib.origin == Origin::IccUnread);
+  CHECK(!notZlib.problem.empty());
+  CHECK(notZlib.name == "P3");
+  c.iccp = iccpPayload("sRGB IEC61966-2.1", Bytes{});
+  CHECK(profileOfPng(c).known == Known::Srgb); // damaged, but the name says so, as it always did
+}
+
+TEST_CASE("color_tag: pngChunksWithoutAProfile", "[color_tag]")
+{
+  using color::Known;
+  using color::Origin;
+  PngColor c;
+  c.srgb = {0};
+  CHECK(profileOfPng(c).origin == Origin::PngSrgb);
+  CHECK(profileOfPng(c).known == Known::Srgb);
+
+  c = PngColor{};
+  c.gama = gamaPayload(45455); // the sRGB-like gamma
+  CHECK(profileOfPng(c).known == Known::Srgb);
+  CHECK(describePng(c).text == "gamma 2.2 (assumed sRGB)");
+  c.gama = gamaPayload(45000); // within 0.005 of it
+  CHECK(profileOfPng(c).known == Known::Srgb);
+  c.gama = gamaPayload(50000); // gamma 2.0
+  CHECK(profileOfPng(c).known == Known::Other);
+  CHECK(describePng(c).text == "gamma 2.00, not sRGB");
+  c.gama = gamaPayload(55556); // gamma 1.8
+  CHECK(describePng(c).text == "gamma 1.80, not sRGB");
+  c.gama = gamaPayload(100000); // linear
+  CHECK(profileOfPng(c).known == Known::Other);
+  CHECK(!describePng(c).srgb);
+
+  // gAMA + cHRM: the pair a PNG writer uses for "this is sRGB" (and for Display P3, Adobe RGB...).
+  PngColor both = chrmOf(icc_fixture::kSrgb);
+  both.gama = gamaPayload(45455);
+  CHECK(profileOfPng(both).known == Known::Srgb);
+  CHECK(describePng(both).text == "sRGB (gAMA + cHRM)");
+  CHECK(describePng(both).srgb);
+  both = chrmOf(icc_fixture::kDisplayP3);
+  both.gama = gamaPayload(45455);
+  CHECK(profileOfPng(both).known == Known::DisplayP3);
+  CHECK(describePng(both).text == "Display P3 (gAMA + cHRM), not sRGB");
+  CHECK(!describePng(both).srgb); // gamma 2.2 plus P3 primaries used to be called "assumed sRGB"
+  both = chrmOf(icc_fixture::kAdobeRgb);
+  both.gama = gamaPayload(45455); // Adobe primaries but the sRGB curve: not Adobe RGB itself
+  CHECK(profileOfPng(both).known == Known::Other);
+  CHECK(describePng(both).text == "Adobe RGB (1998) primaries, not sRGB");
+  both = chrmOf(icc_fixture::kSrgb);
+  both.gama = gamaPayload(100000);
+  CHECK(describePng(both).text == "gamma 1.00, not sRGB (with primaries)");
+  both = chrmOf(icc_fixture::kSrgb); // cHRM alone
+  CHECK(profileOfPng(both).known == Known::Srgb);
+  CHECK(describePng(both).text == "sRGB primaries (assumed sRGB)");
+  both = chrmOf(icc_fixture::kDisplayP3);
+  CHECK(describePng(both).text == "Display P3 primaries, not sRGB");
+  icc_fixture::Primaries odd = icc_fixture::kSrgb;
+  odd.g = {0.2, 0.7}; // primaries that are none of the known ones
+  both = chrmOf(odd);
+  CHECK(profileOfPng(both).known == Known::Other);
+  CHECK(describePng(both).text == "custom primaries, not sRGB");
+}
+
+TEST_CASE("color_tag: pngChunksThatMakeNoSense", "[color_tag]")
+{
+  using color::Known;
+  PngColor c;
+  c.gama = gamaPayload(0); // a gamma of 0
+  CHECK(!profileOfPng(c).supported);
+  CHECK(!describePng(c).srgb);
+  c.gama = gamaPayload(1); // 1/0.00001: not a gamma any display has
+  CHECK(!profileOfPng(c).supported);
+  c = PngColor{};
+  c.chrm.assign(31, 1); // a cHRM of the wrong size
+  CHECK(!profileOfPng(c).supported);
+  c.chrm.assign(32, 0); // all zero: no y, no triangle
+  CHECK(!profileOfPng(c).supported);
+  PngColor flat = chrmOf(icc_fixture::kSrgb);
+  for (size_t i = 8; i < 32; ++i) // the three primaries on one point
+    flat.chrm[i] = flat.chrm[8 + (i % 8)];
+  CHECK(!profileOfPng(flat).supported);
+  CHECK(describePng(flat).text == "custom primaries, not sRGB");
+  PngColor huge = chrmOf(icc_fixture::kSrgb);
+  huge.chrm[0] = 0x7F; // x = 21.4: out of range
+  CHECK(!profileOfPng(huge).supported);
+}
+
+TEST_CASE("color_tag: jpegWithAProfile", "[color_tag]")
+{
+  using color::Known;
+  using color::Origin;
+  TempDir d("jpgicc");
+  spit(d.file("p3.jpg"), jpegWithIcc(icc_fixture::displayP3(true)));
+  spit(d.file("lin.jpg"), jpegWithIcc(icc_fixture::linearSrgb()));
+  spit(d.file("srgb.jpg"), jpegWithIcc(icc_fixture::srgb()));
+  spit(d.file("adobe.jpg"), jpegWithIcc(icc_fixture::adobeRgb()));
+  spit(d.file("lut.jpg"), jpegWithIcc(icc_fixture::lutOnly("Some Press")));
+  CHECK(colorTagOf(d.file("p3.jpg")).text == "Display P3 (embedded profile, not sRGB)");
+  CHECK(colorTagOf(d.file("p3.jpg")).known == Known::DisplayP3);
+  CHECK(colorTagOf(d.file("lin.jpg")).text == "sRGB linear (embedded profile, not sRGB)"); // the name lies
+  CHECK(!colorTagOf(d.file("lin.jpg")).srgb);
+  CHECK((colorTagOf(d.file("srgb.jpg")).srgb && colorTagOf(d.file("srgb.jpg")).text == "sRGB (embedded profile)"));
+  CHECK(colorTagOf(d.file("adobe.jpg")).known == Known::AdobeRgb);
+  CHECK(colorTagOf(d.file("lut.jpg")).text == "Some Press (embedded profile, not sRGB)");
+  color::ColorProfile p;
+  REQUIRE(profileOfFile(d.file("adobe.jpg"), &p));
+  CHECK(p.origin == Origin::Icc);
+  CHECK(p.name == "Adobe RGB (1998)");
+  CHECK(p.icc == icc_fixture::adobeRgb());
+  REQUIRE(profileOfFile(d.file("lut.jpg"), &p));
+  CHECK(p.origin == Origin::IccUnread);
+}
+
+TEST_CASE("color_tag: jpegExifColorHints", "[color_tag]")
+{
+  using color::Known;
+  using color::Origin;
+  TempDir d("jpgexif");
+  const auto tagFor = [&](const char *name, const Bytes &jpeg)
+  {
+    spit(d.file(name), jpeg);
+    return colorTagOf(d.file(name));
+  };
+  // The camera that shot Adobe RGB and embedded no profile: ColorSpace uncalibrated, interoperability R03.
+  ColorTag t = tagFor("r03.jpg", jpegWithExif(0xFFFF, "R03"));
+  CHECK(t.text == "Adobe RGB (EXIF, no profile embedded)");
+  CHECK(!t.srgb);
+  CHECK(t.known == Known::AdobeRgb);
+  color::ColorProfile p;
+  REQUIRE(profileOfFile(d.file("r03.jpg"), &p));
+  CHECK(p.origin == Origin::ExifAdobeRgb);
+  CHECK(p.supported);
+  CHECK(color::classify(p.space) == Known::AdobeRgb);
+  CHECK(p.icc.empty()); // there is no profile to carry
+  // The same camera's sRGB shots, and the other spellings.
+  CHECK(tagFor("srgb.jpg", jpegWithExif(1, "R98")).text == "sRGB (EXIF)");
+  CHECK(tagFor("srgb.jpg", jpegWithExif(1, "R98")).srgb);
+  CHECK(tagFor("cs1.jpg", jpegWithExif(1, "")).text == "sRGB (EXIF)");
+  CHECK(tagFor("cs2.jpg", jpegWithExif(2, "")).known == Known::AdobeRgb); // some writers use ColorSpace 2
+  CHECK(tagFor("r03only.jpg", jpegWithExif(0, "R03")).known == Known::AdobeRgb);
+  CHECK(tagFor("both.jpg", jpegWithExif(1, "R03")).known == Known::Srgb); // an explicit sRGB wins
+  // Uncalibrated and nothing else says nothing.
+  CHECK(tagFor("uncal.jpg", jpegWithExif(0xFFFF, "")).text == "untagged (assumed sRGB)");
+  CHECK(tagFor("uncal98.jpg", jpegWithExif(0xFFFF, "R98")).text == "untagged (assumed sRGB)");
+  CHECK(tagFor("none.jpg", jpegWithExif(0, "")).text == "untagged (assumed sRGB)");
+  CHECK(tagFor("thm.jpg", jpegWithExif(0xFFFF, "THM")).text == "untagged (assumed sRGB)");
+  // An embedded profile beats the EXIF hint.
+  const Bytes srgbProfile = icc_fixture::srgb();
+  t = tagFor("icc_wins.jpg", jpegWithExif(0xFFFF, "R03", &srgbProfile));
+  CHECK(t.text == "sRGB (embedded profile)");
+  const Bytes p3Profile = icc_fixture::displayP3();
+  CHECK(tagFor("icc_p3.jpg", jpegWithExif(1, "R98", &p3Profile)).known == Known::DisplayP3);
+}
+
+TEST_CASE("color_tag: readColorHintsDirectly", "[color_tag]")
+{
+  exif::ColorHints h;
+  Bytes j = jpegWithExif(0xFFFF, "R03");
+  REQUIRE(exif::readColorHints(j.data(), j.size(), &h));
+  CHECK(h.colorSpace == 0xFFFF);
+  CHECK(h.interop == "R03");
+  CHECK(h.any());
+  j = jpegWithExif(0, "");
+  REQUIRE(exif::readColorHints(j.data(), j.size(), &h));
+  CHECK(!h.any());
+  j = Bytes{0xFF, 0xD8, 0xFF, 0xD9}; // no EXIF at all
+  REQUIRE(exif::readColorHints(j.data(), j.size(), &h));
+  CHECK(!h.any());
+  const Bytes notJpeg = bytesOf("GIF89a....");
+  CHECK(!exif::readColorHints(notJpeg.data(), notJpeg.size(), &h));
+  CHECK(!exif::readColorHints(nullptr, 0, &h));
+  // Every truncation and a damaged byte anywhere: no crash, no read out of range.
+  const Bytes full = jpegWithExif(0xFFFF, "R03");
+  for (size_t n = 0; n < full.size(); ++n)
+    exif::readColorHints(full.data(), n, &h);
+  for (size_t i = 0; i < full.size(); ++i)
+    for (const uint8_t v : {uint8_t{0x00}, uint8_t{0xFF}, uint8_t{0x7F}})
+    {
+      Bytes b = full;
+      b[i] = v;
+      exif::readColorHints(b.data(), b.size(), &h);
+      CHECK(h.interop.size() <= 8);
+    }
+}
+
+TEST_CASE("color_tag: aJpegProfileBecomesAPngProfile", "[color_tag]")
+{
+  using color::Known;
+  TempDir d("carryread");
+  spit(d.file("p3.jpg"), jpegWithIcc(icc_fixture::displayP3(true)));
+  std::string text;
+  const PngColor c = colorOfSource(d.file("p3.jpg"), &text);
+  REQUIRE(c.any());
+  CHECK(text == "Display P3 (embedded profile, not sRGB)");
+  Bytes out;
+  REQUIRE(pngIccBytes(c, &out));
+  CHECK(out == icc_fixture::displayP3(true)); // the same profile, round-tripped through the chunk
+  CHECK(profileOfPng(c).known == Known::DisplayP3);
+  // A linear profile called sRGB is described as what it is.
+  spit(d.file("lin.jpg"), jpegWithIcc(icc_fixture::linearSrgb()));
+  std::string t2;
+  colorOfSource(d.file("lin.jpg"), &t2);
+  CHECK(t2 == "sRGB linear (embedded profile, not sRGB)");
+  // An Adobe RGB JPEG with only EXIF hints gives nothing to carry yet.
+  spit(d.file("r03.jpg"), jpegWithExif(0xFFFF, "R03"));
+  CHECK(!colorOfSource(d.file("r03.jpg"), nullptr).any());
 }
 } // namespace color_tag_cases

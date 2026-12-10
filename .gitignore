@@ -5,3 +5,4 @@ dist/
 .cache/
 compile_commands.json
 todo.txt
+docs/color-management.md

@@ -51,7 +51,8 @@ literoom/
 │   │   ├── color_mix.hpp    Color Mixer (eight hue bands)
 │   │   ├── color_grade.hpp  Color Grading wheels
 │   │   ├── curves.hpp       Tone curves
-│   │   └── lut3d.hpp        3D LUT lookup
+│   │   ├── lut3d.hpp        3D LUT lookup
+│   │   └── color_space.hpp  What a color space is: primaries, curves, the well-known ones
 │   │
 │   ├── detail/               ENGINE: effects that look at neighboring pixels
 │   │   ├── detail_layer.hpp  Texture, Clarity and Sharpness
@@ -83,7 +84,9 @@ literoom/
 │   │   ├── image_codec16.hpp  Reading any picture as 16-bit (PNG and JPEG encoding is LiteUI's)
 │   │   ├── image_meta.hpp     What a file says about itself (camera data, size)
 │   │   ├── exif.hpp           JPEG metadata helpers (EXIF reading and copying)
-│   │   ├── color_tag.hpp      Color-space tags and ICC profiles
+│   │   ├── icc.hpp            ICC profile reader (matrix / curves, gray, kinds)
+│   │   ├── inflate.hpp        zlib decoder (a PNG's compressed iCCP)
+│   │   ├── color_tag.hpp      Color-space tags: what a file's profile / chunks / EXIF mean
 │   │   └── file_utils.hpp     Paths, folder listing, natural sort, atomic writes
 │   │
 │   ├── edit/                 ENGINE: the edit state
@@ -189,10 +192,10 @@ core  →  color / detail / mask  →  io  →  edit  →  render
 | Folder | What is in it |
 |---|---|
 | `core/` | Pixel math, geometry, the slider table (`adjustments`), Auto Tone, raster operations, the 16-bit picture (`image16`, `image16_convert`), the float tone table (`tone_table`) |
-| `color/` | The color pass and what feeds it: Color Mixer, Color Grading, curves, the 3D LUT |
+| `color/` | The color pass and what feeds it: Color Mixer, Color Grading, curves, the 3D LUT; and `color_space` (what an RGB space is, and which well-known one) |
 | `detail/` | Neighbor effects (Texture, Clarity, Sharpness, Dehaze, noise reduction, Blur) and Vignette / Grain |
 | `mask/` | Mask shapes, their weights, brush / polygon / object masks, the segmenters |
-| `io/` | Everything that reads or writes bytes: sidecar (and reading its file), presets, JSON, the 16-bit decode, EXIF, color-space tags (`color_tag`), the LUT library, how a file is opened (`image_source`) |
+| `io/` | Everything that reads or writes bytes: sidecar (and reading its file), presets, JSON, the 16-bit decode, EXIF, color-space tags (`color_tag`, with `icc` and `inflate` to read the profiles), the LUT library, how a file is opened (`image_source`) |
 | `edit/` | `AdjustmentSet` (the edit state with undo) and `RenderParams` (the frozen form of it) |
 | `render/` | The float pixel pass (`render_core`), the synchronous entry (`render`), histogram and scopes |
 | `workers/` | Background workers: the cancellable "latest wins" worker, thumbnails, batch export, LUT previews |
@@ -422,19 +425,21 @@ The per-function details are in [headers.md](headers.md#export_renderhpp) and [h
 
 ## Color-space tags
 
-The editor converts no pixels: it edits a picture's numbers as they are and treats them as sRGB. That is fine as long as an export says what its source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull in every other program). So the **tag travels with the picture**; nothing is ever invented, and an untagged source stays untagged. `io/color_tag.hpp` does the work on bytes, with no libpng and no zlib, so it behaves the same on both platforms.
+The editor converts no pixels: it edits a picture's numbers as they are (in the file's own color space) and, until the display step of the color-management plan lands, shows them as sRGB. That is fine as long as an export says what its source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull in every other program). So the **tag travels with the picture**; nothing is ever invented, and an untagged source stays untagged. `io/color_tag.hpp` does the work on bytes, with no libpng and no zlib, so it behaves the same on both platforms.
 
 | Source | Export | What happens |
 |---|---|---|
 | PNG | PNG | its `iCCP` / `sRGB` / `gAMA` / `cHRM` chunks are copied (`carryColorToPng`) |
 | JPEG | PNG | its ICC profile becomes an `iCCP` chunk (stored, not compressed, so no compressor is needed) |
 | JPEG | JPEG | the ICC profile is always spliced in by `embedSourceMetadata`, even with Keep Metadata off |
-| PNG | JPEG | **not carried**: the PNG's profile is deflate-compressed and reading it would need an inflater; the status bar says so (single export; the note comes back in the worker's outcome) |
+| PNG | JPEG | **not carried yet**: the profile can be read now (`inflate.hpp` decompresses the `iCCP`) but nothing writes it into the JPEG; the status bar says so (single export; the note comes back in the worker's outcome) |
 
 - **Fresh PNGs come out untagged.** LiteUI's libpng backend writes no color chunks, but WIC always writes its own `gAMA` and `cHRM`, so on Windows `dropEncoderColor` (`insertColorIntoFile` with an empty `PngColor`) strips them right after `liteui_image::encodePng`; the source's tags, if any, are then the only ones the file carries.
 - **Both export paths do it.** Both go through `exportRendered`, which calls `color_tag::dropEncoderColor` and then `carryColorToPng` after writing a PNG (8- or 16-bit); the export is valid either way, and the result only decides the note in the status line.
 - **The Info pane and the status bar** show what the open file says (`state.editor.photo.colorTag`, from `colorTagOf`, read once per opened picture): for example "sRGB (embedded profile)" or "Display P3 (embedded profile, not sRGB)". A file tagged as something other than sRGB is still shown as sRGB; the status says it was not converted.
 - **Everything is read defensively.** A chunk with a wrong size or a bad CRC is skipped, an ICC profile over 16 MiB is refused, and a PNG whose first image data lies beyond the first 1 MiB is left untagged rather than rewritten.
+
+**What a tag means is read from the contents, not the name.** `colorTagOf` / `profileOfFile` parse an embedded ICC profile (`io/icc.hpp`; a PNG's compressed `iCCP` is inflated first with `io/inflate.hpp`), or a PNG's `sRGB` / `gAMA` / `cHRM`, or a JPEG's EXIF ColorSpace and interoperability index, into a `color::ColorProfile` (`color/color_space.hpp`): primaries, a curve per channel, the well-known space it is (sRGB, Display P3, Adobe RGB, ProPhoto, Rec.2020, or Other) judged **by the numbers**, and where the information came from. So a linear profile called "sRGB linear" is not sRGB, and a camera's Adobe RGB JPEG that carries only the EXIF `R03` marker (no profile) is recognized as Adobe RGB. A profile whose colors cannot be read (lookup tables only, CMYK, damaged) is reported as unsupported and judged by its name alone, as before. The plan this serves, and its decisions, are in [color-management.md](color-management.md).
 
 The per-function details are in [headers.md](headers.md#color_taghpp).
 

@@ -2,6 +2,7 @@
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace color_invariants_cases
 // so they cannot collide with other cases.
 
+
 #include "engine/io/color_tag.hpp"
 #include "engine/io/exif.hpp"
 #include "engine/io/minijson.hpp"
@@ -157,21 +158,22 @@ TEST_CASE("color_invariants: openingNeverConvertsPixels (jpeg)", "[color_invaria
   }
 }
 
-TEST_CASE("color_invariants: sRGBIsDecidedByTheProfileName", "[color_invariants]")
+TEST_CASE("color_invariants: sRGBIsDecidedByTheProfileContent", "[color_invariants]")
 {
-  // Today a profile is "sRGB" when its NAME says so; its primaries and curve are never read. So a linear
-  // profile that happens to be called "sRGB linear" is reported as sRGB, and a Display P3 profile named
-  // "sRGB" would be too. This reads the profile itself and this flips: the first two lines become
-  // CHECK(!srgb) on purpose.
+
   const Bytes png = fixture::makePng(8, 8, 8);
   Bytes tagged = png;
   REQUIRE(color_tag::insertColor(&tagged, iccpColor("sRGB linear", icc_fixture::linearSrgb())));
   fixture::TempFile f(tagged, ".png");
-  CHECK(color_tag::colorTagOf(f.str()).srgb == true); // wrong, and pinned
+  CHECK(color_tag::colorTagOf(f.str()).srgb == false); // the name lied; the curve is linear
   Bytes tagged2 = png;
   REQUIRE(color_tag::insertColor(&tagged2, iccpColor("Display P3", icc_fixture::displayP3())));
   fixture::TempFile f2(tagged2, ".png");
-  CHECK(color_tag::colorTagOf(f2.str()).srgb == false); // right
+  CHECK(color_tag::colorTagOf(f2.str()).srgb == false);
+  Bytes tagged3 = png;
+  REQUIRE(color_tag::insertColor(&tagged3, iccpColor("Some Camera Profile", icc_fixture::srgb())));
+  fixture::TempFile f3(tagged3, ".png");
+  CHECK(color_tag::colorTagOf(f3.str()).srgb == true); // sRGB's colors under another name
 }
 
 // ------------------------------------------------------------------ slider math
@@ -224,7 +226,7 @@ TEST_CASE("color_invariants: sliderMathIsEncodedSpaceMath", "[color_invariants]"
     CHECK(out->pixels[0] == 255);
   }
   // Saturation -100 gives every channel the Rec.601 luma of the stored numbers (0.299 / 0.587 / 0.114),
-  // whatever the file's primaries are. 
+  // whatever the file's primaries are.
   const std::vector<std::tuple<int, int, int, int>> primaries = {
       {255, 0, 0, 76},  // 0.299 * 255 = 76.2
       {0, 255, 0, 150}, // 0.587 * 255 = 149.7
@@ -268,7 +270,6 @@ TEST_CASE("color_invariants: unknownSidecarKey", "[color_invariants]")
   REQUIRE(sidecarReadForRewrite(withColor, 100, 80, &e, &meta, &snaps, &w, &h, &err));
   CHECK(w == 100);
   CHECK(h == 80);
-
 
   const std::string rewritten = sidecarFileText("p.jpg", w, h, sidecarEditsToJson(e), meta, snaps);
   Json again;

@@ -37,12 +37,12 @@ Every header sits under `src/`, which is the include root, so a header is always
 | Folder | Headers |
 |---|---|
 | `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table` |
-| `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d` |
+| `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space` |
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
 | `edit/` | `adjustment_set`, `render_params` |
 | `render/` | `render`, `render_core`, `histogram`, `scopes` |
-| `io/` | `sidecar`, `sidecar_file`, `photo_meta`, `preset`, `virtual_copy`, `minijson`, `file_utils`, `image_codec16`, `image_source`, `exif`, `image_meta`, `color_tag`, `lut_cube`, `lut_library` |
+| `io/` | `sidecar`, `sidecar_file`, `photo_meta`, `preset`, `virtual_copy`, `minijson`, `file_utils`, `image_codec16`, `image_source`, `exif`, `icc`, `inflate`, `image_meta`, `color_tag`, `lut_cube`, `lut_library` |
 | `workers/` | `latest_worker`, `decode_job`, `render_job`, `geometry_job`, `segment_job`, `sync_job`, `thumb_worker`, `export_render`, `export_worker`, `lut_preview_worker` |
 | `app/` | not engine, so no entries below: the UI shell, split out of `main.cpp` into headers that only `main.cpp` includes (see [architecture.md](architecture.md#app-and-maincpp); every file, type and function is documented in [app-headers.md](app-headers.md)) |
 | `tests/` | `check.hpp` (used by `lut_pane_test.cpp`), `literoom_test.cpp` with `cases/*.inc`, `golden_render_test.cpp` with `golden/`, and `lut_pane_test.cpp` |
@@ -820,6 +820,18 @@ Tone curves: control points, the monotone cubic (PCHIP) that turns them into a t
 **`inline void applyLutPixel(const LutPass &p, float &r, float &g, float &b)`**: one pixel in place, `lerp(pixel, lut(pixel), p.amount)`. Requires `p.any()`. The caller clamps to 0..255 first (the color pass does), because the blend starts from the pixel as given.
 
 ---
+
+### `color_space.hpp`
+What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`, and a later converts between two of them. Everything is in `namespace color`.
+
+- A **`Transfer`** is one channel's curve, **encoded 0..1 to linear 0..1**: the identity, a plain gamma, an ICC parametric curve (types 0 to 4, parameters `g a b c d e f`) or a sampled table (linear interpolation). `decode(e)` is the only operation (the input is clamped to 0..1; a base pushed below zero by rounding or a damaged profile gives 0, never NaN). `Transfer::srgb()`, `bt709()`, `makeGamma(g)` and `linear()` make the usual ones.
+- A **`ColorSpace`** is `toXyz`, the row-major 3x3 that takes **linear** RGB to XYZ relative to **D50** (the ICC connection space; columns are the colorants), and a `Transfer` per channel. A gray profile is a `ColorSpace` with `gray` set, one curve three times, and a matrix that sends (1,1,1) to the D50 white.
+- **`classify(space)`** says which of `Known::{Srgb, DisplayP3, AdobeRgb, ProPhoto, Rec2020, Other}` a space is, **by its numbers, never by a name**: primaries within 0.005 of the reference matrix (`sameMatrix`) and every channel's curve `similar()` to the reference curve (the decoded values agree to 0.0008 plus 2.5 % at 18 sample points, wide enough for a profile maker's rounding and narrow enough to tell sRGB from gamma 2.2). So a linear profile called "sRGB linear" is `Other`, and sRGB's colors under a camera maker's name are `Srgb`. `classifyPrimaries(matrix)` ignores the curves (a PNG's `cHRM` knows only primaries).
+- **`ColorProfile`** is what a **file says**: `origin` (`Untagged`, `Icc`, `IccUnread`, `PngSrgb`, `PngChunks`, `ExifSrgb`, `ExifAdobeRgb`), the profile's `name`, the `space`, its `known` class, `supported` (false when the file has a profile whose colors cannot be used: lookup tables only, CMYK, damaged; the space is then the sRGB assumption and `problem` says why), and the raw `icc` bytes. A default `ColorProfile` is untagged sRGB.
+
+The D50 adaptation is Bradford (`bradfordToPcs`); `rgbToXyzD50(Primaries)` builds a matrix from chromaticities, and the `k*Primaries` constants are the standards' (sRGB, Display P3, Adobe RGB, ProPhoto, Rec.2020).
+
+**Depends on:** standard library only. No UI. **Test:** `cases/color_space.inc` (curve values worked by hand, the matrix against the separately written math in `tests/icc_fixture.hpp`, the classification including near misses).
 
 ## Detail effects
 
@@ -1971,19 +1983,51 @@ Presets: a saved **look** (slider values, the four tone curves, the Color Mixer,
 
 **In the app** (`app/presets.hpp`, not this header): the Presets activity keeps a cache of the folder's presets, re-read when the pane is opened and after each save or delete (never per frame). Clicking a row calls `AdjustmentSet::applyPreset`; "Save current look" calls `savePresetFile` with `currentPreset(name)`; unreadable files are skipped silently. `typingInTextField()` is true while the preset-name field has focus (and also while the mask-name or snapshot-name field does), so the plain-key shortcuts (Y, J, Left, Right, Delete...) stand down. The list shows at most `kPresetRows` (24) presets, and a damaged file is skipped.
 
+### `inflate.hpp`
+A small, safe **zlib / deflate decoder**, header-only, in the style of zlib's reference `puff`. It exists because a PNG stores its ICC profile deflate-compressed (the `iCCP` chunk) and reading the profile's primaries and curves needs an inflater; LiteUI decodes whole pictures through libpng or WIC and does not expose the chunk. A decoder only: nothing in the app compresses. Everything is in `namespace inflate`.
+
+It handles stored, fixed-Huffman and dynamic-Huffman blocks inside the zlib wrapper (header check, no preset dictionary, **Adler-32 verified**). It refuses a truncated stream, an over-subscribed or incomplete code, a distance reaching before the start of the output, an invalid block type or symbol, a wrong checksum, and **any output larger than the caller's limit** (so a hostile file cannot inflate into gigabytes). Every input byte is bounds-checked and every loop consumes input or output, so damaged data gives `false`, never a crash or a hang.
+
+**`inline uint32_t adler32(const uint8_t *p, size_t n)`**: Adler-32 (the zlib checksum); forwards to `inflate::adler32`.
+
+**`inline bool rawInflate(const uint8_t *in, size_t n, std::vector<uint8_t> *out, size_t maxOut, size_t *consumed = nullptr, std::string *err = nullptr)`**: raw deflate (RFC 1951) **appended** to `*out`; `*consumed` is how many input bytes the stream used. On failure `*out` holds whatever was decoded before the error and should be discarded; `*err` says why.
+
+**`inline bool zlibDecompress(const uint8_t *in, size_t n, std::vector<uint8_t> *out, size_t maxOut, std::string *err = nullptr)`**: a zlib stream (RFC 1950). `*out` is **replaced**, and is empty after any failure. Bytes after the stream (and its checksum) are ignored: a PNG chunk ends where it ends.
+
+**Depends on:** standard library only. No UI. **Test:** `cases/inflate.inc` (streams made by Python's zlib, hand-built streams for a bad distance and a 258000-byte bomb, every truncation, and random damage, under the sanitizers).
+
+### `icc.hpp`
+Reads an **ICC profile**: what kind it is and, for the common kinds, the colors it describes as a `color::ColorSpace`. A pure parse of a byte buffer; every read is bounds-checked, so a damaged profile gives a refusal with a reason, never a crash or an out-of-range read. Everything is in `namespace icc`.
+
+`Profile parse(const uint8_t *icc, size_t n)` returns a `Profile` whose `kind` is:
+
+| `Kind` | Meaning | `space` |
+|---|---|---|
+| `Matrix` | RGB matrix / TRC profile (`rXYZ gXYZ bXYZ` + `rTRC gTRC bTRC`, v2 and v4): sRGB, Display P3, Adobe RGB, ProPhoto, Rec.2020, camera and scanner matrix profiles | filled (colorants are the matrix columns; `curv` identity / gamma / table and `para` types 0..4 become `Transfer`s) |
+| `Gray` | a `kTRC` gray profile | filled, `gray` set |
+| `Lut` | the colors are only in lookup tables (`A2B0`...): CMYK printers, some v4 "perceptual" sRGB profiles | not filled |
+| `Unsupported` | CMYK or Lab data, device link, abstract or named-color profile | not filled |
+| `Invalid` | too short, no `acsp`, a size field that lies, a broken tag table, no usable colors | not filled |
+
+`usable()` is `Matrix` or `Gray`. A matrix profile that **also** carries tables (`hasLut`) is read by its matrix. Other fields: `name` (the `desc` tag, cleaned), `problem` (why it is not usable), `major` (profile version), `deviceClass` / `dataSpace` / `pcs` (header signatures), `hasMatrix`, `hasLut`. Tags that point outside the file, XYZ values outside about +/-4, curves that do not fit their tag, parametric types above 4, a gamma outside 0.1..10, a parametric curve that decodes to NaN or beyond 4, and colorants that do not span a space are all refused.
+
+**`inline std::string description(const uint8_t *icc, size_t n)`**: the profile's name from its `desc` tag (v2 text or v4 `mluc`, first record), printable ASCII, at most `kProfileNameMax` (79) characters; empty if unreadable. **`inline std::string sanitizeName(const std::string &)`**: the same cleaning for any name (`color_tag` uses it for a PNG's `iCCP` name).
+
+**Depends on:** `color_space.hpp`. No UI. **Test:** `cases/icc.inc` (profiles from `tests/icc_fixture.hpp` of every kind, the colors against the primaries they were built from, malformed tags, every truncation, a byte set to 0x00 and 0xFF at every position).
+
 ### `color_tag.hpp`
-What a picture file says about its **color space**, and carrying that tag into a PNG export. The editor converts nothing: it edits the file's numbers as they are and assumes sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
+What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
 
 | Source | Export | What happens |
 |---|---|---|
 | PNG | PNG | its `iCCP` / `sRGB` / `gAMA` / `cHRM` chunks are copied (`carryColorToPng`) |
 | JPEG | PNG | its ICC profile becomes an `iCCP` chunk |
 | JPEG | JPEG | already done by `image_meta.hpp` (`embedSourceMetadata`) |
-| PNG | JPEG | **not carried**: the PNG's profile is deflate-compressed and reading it would need an inflater (the app's status line says so) |
+| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG; |
 
 The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI, so it behaves the same on Windows and Linux. The chunks go right after IHDR, before PLTE and IDAT, as the PNG specification wants.
 
-**Depends on:** `exif.hpp` (`JpegMeta`, `readJpegMeta`), `file_utils.hpp` (`fsPath`, `readFilePrefix`, `isJpegPath`). No UI. **Test:** `cases/color_tag.inc` (synthetic PNG and JPEG buffers, as the header says). **In the app** (`app/saved_edits.hpp`, not this header): `currentColorTag()` calls `colorTagOf` once per opened picture (the Info pane) and `announceColorTag()` puts `Color: <text>` in the status bar for every file that could be read (with ". Shown as sRGB, not converted" appended when the file is tagged as something else); the single-picture `exportImage` calls `carryColorToPng` after a PNG export (the "Exported" status then carries ` [<description> kept]`) and, for a JPEG export of a non-JPEG source tagged as not sRGB, appends ` (color profile not carried into JPEG)`. The batch `exportPicture` (`export_worker.hpp`) calls `carryColorToPng` after every PNG it writes, 8- or 16-bit, and ignores its result; it adds no "not carried into JPEG" note.
+**Depends on:** `color_space.hpp`, `icc.hpp`, `inflate.hpp`, `exif.hpp` (`JpegMeta`, `readJpegMeta`, `readColorHints`), `file_utils.hpp` (`fsPath`, `readFilePrefix`, `isJpegPath`). No UI. **Test:** `cases/color_tag.inc` (synthetic PNG and JPEG buffers, with real profiles from `tests/icc_fixture.hpp`; it also covers `exif::readColorHints`). **In the app** (`app/saved_edits.hpp`, not this header): `currentColorTag()` calls `colorTagOf` once per opened picture (the Info pane) and `announceColorTag()` puts `Color: <text>` in the status bar for every file that could be read (with ". Shown as sRGB, not converted" appended when the file is tagged as something else); the single-picture `exportImage` calls `carryColorToPng` after a PNG export (the "Exported" status then carries ` [<description> kept]`) and, for a JPEG export of a non-JPEG source tagged as not sRGB, appends ` (color profile not carried into JPEG)`. The batch `exportPicture` (`export_worker.hpp`) calls `carryColorToPng` after every PNG it writes, 8- or 16-bit, and ignores its result; it adds no "not carried into JPEG" note.
 
 **Constants**
 
@@ -1997,7 +2041,7 @@ The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI,
 
 **Types**
 - `struct PngColor { std::vector<uint8_t> iccp, srgb, gama, chrm; }`: the color chunks of a PNG, **payloads only** (CRCs are made again on the way out). `iccp` = profile name, NUL, compression method, compressed profile; `srgb` = 1 byte (rendering intent); `gama` = 4 bytes (gamma × 100000); `chrm` = 32 bytes (white point and primaries). `bool any() const` is true if any of the four is non-empty.
-- `struct ColorTag { std::string text; bool srgb = true; }`: for the Info pane. `text` is empty when the file could not be read. `srgb` is false when the file is tagged as something else (the editor still treats it as sRGB).
+- `struct ColorTag { std::string text; bool srgb = true; color::Known known = color::Known::Srgb; }`: for the Info pane. `text` is empty when the file could not be read. `srgb` is false when the file is tagged as something else. `known` is what the tag says it is (`Other`: not one of the well-known spaces).
 
 **Functions: checksums and bytes**
 
@@ -2035,13 +2079,11 @@ The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI,
 - The same for a file, without holding the image data (it can be hundreds of MB): reads the first `kPngHeadBytes`, builds the new head, writes it to `<path>.colortag.tmp`, streams the rest from the first IDAT in 1 MiB blocks, then renames the temp file over the original (both files are closed first: a rename over an open file fails on Windows).
 - Returns false with the file untouched if anything fails, including when **the first IDAT does not start within the first 1 MiB** (for example a PNG with a very large text chunk before its image data). The temp file is removed on failure. It does not `fsync`.
 
-**`inline std::string sanitizeName(const std::string &s)`**: for a profile name: at most `kProfileNameMax` characters, each byte outside printable ASCII becomes **`?`** (unlike the other `sanitize*Name` functions, which drop such bytes), trailing then leading spaces trimmed. May return an empty string.
+**`inline std::string sanitizeName(const std::string &s)`**: for a profile name: forwards to `icc::sanitizeName` (at most `kProfileNameMax` characters, each byte outside printable ASCII becomes **`?`** (unlike the other `sanitize*Name` functions, which drop such bytes), trailing then leading spaces trimmed).
 
 **Functions: ICC**
 
-**`inline std::string iccDescription(const uint8_t *icc, size_t n)`**
-- A readable name for an ICC profile: its `desc` tag, through `sanitizeName`. Empty if it cannot be read: fewer than 132 bytes, no `acsp` signature at offset 36, more than 1000 tags, a tag table or tag outside the data, or a `desc` of any type other than the two below.
-- v2 `textDescription`: the ASCII count (which includes the NUL) then the text. v4 `multiLocalizedUnicode`: the **first record only**, UTF-16BE, characters outside printable ASCII become `?`.
+**`inline std::string iccDescription(const uint8_t *icc, size_t n)`**: a readable name for an ICC profile; forwards to `icc::description` (see `icc.hpp`). Empty if it cannot be read.
 
 **`inline std::vector<uint8_t> assembleIcc(const std::vector<std::vector<uint8_t>> &chunks)`**: a JPEG's whole ICC profile from `exif::JpegMeta::icc`: each APP2 payload without its 14-byte `"ICC_PROFILE\0"` + sequence header, joined in order (a payload of 14 bytes or fewer adds nothing).
 
@@ -2049,20 +2091,38 @@ The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI,
 
 **`inline bool containsNoCase(const std::string &hay, const char *needle)`**: ASCII case-insensitive substring test.
 
-**`inline ColorTag describeProfile(const std::string &name)`**: if the name contains `srgb` (any case): `"sRGB (embedded profile)"`, `srgb = true`. Otherwise `"<name> (embedded profile, not sRGB)"` (`"unnamed profile"` for an empty name), `srgb = false`. Gotcha: it is a substring test, so any profile whose name merely mentions sRGB counts as sRGB.
+**`inline ColorTag describeProfile(const std::string &name, bool srgb)`**: `srgb`: `"sRGB (embedded profile)"`; otherwise `"<name> (embedded profile, not sRGB)"` (`"unnamed profile"` for an empty name), `known = Other`. **`describeProfile(const std::string &name)`** decides `srgb` from the **name** alone (it contains `srgb`, any case): that is only what a profile whose colors **cannot be read** is judged by now. Gotcha: a name like "sRGB linear" says sRGB.
 
 **`inline std::string profileNameOf(const PngColor &c)`**: the profile name inside `c.iccp` (up to the NUL, at most 80 bytes read), through `sanitizeName`.
 
-**`inline ColorTag describePng(const PngColor &c)`**: first match wins:
-1. `iccp` present: `describeProfile(profileNameOf(c))`.
-2. `srgb` present: `"sRGB"`.
-3. `gama` present: the gamma `g = value / 100000`. If `|g − 0.45455| <= 0.005` (about 2.18 to 2.22): `"gamma 2.2 (assumed sRGB)"`, `srgb = true`. Otherwise `"gamma <1/g, 2 decimals>, not sRGB"` (0 if `g <= 0`), `srgb = false`, with `" (with primaries)"` added if `cHRM` is also there. Gotcha: in the sRGB-like gamma branch `cHRM` is **not looked at**, so a file with a 2.2 gamma and non-sRGB primaries reads as sRGB.
-4. only `chrm`: `"custom primaries, not sRGB"`, `srgb = false`.
+**Functions: what the tags mean** (new ; all return `color::ColorProfile`, see `color_space.hpp`)
+
+**`inline bool pngIccBytes(const PngColor &c, std::vector<uint8_t> *bytes)`**: the profile inside an `iCCP` payload (name, NUL, compression method 0, zlib stream), inflated with `inflate::zlibDecompress`, at most `kMaxIccBytes`. False for a missing NUL within 80 characters, a method other than 0, or damaged / oversized data; `*bytes` is then empty.
+
+**`inline color::ColorProfile profileOfIcc(std::vector<uint8_t> bytes, const std::string &chunkName)`**: parses the profile (`icc::parse`). A usable (matrix or gray) profile is `Origin::Icc`, `space` filled, `known = classify(space)`. Anything else (lookup tables only, CMYK, damaged) is `Origin::IccUnread`, `supported = false`, `problem` set, the space left as the sRGB assumption and `known` taken **from the name** (`srgb` in it means `Srgb`, else `Other`): exactly how every profile was judged before the colors were read. `chunkName` (a PNG's iCCP name) wins over the profile's own description when not empty. The raw bytes are kept in `icc`.
+
+**`inline color::ColorProfile profileOfPngIccp(const PngColor &c)`**: inflate then `profileOfIcc`; a payload that cannot be inflated is `IccUnread` judged by its name.
+
+**`inline bool primariesFromChrm(const std::vector<uint8_t> &chrm, color::Primaries *out)`**: the 32-byte `cHRM` payload as primaries (each value / 100000). False for a wrong size, a value outside 0..1, a `y` of 0, or three primaries that do not span a space.
+
+**`inline color::ColorProfile profileOfPng(const PngColor &c)`**: `iCCP` wins; then `sRGB` (`Origin::PngSrgb`); then `gAMA` / `cHRM` (`Origin::PngChunks`): a file gamma within 0.005 of 0.45455 is the **sRGB curve**, another gamma is a plain power curve of 1/g (refused outside 0.1..10), no `gAMA` means the sRGB curve, no `cHRM` means sRGB primaries; the result is classified by its numbers. Unusable chunks give `supported = false`. No color chunk: untagged.
+
+**`inline color::ColorProfile profileOfJpeg(const uint8_t *data, size_t n)`**: the embedded ICC profile if there is one (named by its description, `"ICC profile"` if empty); else, from `exif::readColorHints`: ColorSpace 1 is `ExifSrgb`; ColorSpace 2 or interoperability index `R03` is `ExifAdobeRgb` (cameras that shoot Adobe RGB usually embed **no** profile and write ColorSpace 0xFFFF plus `R03`); an explicit ColorSpace 1 beats `R03`; ColorSpace 0xFFFF alone says nothing; an embedded profile beats all of it.
+
+**`inline bool profileOfFile(const std::string &path, color::ColorProfile *out, size_t prefixBytes = kInfoPrefixBytes)`**: the above for a file (a PNG by signature, a JPEG by extension; anything else untagged). False if the file cannot be read.
+
+**`inline ColorTag describeProfileOf(const color::ColorProfile &p)`**: the Info-pane wording: `"untagged (assumed sRGB)"`; `"sRGB (embedded profile)"` or `"<name> (embedded profile, not sRGB)"` (an unnamed but readable profile is named after the known space, else `"unnamed profile"`); `"sRGB"` (PNG chunk); `"sRGB (EXIF)"`; `"Adobe RGB (EXIF, no profile embedded)"`.
+
+**`inline ColorTag describePng(const PngColor &c)`**: `describeProfileOf(profileOfPng(c))`, with the chunk cases worded by which chunks decided (first match wins after `iccp` and `srgb`):
+1. a gamma other than the sRGB-like one: `"gamma <1/g, 2 decimals>, not sRGB"` (0 if `g <= 0`), `srgb = false`, with `" (with primaries)"` when `cHRM` is there too;
+2. `cHRM` present but unusable: `"custom primaries, not sRGB"`;
+3. sRGB-like `gAMA` alone: `"gamma 2.2 (assumed sRGB)"`; with `cHRM` that classifies as sRGB: `"sRGB (gAMA + cHRM)"`; as another known space: `"<name> (gAMA + cHRM), not sRGB"` (for example Display P3); as known primaries with another curve: `"<name> primaries, not sRGB"`; otherwise `"custom primaries, not sRGB"`;
+4. `cHRM` alone: `"sRGB primaries (assumed sRGB)"`, `"<name> primaries, not sRGB"` or `"custom primaries, not sRGB"`;
 5. nothing: `"untagged (assumed sRGB)"`.
 
 **`inline ColorTag colorTagOf(const std::string &path)`**
 - What the file at `path` is tagged as. Reads the first `kInfoPrefixBytes`. An unreadable or empty file gives an **empty** `text`; anything else starts as `"untagged (assumed sRGB)"`.
-- A **PNG is recognized by its signature, not its extension**; a **JPEG by its extension** (`isJpegPath`) and then its ICC profile (named by `iccDescription`, or `"ICC profile"` if that is empty). Any other file, or a picture with no tag, stays untagged. A JPEG profile that is cut off by the 2 MiB prefix fails validation in `readJpegMeta` and reads as untagged.
+- A **PNG is recognized by its signature, not its extension** (`describePng`); a **JPEG by its extension** (`isJpegPath`) and then `profileOfJpeg` (its ICC profile, else its EXIF hints). Any other file, or a picture with no tag, stays untagged.
 
 **`inline PngColor colorOfSource(const std::string &sourcePath, std::string *text)`**
 - The tags `sourcePath` has, as the chunks a PNG export gets: its own for a PNG; for a JPEG, an `iCCP` made from the profile (name, NUL, method 0, `zlibStored` data). Reads the first `kCarryPrefixBytes`. Empty (`any()` false) for an untagged or unreadable source, or a JPEG profile that is empty or over `kMaxIccBytes`.
@@ -2386,6 +2446,8 @@ JPEG metadata with no dependencies: the EXIF orientation tag, carrying a source 
 - `dropGps(t, ifd0)`: the work behind `stripGps` (see there). Everything it needs is read before anything is zeroed.
 - `isExifPayload`, `isIccPayload`: header checks. `normalizeIcc(icc)`: validates and orders the chunks.
 - For `readPhotoInfo`: `findExifSegment` (the first EXIF APP1 payload, pointing into the input), `cleanText` (the text rules above), `valueOffset` (where an entry's values live: inline if they fit in 4 bytes, else at the stored offset, range-checked), `readText`, `readRational` (zero denominators rejected), `readFirstUInt` (SHORT or LONG), the one-call `textTag` / `rationalTag` / `uintTag`, `normalizeDate`, and `trimmedFixed` (fixed-point text without trailing zeros).
+
+**Color hints** . **`struct ColorHints { int colorSpace = 0; std::string interop; bool any() const; }`** and **`inline bool readColorHints(const uint8_t *data, size_t size, ColorHints *out)`**: from the first EXIF block of a JPEG held in memory, the EXIF `ColorSpace` (tag 0xA001: 1 sRGB, 2 Adobe RGB for some writers, 0xFFFF uncalibrated, 0 absent) and the **interoperability index** (the Exif IFD's pointer 0xA005, then tag 0x0001 in that IFD: `R98` sRGB, `R03` Adobe RGB, `THM` a thumbnail; letters and digits only, at most 8). Cameras that shoot Adobe RGB very often write no ICC profile and rely on `0xFFFF` plus `R03`; `color_tag::profileOfJpeg` uses this. False only if the data is not a JPEG; true with empty fields when there is no EXIF block or no such tag. Bounds-checked like `readPhotoInfo`; like it, it reads the first EXIF APP1 **as it is**. Tested from `cases/color_tag.inc`.
 
 ### `image_meta.hpp`
 Glue between `file_utils.hpp`, `virtual_copy.hpp`, `exif.hpp` and `geometry.hpp`: reads a file's camera rotation as an `Orient`, reads its camera data for the Info pane, and copies metadata into an export. No UI, no editor state, so all three functions are tested with synthetic JPEG files in a temp folder.
@@ -2712,3 +2774,6 @@ The tiny test harness used by `lut_pane_test.cpp` (the other stand-alone program
 - **`CHECK_NEAR(a, b, tol)`**: fails unless `|a − b| <= tol`. All three are converted to `double`. A NaN on either side fails. Prints both values.
 
 **`inline int finish()`**: prints `all ok` or `<N> FAILED`. Returns 0 if there were no failures, otherwise 1. Use it as the last line: `return finish();`.
+
+### `icc_fixture.hpp`
+(In `tests/`, not `src/`.) A test-only builder of **ICC profiles**, as bytes, from primaries and a transfer curve: a structurally valid v2 or v4 profile with `desc`, `cprt`, `wtpt`, the D50-adapted colorants (Bradford), the three curves (one shared block, as real profiles do) and, for v4, `chad`; or a gray profile (`kTRC`); or a LUT profile (an `A2B0` `mft1` table, no colorants); or CMYK. Named profiles: `srgb(v4)`, `displayP3(v4)`, `adobeRgb()`, `proPhoto()`, `rec2020()`, `linearSrgb()`, `gray(gamma)`, `lutOnly(name)`, `cmyk()`; anything else is a `Spec` passed to `build()`. `kPublished*` are the D50 colorants of the well-known spaces as profile makers print them. It is the **independent oracle** for the ICC reader and the color transform: its colorant math is written separately from `color_space.hpp`, and `cases/icc_fixture.inc` tests it against published numbers. Pure standard C++ (no LiteUI, no Catch2), never included by the app.

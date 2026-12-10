@@ -1,9 +1,9 @@
 // color_tag.hpp - What a picture file says about its COLOR SPACE, and carrying it into an export.
 //
-// The editor does its arithmetic on the file's numbers as they are (it assumes sRGB-encoded values and
-// converts nothing). That is right while the export says the same thing the source did, and wrong when
-// the tag is lost: a Display P3 or Adobe RGB picture exported as an untagged PNG is read as sRGB by every
-// other program, and looks dull. So the tags travel with the picture:
+// The editor does its arithmetic on the file's numbers as they are (it edits in the file's own color space
+// and converts nothing; docs/color-management.md). That is right while the export says the same thing the
+// source did, and wrong when the tag is lost: a Display P3 or Adobe RGB picture exported as an untagged PNG
+// is read as sRGB by every other program, and looks dull. So the tags travel with the picture:
 //
 //   * PNG source -> PNG export: its iCCP / sRGB / gAMA / cHRM chunks are copied (carryColorToPng),
 //   * JPEG source -> PNG export: its ICC profile becomes an iCCP chunk,
@@ -11,8 +11,14 @@
 //   * the Info pane and the status bar say what the open file is (colorTagOf).
 // A source with no tag stays untagged: nothing is ever invented. No pixel is converted anywhere.
 //
-// Not carried: the profile of a PNG source exported as JPEG (it is stored deflate-compressed; reading it
-// would need an inflater).
+// What a file's tag MEANS is worked out here from the file's contents, not from a name: profileOfFile reads
+// the embedded ICC profile (engine/io/icc.hpp, inflating a PNG's compressed iCCP with inflate.hpp), or a
+// PNG's sRGB / gAMA / cHRM chunks, or a JPEG's EXIF ColorSpace and interoperability index (Adobe RGB
+// without a profile), into a color::ColorProfile: the primaries and curves, the well-known space they are
+// if they are one, and where the information came from. A profile whose colors cannot be used (lookup
+// tables only, CMYK, damaged) is reported as such, and then, as before, only its NAME is looked at.
+//
+// Not carried yet: the profile of a PNG source exported as JPEG.
 //
 // The PNG work is a byte splice like exif::embed: no libpng, no zlib, so it behaves the same
 // on Windows and Linux and is tested with synthetic files. The only thing taken from liteui.hpp is its
@@ -33,8 +39,11 @@
 #include <string>
 #include <vector>
 
+#include "engine/color/color_space.hpp"
 #include "engine/io/exif.hpp"
 #include "engine/io/file_utils.hpp" // fsPath, readFilePrefix, isJpegPath
+#include "engine/io/icc.hpp"
+#include "engine/io/inflate.hpp"
 #include "liteui.hpp"        // liteui_image::crc32
 
 namespace color_tag
@@ -47,29 +56,12 @@ namespace color_tag
   constexpr size_t kMaxIccBytes = size_t{16} << 20;
   // How much of an exported PNG's start is searched for its first IDAT chunk when tags are inserted.
   constexpr size_t kPngHeadBytes = size_t{1} << 20;
-  constexpr size_t kProfileNameMax = 79; // the PNG limit for an iCCP profile name
+  constexpr size_t kProfileNameMax = icc::kProfileNameMax; // the PNG limit for an iCCP profile name
 
   // ------------------------------------------------------------ checksums
   // The PNG chunk CRC is liteui_image::crc32 (liteui.hpp): 0 to start, like zlib's crc32().
 
-  inline uint32_t adler32(const uint8_t *p, size_t n)
-  {
-    uint32_t a = 1, b = 0;
-    while (n > 0)
-    {
-      const size_t block = std::min<size_t>(n, 5552); // the most that can't overflow 32 bits
-      for (size_t i = 0; i < block; ++i)
-      {
-        a += p[i];
-        b += a;
-      }
-      a %= 65521u;
-      b %= 65521u;
-      p += block;
-      n -= block;
-    }
-    return (b << 16) | a;
-  }
+  inline uint32_t adler32(const uint8_t *p, size_t n) { return inflate::adler32(p, n); }
 
   inline uint32_t be32(const uint8_t *p)
   {
@@ -331,69 +323,11 @@ namespace color_tag
     return ok;
   }
 
-  // Printable ASCII only, at most kProfileNameMax characters, trimmed.
-  inline std::string sanitizeName(const std::string &s)
-  {
-    std::string o;
-    for (const char ch : s)
-    {
-      const unsigned char c = static_cast<unsigned char>(ch);
-      if (o.size() >= kProfileNameMax)
-        break;
-      o.push_back(c >= 32 && c < 127 ? static_cast<char>(c) : '?');
-    }
-    while (!o.empty() && o.back() == ' ')
-      o.pop_back();
-    const size_t b = o.find_first_not_of(' ');
-    return b == std::string::npos ? std::string() : o.substr(b);
-  }
+  inline std::string sanitizeName(const std::string &s) { return icc::sanitizeName(s); }
 
   // ---------------------------------------------------------------- ICC
-  // A readable name for an ICC profile: its 'desc' tag (v2 textDescription or v4 multiLocalizedUnicode,
-  // first record), printable ASCII only, at most kProfileNameMax characters. Empty if it can't be read.
-  inline std::string iccDescription(const uint8_t *icc, size_t n)
-  {
-    if (!icc || n < 132 || std::memcmp(icc + 36, "acsp", 4) != 0)
-      return {};
-    const uint32_t count = be32(icc + 128);
-    if (count > 1000 || 132 + size_t{12} * count > n)
-      return {};
-    for (uint32_t i = 0; i < count; ++i)
-    {
-      const uint8_t *e = icc + 132 + size_t{12} * i;
-      if (std::memcmp(e, "desc", 4) != 0)
-        continue;
-      const uint32_t off = be32(e + 4), size = be32(e + 8);
-      if (off > n || size > n - off || size < 12)
-        return {};
-      const uint8_t *tag = icc + off;
-      if (std::memcmp(tag, "desc", 4) == 0) // v2: ASCII count (with NUL), then the text
-      {
-        const uint32_t cnt = be32(tag + 8);
-        if (cnt == 0 || cnt > size - 12)
-          return {};
-        return sanitizeName(std::string(reinterpret_cast<const char *>(tag + 12), cnt - 1));
-      }
-      if (std::memcmp(tag, "mluc", 4) == 0 && size >= 28) // v4: records of UTF-16BE text
-      {
-        const uint32_t recs = be32(tag + 8), recSize = be32(tag + 12);
-        if (recs < 1 || recSize < 12)
-          return {};
-        const uint32_t len = be32(tag + 20), at = be32(tag + 24);
-        if (at > size || len > size - at)
-          return {};
-        std::string s;
-        for (uint32_t k = 0; k + 1 < len; k += 2)
-        {
-          const uint8_t hi = tag[at + k], lo = tag[at + k + 1];
-          s.push_back(hi == 0 && lo >= 32 && lo < 127 ? static_cast<char>(lo) : '?');
-        }
-        return sanitizeName(s);
-      }
-      return {};
-    }
-    return {};
-  }
+  // A readable name for an ICC profile: its 'desc' tag (see icc::description). Empty if it can't be read.
+  inline std::string iccDescription(const uint8_t *icc, size_t n) { return icc::description(icc, n); }
 
   // The ICC profile of a JPEG, whole: its APP2 payloads (see exif::JpegMeta::icc) without their
   // "ICC_PROFILE\0" + sequence header (14 bytes each).
@@ -410,7 +344,8 @@ namespace color_tag
   struct ColorTag
   {
     std::string text; // for the Info pane; empty when the file could not be read
-    bool srgb = true; // false: the file is tagged as something else (the editor still treats it as sRGB)
+    bool srgb = true; // false: the file is tagged as something else
+    color::Known known = color::Known::Srgb; // Other: a profile that is not one of the well-known spaces
   };
 
   inline bool containsNoCase(const std::string &hay, const char *needle)
@@ -420,19 +355,23 @@ namespace color_tag
                        { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }) != hay.end();
   }
 
-  // An embedded profile called `name` (empty: unnamed).
-  inline ColorTag describeProfile(const std::string &name)
+  // An embedded profile called `name` (empty: unnamed), sRGB or not as the caller has decided.
+  inline ColorTag describeProfile(const std::string &name, bool srgb)
   {
     ColorTag t;
-    if (containsNoCase(name, "srgb"))
+    if (srgb)
     {
       t.text = "sRGB (embedded profile)";
       return t;
     }
     t.srgb = false;
+    t.known = color::Known::Other;
     t.text = (name.empty() ? std::string("unnamed profile") : name) + " (embedded profile, not sRGB)";
     return t;
   }
+  // The same when only the NAME is known: it is sRGB if the name says so. (What a profile that cannot be
+  // read is judged by; a readable profile is judged by its colors, see profileOfIcc.)
+  inline ColorTag describeProfile(const std::string &name) { return describeProfile(name, containsNoCase(name, "srgb")); }
 
   inline std::string profileNameOf(const PngColor &c)
   {
@@ -442,45 +381,265 @@ namespace color_tag
     return sanitizeName(raw);
   }
 
-  inline ColorTag describePng(const PngColor &c)
+  // ---------------------------------------------------------------- what the tags mean
+  // The ICC profile inside an iCCP chunk's payload (name, NUL, compression method 0, a zlib stream),
+  // inflated. False if the payload is damaged, not deflate, or inflates to more than kMaxIccBytes.
+  inline bool pngIccBytes(const PngColor &c, std::vector<uint8_t> *bytes)
   {
+    bytes->clear();
+    size_t i = 0;
+    while (i < c.iccp.size() && c.iccp[i] != 0 && i <= kProfileNameMax)
+      ++i;
+    if (i + 2 >= c.iccp.size() || c.iccp[i] != 0 || c.iccp[i + 1] != 0)
+      return false;
+    return inflate::zlibDecompress(c.iccp.data() + i + 2, c.iccp.size() - i - 2, bytes, kMaxIccBytes);
+  }
+
+  // A profile's bytes as a ColorProfile. `chunkName` is the name a PNG's iCCP chunk gave it (it wins over
+  // the profile's own description; empty: use the description). A profile whose colors can be read is
+  // classified by its numbers; one that cannot (lookup tables only, CMYK, damaged) is IccUnread and is
+  // judged by its name alone, as every profile was before the colors were read.
+  inline color::ColorProfile profileOfIcc(std::vector<uint8_t> bytes, const std::string &chunkName)
+  {
+    color::ColorProfile p;
+    p.icc = std::move(bytes);
+    const icc::Profile q = icc::parse(p.icc.data(), p.icc.size());
+    p.name = chunkName.empty() ? q.name : chunkName;
+    if (q.usable())
+    {
+      p.origin = color::Origin::Icc;
+      p.space = q.space;
+      p.known = color::classify(q.space);
+      return p;
+    }
+    p.origin = color::Origin::IccUnread;
+    p.supported = false;
+    p.problem = q.problem;
+    p.known = containsNoCase(p.name, "srgb") ? color::Known::Srgb : color::Known::Other;
+    return p;
+  }
+
+  inline color::ColorProfile profileOfPngIccp(const PngColor &c)
+  {
+    std::vector<uint8_t> bytes;
+    const std::string name = profileNameOf(c);
+    if (pngIccBytes(c, &bytes))
+      return profileOfIcc(std::move(bytes), name);
+    color::ColorProfile p; // the profile can't be inflated: the name is all there is
+    p.origin = color::Origin::IccUnread;
+    p.name = name;
+    p.supported = false;
+    p.problem = "the embedded profile could not be decompressed";
+    p.known = containsNoCase(name, "srgb") ? color::Known::Srgb : color::Known::Other;
+    return p;
+  }
+
+  // The cHRM chunk (white point, then red, green, blue; each x and y times 100000) as primaries. False if the
+  // chunk is not 32 bytes, a value is out of range, or the three primaries do not span a color space.
+  inline bool primariesFromChrm(const std::vector<uint8_t> &chrm, color::Primaries *out)
+  {
+    if (chrm.size() != 32)
+      return false;
+    double v[8];
+    for (size_t i = 0; i < 8; ++i)
+    {
+      v[i] = be32(chrm.data() + 4 * i) / 100000.0;
+      if (!(v[i] >= 0.0 && v[i] <= 1.0) || (i % 2 == 1 && v[i] <= 0.0))
+        return false;
+    }
+    const color::Primaries p{{v[2], v[3]}, {v[4], v[5]}, {v[6], v[7]}, {v[0], v[1]}};
+    const color::Xyz r = color::xyzOf(p.r), g = color::xyzOf(p.g), b = color::xyzOf(p.b);
+    if (!(std::fabs(color::det({r.x, g.x, b.x, r.y, g.y, b.y, r.z, g.z, b.z})) > 1e-9))
+      return false;
+    *out = p;
+    return true;
+  }
+
+  // What a PNG's chunks say. iCCP wins, then sRGB, then gAMA / cHRM (a gAMA of about 0.45455 is the sRGB
+  // curve; another gamma is a plain power curve; no cHRM means sRGB primaries). No chunk: untagged.
+  inline color::ColorProfile profileOfPng(const PngColor &c)
+  {
+    using namespace color;
     if (!c.iccp.empty())
-      return describeProfile(profileNameOf(c));
-    ColorTag t;
+      return profileOfPngIccp(c);
+    ColorProfile p; // untagged: sRGB assumed
     if (!c.srgb.empty())
     {
-      t.text = "sRGB";
-      return t;
+      p.origin = Origin::PngSrgb;
+      return p;
     }
+    if (c.gama.empty() && c.chrm.empty())
+      return p;
+    p.origin = Origin::PngChunks;
+    Primaries prim = kSrgbPrimaries;
+    const bool primOk = c.chrm.empty() || primariesFromChrm(c.chrm, &prim);
+    Transfer t = Transfer::srgb();
+    bool gammaOk = true;
     if (!c.gama.empty())
     {
-      const double g = be32(c.gama.data()) / 100000.0; // the file's gamma, 0.45455 for sRGB-like
-      char buf[64];
-      if (g > 0.0 && std::abs(g - 0.45455) <= 0.005)
+      const double g = be32(c.gama.data()) / 100000.0; // the file's gamma: 0.45455 for sRGB-like
+      if (g > 0.0 && std::fabs(g - 0.45455) <= 0.005)
+        t = Transfer::srgb();
+      else if (g > 0.0 && 1.0 / g >= 0.1 && 1.0 / g <= 10.0)
+        t = Transfer::makeGamma(1.0 / g);
+      else
+        gammaOk = false;
+    }
+    if (!primOk || !gammaOk)
+    {
+      p.supported = false;
+      p.known = Known::Other;
+      p.problem = !primOk ? "the cHRM chunk is not usable" : "the gAMA chunk is not usable";
+      return p;
+    }
+    p.space = makeSpace(prim, t);
+    p.known = classify(p.space);
+    return p;
+  }
+
+  // What a JPEG says: its ICC profile if it has one; else its EXIF ColorSpace (1: sRGB) or Adobe RGB
+  // (ColorSpace 2, or the interoperability index R03 that cameras write instead of a profile); else nothing.
+  inline color::ColorProfile profileOfJpeg(const uint8_t *data, size_t n)
+  {
+    using namespace color;
+    ColorProfile p;
+    exif::JpegMeta meta;
+    if (!exif::readJpegMeta(data, n, &meta))
+      return p;
+    if (!meta.icc.empty())
+    {
+      std::vector<uint8_t> bytes = assembleIcc(meta.icc);
+      if (!bytes.empty() && bytes.size() <= kMaxIccBytes)
       {
-        t.text = "gamma 2.2 (assumed sRGB)";
-        return t;
+        p = profileOfIcc(std::move(bytes), "");
+        if (p.name.empty())
+          p.name = "ICC profile"; // the same fallback colorOfSource uses
+        return p;
       }
+    }
+    exif::ColorHints h;
+    exif::readColorHints(data, n, &h);
+    if (h.colorSpace == 1)
+    {
+      p.origin = Origin::ExifSrgb;
+      return p;
+    }
+    if (h.colorSpace == 2 || h.interop == "R03")
+    {
+      p.origin = Origin::ExifAdobeRgb;
+      p.name = knownName(Known::AdobeRgb);
+      p.space = makeSpace(Known::AdobeRgb);
+      p.known = Known::AdobeRgb;
+    }
+    return p;
+  }
+
+  // What the file at `path` says about its color (a PNG by its signature, a JPEG by its extension and
+  // contents; anything else is untagged). False if the file can't be read.
+  inline bool profileOfFile(const std::string &path, color::ColorProfile *out, size_t prefixBytes = kInfoPrefixBytes)
+  {
+    *out = color::ColorProfile{};
+    std::vector<uint8_t> head;
+    if (!readFilePrefix(path, prefixBytes, &head) || head.empty())
+      return false;
+    if (pngSignature(head.data(), head.size()))
+    {
+      PngColor c;
+      if (readPngColor(head.data(), head.size(), &c))
+        *out = profileOfPng(c);
+      return true;
+    }
+    if (isJpegPath(path))
+      *out = profileOfJpeg(head.data(), head.size());
+    return true;
+  }
+
+  // The Info-pane wording for a profile. (A PNG's chunk cases are worded by describePng.)
+  inline ColorTag describeProfileOf(const color::ColorProfile &p)
+  {
+    using color::Origin;
+    ColorTag t;
+    t.known = p.known;
+    t.srgb = p.known == color::Known::Srgb;
+    switch (p.origin)
+    {
+    case Origin::Untagged:
+      t.text = "untagged (assumed sRGB)";
+      break;
+    case Origin::Icc:
+    case Origin::IccUnread:
+    {
+      if (t.srgb)
+      {
+        t.text = "sRGB (embedded profile)";
+        break;
+      }
+      std::string name = p.name;
+      if (name.empty())
+        name = p.origin == Origin::Icc && p.known != color::Known::Other ? color::knownName(p.known) : "unnamed profile";
+      t.text = name + " (embedded profile, not sRGB)";
+      break;
+    }
+    case Origin::PngSrgb:
+      t.text = "sRGB";
+      break;
+    case Origin::PngChunks:
+      t.text = t.srgb ? "sRGB (PNG gAMA / cHRM)" : "custom color space (PNG gAMA / cHRM)";
+      break;
+    case Origin::ExifSrgb:
+      t.text = "sRGB (EXIF)";
+      break;
+    case Origin::ExifAdobeRgb:
+      t.text = "Adobe RGB (EXIF, no profile embedded)";
+      break;
+    }
+    return t;
+  }
+
+  inline ColorTag describePng(const PngColor &c)
+  {
+    const color::ColorProfile p = profileOfPng(c);
+    ColorTag t = describeProfileOf(p);
+    if (p.origin != color::Origin::PngChunks)
+      return t;
+    // The wording that says WHICH chunks decided it.
+    const bool haveGama = !c.gama.empty(), havePrim = !c.chrm.empty();
+    const double g = haveGama ? be32(c.gama.data()) / 100000.0 : 0.0; // the file's gamma, 0.45455 for sRGB-like
+    const bool srgbCurve = haveGama && g > 0.0 && std::fabs(g - 0.45455) <= 0.005;
+    char buf[64];
+    if (haveGama && !srgbCurve) // some other gamma, usable or not
+    {
       std::snprintf(buf, sizeof buf, "gamma %.2f, not sRGB", g > 0.0 ? 1.0 / g : 0.0);
       t.srgb = false;
+      t.known = color::Known::Other;
       t.text = buf;
-      if (!c.chrm.empty())
+      if (havePrim)
         t.text += " (with primaries)";
       return t;
     }
-    if (!c.chrm.empty())
+    if (!p.supported) // an sRGB curve (or none) with primaries that make no sense
     {
       t.srgb = false;
+      t.known = color::Known::Other;
       t.text = "custom primaries, not sRGB";
       return t;
     }
-    t.text = "untagged (assumed sRGB)";
+    if (t.srgb)
+      t.text = havePrim ? (haveGama ? "sRGB (gAMA + cHRM)" : "sRGB primaries (assumed sRGB)") : "gamma 2.2 (assumed sRGB)";
+    else if (p.known != color::Known::Other)
+      t.text = std::string(color::knownName(p.known)) + (haveGama ? " (gAMA + cHRM), not sRGB" : " primaries, not sRGB");
+    else
+    {
+      const color::Known prim = color::classifyPrimaries(p.space.toXyz);
+      t.text = prim != color::Known::Other ? std::string(color::knownName(prim)) + " primaries, not sRGB"
+                                           : std::string("custom primaries, not sRGB");
+    }
     return t;
   }
 
   // What the file at `path` is tagged as: a PNG by its signature (not its extension), a JPEG by its
-  // ICC profile. Anything else, or a picture with no tag, is "untagged (assumed sRGB)". An unreadable
-  // file gives an empty text.
+  // ICC profile or its EXIF color hints. Anything else, or a picture with no tag, is "untagged (assumed
+  // sRGB)". An unreadable file gives an empty text.
   inline ColorTag colorTagOf(const std::string &path)
   {
     ColorTag t;
@@ -496,17 +655,7 @@ namespace color_tag
       return t;
     }
     if (isJpegPath(path))
-    {
-      exif::JpegMeta meta;
-      if (exif::readJpegMeta(head.data(), head.size(), &meta) && !meta.icc.empty())
-      {
-        const std::vector<uint8_t> icc = assembleIcc(meta.icc);
-        std::string name = iccDescription(icc.data(), icc.size());
-        if (name.empty())
-          name = "ICC profile"; // the same fallback colorOfSource uses
-        return describeProfile(name);
-      }
-    }
+      return describeProfileOf(profileOfJpeg(head.data(), head.size()));
     return t;
   }
 
@@ -530,19 +679,23 @@ namespace color_tag
       exif::JpegMeta meta;
       if (exif::readJpegMeta(head.data(), head.size(), &meta) && !meta.icc.empty())
       {
-        const std::vector<uint8_t> icc = assembleIcc(meta.icc);
-        if (icc.empty() || icc.size() > kMaxIccBytes)
+        std::vector<uint8_t> bytes = assembleIcc(meta.icc);
+        if (bytes.empty() || bytes.size() > kMaxIccBytes)
           return c;
-        std::string name = iccDescription(icc.data(), icc.size());
+        std::string name = iccDescription(bytes.data(), bytes.size());
         if (name.empty())
           name = "ICC profile";
         c.iccp.assign(name.begin(), name.end());
         c.iccp.push_back(0); // end of the name
         c.iccp.push_back(0); // compression method 0 (deflate)
-        const std::vector<uint8_t> z = zlibStored(icc.data(), icc.size());
+        const std::vector<uint8_t> z = zlibStored(bytes.data(), bytes.size());
         c.iccp.insert(c.iccp.end(), z.begin(), z.end());
         if (text)
-          *text = describeProfile(name).text;
+        {
+          color::ColorProfile p = profileOfIcc(std::move(bytes), "");
+          p.name = name;
+          *text = describeProfileOf(p).text;
+        }
       }
     }
     return c;
