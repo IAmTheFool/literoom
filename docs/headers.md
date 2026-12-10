@@ -822,7 +822,7 @@ Tone curves: control points, the monotone cubic (PCHIP) that turns them into a t
 ---
 
 ### `color_space.hpp`
-What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`, and a later converts between two of them. Everything is in `namespace color`.
+What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`. Everything is in `namespace color`.
 
 - A **`Transfer`** is one channel's curve, **encoded 0..1 to linear 0..1**: the identity, a plain gamma, an ICC parametric curve (types 0 to 4, parameters `g a b c d e f`) or a sampled table (linear interpolation). `decode(e)` is the only operation (the input is clamped to 0..1; a base pushed below zero by rounding or a damaged profile gives 0, never NaN). `Transfer::srgb()`, `bt709()`, `makeGamma(g)` and `linear()` make the usual ones.
 - A **`ColorSpace`** is `toXyz`, the row-major 3x3 that takes **linear** RGB to XYZ relative to **D50** (the ICC connection space; columns are the colorants), and a `Transfer` per channel. A gray profile is a `ColorSpace` with `gray` set, one curve three times, and a matrix that sends (1,1,1) to the D50 white.
@@ -832,6 +832,16 @@ What an RGB color space **is**, as numbers, and which well-known space a set of 
 The D50 adaptation is Bradford (`bradfordToPcs`); `rgbToXyzD50(Primaries)` builds a matrix from chromaticities, and the `k*Primaries` constants are the standards' (sRGB, Display P3, Adobe RGB, ProPhoto, Rec.2020).
 
 **Depends on:** standard library only. No UI. **Test:** `cases/color_space.inc` (curve values worked by hand, the matrix against the separately written math in `tests/icc_fixture.hpp`, the classification including near misses).
+
+### `cms.hpp`
+Converts pixels from one RGB color space to another. Pure math on float levels: no file format, no UI, no global state. Everything is in `namespace cms`.
+
+- **`Transform build(const color::ColorSpace &from, const color::ColorSpace &to)`**: decode each channel with `from`'s curve, one 3x3 (linear RGB -> XYZ D50 -> `to`'s linear RGB, in double), clip per channel to 0..1 (decision D4), encode with the inverse of `to`'s curve. The curves are 4096-entry tables (`kTableSize`), indexed by sqrt(encoded) and linear^(1/4) so the samples crowd near black. A gray `from` keeps its RGB and converts only the curve; a gray or singular `to` gives `ok = false`, `identity = true` and a `problem`.
+- **`Transform`**: `ok`, `identity`, `problem`, the matrix `m` and the tables. **`apply(float *rgba, size_t n)`** converts `n` interleaved RGBA samples in place (a partial pixel at the end is left alone); alpha untouched; output always 0..255, NaN and infinities to 0. Does nothing when `identity`. **`convert(r, g, b)`** is one pixel.
+- **Identity** when both spaces `classify` as the same well-known space, or when no level moves by more than **`kIdentityTolerance`** (0.25) over all 256 neutrals and a 17^3 grid.
+- **`double encode(const color::Transfer &t, double y)`**: the exact inverse of a curve (linear 0..1 -> encoded 0..1): analytic for gamma and the parametric types, checked against `decode`, bisection otherwise. 0 below the curve's start (and for NaN), 1 above its end.
+
+**Depends on:** `color_space.hpp`. No UI. **Test:** `cases/cms.inc`.
 
 ## Detail effects
 
@@ -2015,6 +2025,15 @@ Reads an **ICC profile**: what kind it is and, for the common kinds, the colors 
 
 **Depends on:** `color_space.hpp`. No UI. **Test:** `cases/icc.inc` (profiles from `tests/icc_fixture.hpp` of every kind, the colors against the primaries they were built from, malformed tags, every truncation, a byte set to 0x00 and 0xFF at every position).
 
+### `icc_write.hpp`
+Writes a small **ICC v2.4 display profile** (matrix / TRC) from a `color::ColorSpace`, so an export can embed sRGB, Display P3 or Adobe RGB without shipping `.icc` files. Everything is in `namespace icc_write`.
+
+- **`Bytes synthesize(color::Known k)`**: the profile for `Srgb`, `DisplayP3` or `AdobeRgb`, named by **`profileName(k)`** ("sRGB IEC61966-2.1", "Display P3", "Adobe RGB (compatible)"); empty for any other `Known`.
+- **`Bytes synthesize(const color::ColorSpace &space, const std::string &name)`**: any RGB space; empty for a gray space or a matrix that is not finite or does not span a space. The name is reduced to printable ASCII.
+- Tags `desc`, `cprt`, `wtpt` (D50), `rXYZ gXYZ bXYZ` (s15Fixed16) and `rTRC gTRC bTRC` as `curv`: no entries for a linear curve, one u8Fixed8 gamma when the gamma is exactly representable, else **`kCurveSamples`** (1024) uint16 samples; identical curves share one block. Fixed date and no profile ID, so the same input gives the same bytes.
+
+**Depends on:** `color_space.hpp`. No UI. **Test:** `cases/icc_write.inc` (layout walked byte by byte; read back with `icc.hpp` against the published colorants in `tests/icc_fixture.hpp`).
+
 ### `color_tag.hpp`
 What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
 
@@ -2023,7 +2042,7 @@ What a picture file says about its **color space**, worked out from its **conten
 | PNG | PNG | its `iCCP` / `sRGB` / `gAMA` / `cHRM` chunks are copied (`carryColorToPng`) |
 | JPEG | PNG | its ICC profile becomes an `iCCP` chunk |
 | JPEG | JPEG | already done by `image_meta.hpp` (`embedSourceMetadata`) |
-| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG; |
+| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG;(the app's status line says so meanwhile) |
 
 The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI, so it behaves the same on Windows and Linux. The chunks go right after IHDR, before PLTE and IDAT, as the PNG specification wants.
 
@@ -2095,7 +2114,7 @@ The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI,
 
 **`inline std::string profileNameOf(const PngColor &c)`**: the profile name inside `c.iccp` (up to the NUL, at most 80 bytes read), through `sanitizeName`.
 
-**Functions: what the tags mean** (new ; all return `color::ColorProfile`, see `color_space.hpp`)
+**Functions: what the tags mean** (all return `color::ColorProfile`, see `color_space.hpp`)
 
 **`inline bool pngIccBytes(const PngColor &c, std::vector<uint8_t> *bytes)`**: the profile inside an `iCCP` payload (name, NUL, compression method 0, zlib stream), inflated with `inflate::zlibDecompress`, at most `kMaxIccBytes`. False for a missing NUL within 80 characters, a method other than 0, or damaged / oversized data; `*bytes` is then empty.
 

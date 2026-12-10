@@ -23,6 +23,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/adjustments.inc"
 #include "cases/auto_tone.inc"
 #include "cases/canvas_tool.inc"
+#include "cases/cms.inc"
 #include "cases/color_grade.inc"
 #include "cases/color_invariants.inc"
 #include "cases/color_mix.inc"
@@ -43,6 +44,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/histogram.inc"
 #include "cases/icc.inc"
 #include "cases/icc_fixture.inc"
+#include "cases/icc_write.inc"
 #include "cases/image16.inc"
 #include "cases/image_codec16.inc"
 #include "cases/image_meta.inc"
@@ -86,4 +88,4 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/geometry_job.inc"  // after geometry
 #include "cases/render_job.inc"    // after render_core
 #include "cases/segment_job.inc"   // after seg_basic
-#include "cases/sync_job.inc"      // after sidecar
+#include "cases/sync_job.inc"      // after sidecar

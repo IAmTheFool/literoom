@@ -52,7 +52,8 @@ literoom/
 │   │   ├── color_grade.hpp  Color Grading wheels
 │   │   ├── curves.hpp       Tone curves
 │   │   ├── lut3d.hpp        3D LUT lookup
-│   │   └── color_space.hpp  What a color space is: primaries, curves, the well-known ones
+│   │   ├── color_space.hpp  What a color space is: primaries, curves, the well-known ones
+│   │   └── cms.hpp          Converting pixels from one color space to another
 │   │
 │   ├── detail/               ENGINE: effects that look at neighboring pixels
 │   │   ├── detail_layer.hpp  Texture, Clarity and Sharpness
@@ -85,6 +86,7 @@ literoom/
 │   │   ├── image_meta.hpp     What a file says about itself (camera data, size)
 │   │   ├── exif.hpp           JPEG metadata helpers (EXIF reading and copying)
 │   │   ├── icc.hpp            ICC profile reader (matrix / curves, gray, kinds)
+│   │   ├── icc_write.hpp      ICC profile writer (sRGB / P3 / Adobe RGB, for export)
 │   │   ├── inflate.hpp        zlib decoder (a PNG's compressed iCCP)
 │   │   ├── color_tag.hpp      Color-space tags: what a file's profile / chunks / EXIF mean
 │   │   └── file_utils.hpp     Paths, folder listing, natural sort, atomic writes
