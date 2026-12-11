@@ -77,6 +77,7 @@ struct LutPreviewJob
   std::shared_ptr<const Image16> base;       // the picture to preview on; null = no thumbnails
   RenderParams params;                       // its current look (its LUT, if any, is replaced)
   std::vector<LutEntry> items;               // the LUTs to preview (name + path; at most kLutMaxFiles)
+  OutputTransform output;                    // the picture -> the display (default: none)
 };
 
 struct LutPreviewResult
@@ -313,7 +314,7 @@ private:
         {
           const auto table = std::make_shared<const Lut3D>(std::move(lut));
           const RenderParams p = lutPreviewParams(job.params, makeLutPass(table, 100.0f));
-          std::shared_ptr<CanvasImage> img = renderToDisplay(*reduced, p, &epoch_, gen);
+          std::shared_ptr<CanvasImage> img = renderToDisplay(*reduced, p, &epoch_, gen, job.output);
           if (epoch_.load() != gen)
             return; // superseded while rendering (renderToDisplay then returns null)
           r.thumb = std::move(img); // null if it produced nothing: a row without a thumbnail

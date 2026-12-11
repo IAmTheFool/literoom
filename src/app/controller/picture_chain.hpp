@@ -37,6 +37,7 @@
 #include "engine/core/raster_ops.hpp"      // isLargeImage, orientImage, rotateArbitrary,
                                            // cropImage, makePreviewBase
 #include "engine/render/render.hpp"        // renderAdjusted
+#include "app/services/display_color.hpp" // displayOutput
 #include "engine/workers/geometry_job.hpp" // GeometryJob, GeometryBundle, GeometryWorker
 #include "engine/workers/render_job.hpp"   // RenderJob, RenderWorker
 
@@ -131,6 +132,10 @@ public:
       return;
     ui_.clearStatus(); // the image is about to change: an old message is stale
     e.photo.colorNoticePending = false;
+    if (e.display.announcePending) { // "Interpret as" changed: say what is assumed now
+      e.display.announcePending = false;
+      photo_.announceColorTag();
+    }
     workers_.render.invalidate(); // whatever was in flight is now out of date
 
     // submit() replaces whatever is in flight, so this is safe to call every
@@ -149,10 +154,10 @@ public:
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
       workers_.render.submit(
-          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable())});
+          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable()), displayOutput(e)});
       return;
     }
-    e.chain.image = renderAdjusted(e.adjust, *e.chain.source, lutTable());
+    e.chain.image = renderAdjusted(e.adjust, *e.chain.source, lutTable(), displayOutput(e));
     e.chain.previewImage.reset(); // superseded by the full-resolution result
     e.chain.previewDocW = e.chain.previewDocH = 0.0f;
     markHistogramStale();
@@ -173,7 +178,7 @@ public:
     EditorState &e = state_.editor;
     if (!e.chain.previewBase)
       return;
-    e.chain.previewImage = renderAdjusted(e.adjust, *e.chain.previewBase, lutTable());
+    e.chain.previewImage = renderAdjusted(e.adjust, *e.chain.previewBase, lutTable(), displayOutput(e));
     markHistogramStale();
     e.invalidate();
   }
@@ -189,7 +194,7 @@ public:
     const float a = e.adjust.angle();
     const bool ex = e.adjust.expand();
     auto turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
-    e.chain.previewImage = renderAdjusted(e.adjust, *turned, lutTable());
+    e.chain.previewImage = renderAdjusted(e.adjust, *turned, lutTable(), displayOutput(e));
     markHistogramStale();
     const Dims d = rotatedDims(e.chain.oriented->width, e.chain.oriented->height, a, ex);
     e.chain.previewDocW = static_cast<float>(d.w);
@@ -210,10 +215,10 @@ public:
   // ---------------- Pipeline: geometry (orient, straighten, crop) ----------------
 
   void submitGeometryJob() {
-    const EditorState &e = state_.editor;
+    EditorState &e = state_.editor;
     workers_.geometry.submit(GeometryJob{
         e.chain.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams(lutTable())});
+        e.adjust.crop(), e.adjust.buildRenderParams(lutTable()), displayOutput(e)});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 

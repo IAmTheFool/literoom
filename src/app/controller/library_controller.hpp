@@ -455,20 +455,24 @@ public:
     g.invalidate();
   }
 
-  // The open picture is about to be replaced: if it was edited, make its
-  // thumbnail show the edits.
+  // The open picture is about to be replaced: if it was edited, or its
+  // "Interpret as" changed (its colors on screen did), make its thumbnail show
+  // what the editor showed.
   void leaveOpenPicture() {
     FilmStrip &f = film();
+    const bool recolored = state_.editor.display.assignChanged;
+    state_.editor.display.assignChanged = false;
     if (f.current < 0 || static_cast<size_t>(f.current) >= f.files.size() ||
         !state_.editor.chain.image ||
-        state_.editor.adjust.version() == f.thumbVersion)
+        (state_.editor.adjust.version() == f.thumbVersion && !recolored))
       return;
     FilmEntry &e = f.files[static_cast<size_t>(f.current)];
     if (auto t = makeThumb(*state_.editor.chain.image)) {
       e.thumb = std::move(t);
       e.failed = false;
     }
-    e.edited = true;
+    if (state_.editor.adjust.version() != f.thumbVersion)
+      e.edited = true; // a new "Interpret as" alone is not an edit
     f.invalidate();
   }
 

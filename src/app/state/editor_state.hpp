@@ -36,6 +36,7 @@
 
 #include "app/constants/layout.hpp" // kPlaceholderW/H
 #include "app/state/chain_state.hpp"        // ChainState
+#include "app/state/display_color_state.hpp" // DisplayColorState
 #include "app/state/photo_record_state.hpp" // PhotoRecordState
 #include "app/state/sidecar_state.hpp"      // SidecarState
 #include "app/state/view_state.hpp"         // ViewState, View2D, CompareMode
@@ -163,6 +164,7 @@ struct EditorState {
   AdjustmentSet adjust;   // current slider values + their undo/redo history
   SidecarState sidecar;   // the saved-edits file: what was last saved, may it be written
   PhotoRecordState photo; // the picture's rating / snapshots / camera data / colour tag
+  DisplayColorState display; // the screen's color space and the open picture's conversion to it
   ViewState view;         // zoom, scroll and compare: how the picture is shown
 
   // Repaint requests for the main canvas. Thread safe (CanvasDamage), but the

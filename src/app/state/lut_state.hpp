@@ -33,6 +33,7 @@ struct LutBuilt {
   bool valid = false;
   const Image16 *source = nullptr;
   uint64_t version = 0;
+  uint64_t displayBuild = 0; // DisplayColorState::builds: the previews are in the display's colors
 };
 
 struct LutState {

@@ -55,6 +55,7 @@
 #include "engine/detail/neighbor_fx.hpp"
 #include "engine/edit/render_params.hpp"
 #include "engine/mask/mask.hpp"
+#include "engine/render/output_transform.hpp"
 
 namespace render_core {
 
@@ -180,10 +181,15 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
 // and if it no longer equals `gen` (a newer request superseded this one) the
 // function stops and returns null. With no `latest` it always runs to
 // completion.
+//
+// `ot`: the output steps (color conversion, dither; see output_transform.hpp),
+// run on each block just before it is rounded. A default OutputTransform does
+// nothing, and the code path is then exactly the one without it (decision D3).
 template <class SrcImg, class OutImg>
 inline std::shared_ptr<OutImg>
 renderPipeline(const SrcImg &src, const RenderParams &rp,
-               const std::atomic<uint64_t> *latest, uint64_t gen) {
+               const std::atomic<uint64_t> *latest, uint64_t gen,
+               const OutputTransform &ot = {}) {
   const int W = src.width, H = src.height;
   auto out = std::make_shared<OutImg>(W, H);
   if (W <= 0 || H <= 0 ||
@@ -234,6 +240,10 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
   // masks.
   const film_fx::Prepared film = film_fx::prepare(rp.film, W, H);
 
+  using OutSample = typename std::decay_t<decltype(out->pixels)>::value_type;
+  constexpr bool kEightBit = sizeof(OutSample) == 1;
+  const bool outputNone = ot.none() || (!ot.converts() && !kEightBit);
+
   const bool floatTone = rp.toneF != nullptr;
   const bool toneOn = floatTone ? !rp.toneF->identity : true;
   std::vector<float> fb(rowSamples *
@@ -268,6 +278,9 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
     if (film.any()) // last: after the masks, on whole rows (off / 4 = first
                     // pixel)
       film_fx::applyF(film, q, n / 4, off / 4);
+    if (!outputNone) // last of all: the picture's space -> the display's (or
+                     // the export's), then the dither
+      output_transform::applyOutput(ot, q, n / 4, off / 4, W, kEightBit);
     levelsToSamples(q, out->pixels.data() + off, n);
   }
   return out;
@@ -279,17 +292,55 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
 
 // A picture to RGBA8 for the screen: what every render of the editor goes
 // through (the preview, the full-resolution render, the geometry job).
+//
+// `ot` converts the result to the display's color space (and may dither it).
+// The default does nothing: the result is in the picture's own space, which is
+// what the 8-bit export, the mask pickers and the tests want.
 inline std::shared_ptr<CanvasImage> renderToDisplay(
     const Image16 &src, const RenderParams &rp,
-    const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
+    const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0,
+    const OutputTransform &ot = {}) {
   return render_core::renderPipeline<Image16, CanvasImage>(src, rp, latest,
-                                                           gen);
+                                                           gen, ot);
 }
 
 // A picture to 16 bits (for a 16-bit export): the same pipeline, rounded to 16
 // bits once.
+// `ot` as for renderToDisplay; its dither flag is ignored (16 bits keep the
+// fraction).
 inline std::shared_ptr<Image16> renderToImage16(
     const Image16 &src, const RenderParams &rp,
-    const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0) {
-  return render_core::renderPipeline<Image16, Image16>(src, rp, latest, gen);
+    const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0,
+    const OutputTransform &ot = {}) {
+  return render_core::renderPipeline<Image16, Image16>(src, rp, latest, gen,
+                                                       ot);
+}
+
+// `src` with no edits, as the 8-bit picture the screen shows: the Before view.
+// With no conversion and no dither this is exactly narrowImage (the nearest
+// byte of every sample); otherwise each block goes through the same output
+// steps as a render.
+inline std::shared_ptr<CanvasImage> displayCopy(const Image16 &src,
+                                                const OutputTransform &ot = {}) {
+  auto out = std::make_shared<CanvasImage>(src.width, src.height);
+  const int W = src.width, H = src.height;
+  if (W <= 0 || H <= 0 ||
+      src.pixels.size() < static_cast<size_t>(W) * static_cast<size_t>(H) * 4)
+    return out;
+  if (ot.none()) {
+    narrowSamples(src.pixels.data(), out->pixels.data(), out->pixels.size());
+    return out;
+  }
+  const size_t rowSamples = static_cast<size_t>(W) * 4;
+  std::vector<float> fb(rowSamples *
+                        static_cast<size_t>(std::min(H, render_core::kBlockRows)));
+  for (int y = 0; y < H; y += render_core::kBlockRows) {
+    const int rows = std::min(render_core::kBlockRows, H - y);
+    const size_t n = static_cast<size_t>(rows) * rowSamples;
+    const size_t off = static_cast<size_t>(y) * rowSamples;
+    samplesToLevels(src.pixels.data() + off, fb.data(), n);
+    output_transform::applyOutput(ot, fb.data(), n / 4, off / 4, W, true);
+    levelsToSamples(fb.data(), out->pixels.data() + off, n);
+  }
+  return out;
 }

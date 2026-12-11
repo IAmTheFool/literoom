@@ -339,8 +339,8 @@ TEST_CASE("photo: the colour notice names what the file says, for every file", "
   r.ctl().ui.clearStatus();
   r.ctl().photo.announceColorTag();
   CHECK_FALSE(r.statusIsError());
-  const std::string want =
-      "Color: " + tag.text + (tag.srgb ? std::string() : std::string(". Shown as sRGB, not converted"));
+  // An sRGB (or untagged) file on the sRGB display is shown as it is: no suffix.
+  const std::string want = "Color: " + tag.text;
   CHECK(r.status() == want);
 }
 } // namespace photo_cases

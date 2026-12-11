@@ -20,9 +20,19 @@
 // decoded. Its sidecar is read separately, so the "edited" dot and the rating
 // survive a failed decode, and a sidecar that throws counts as edited, like
 // one that is present but unreadable.
+//
+// Colors: a thumbnail is converted from
+// the file's color space (its "Interpret as", else its profile) to the
+// display's, like the editor shows the open picture. The display's space is
+// given with setDisplayTarget(); sRGB until then. A conversion that fails
+// leaves the thumbnail unconverted, never missing.
 #pragma once
+#include "engine/color/cms.hpp"         // cms::build, cms::Transform
+#include "engine/color/color_assign.hpp" // effectiveProfile
 #include "engine/core/geometry.hpp"   // Orient
+#include "engine/io/color_tag.hpp"    // profileOfFile
 #include "engine/core/limits.hpp"     // kFilmThumbW, kFilmThumbH
+#include "engine/core/pixel_math.hpp" // toU8Clamped
 #include "engine/core/raster_ops.hpp" // orientImage
 #include "engine/io/file_utils.hpp"   // fsPath
 #include "engine/io/image_source.hpp" // decodeForThumb
@@ -101,6 +111,37 @@ inline std::shared_ptr<const CanvasImage> makeThumb(const CanvasImage &src) {
   return out;
 }
 
+// `img` (8-bit RGBA) converted in place by `t`. Nothing happens for an
+// identity. Row by row through float levels, like the render's output step.
+inline void convertImage8(const cms::Transform &t, CanvasImage &img) {
+  if (t.identity || img.width <= 0 || img.height <= 0)
+    return;
+  const size_t row = static_cast<size_t>(img.width) * 4;
+  if (img.pixels.size() < row * static_cast<size_t>(img.height))
+    return;
+  std::vector<float> f(row);
+  for (int y = 0; y < img.height; ++y) {
+    uint8_t *p = img.pixels.data() + static_cast<size_t>(y) * row;
+    for (size_t i = 0; i < row; ++i)
+      f[i] = static_cast<float>(p[i]);
+    t.apply(f.data(), row);
+    for (size_t i = 0; i < row; ++i)
+      p[i] = toU8Clamped(f[i]);
+  }
+}
+
+// The conversion that shows the file at `realPath` on a display of space
+// `target`: its "Interpret as" (read from the original's sidecar; `w` x `h`
+// is the upright picture's size, which that sidecar must match) or else its
+// own profile (sRGB when that can't be read). Worker-thread safe.
+inline cms::Transform thumbTransform(const std::string &realPath, int w, int h,
+                                     const color::ColorSpace &target) {
+  color::ColorProfile file;
+  color_tag::profileOfFile(realPath, &file);
+  const color::Assign a = readColorAssign(realPath, w, h);
+  return cms::build(color::effectiveProfile(file, a).space, target);
+}
+
 // Makes the thumbnails off the UI thread. setQueue() replaces what is still
 // to do (it is called again whenever the open picture changes, so the work
 // always starts next to it); collect() hands back what has been made.
@@ -129,6 +170,13 @@ public:
   void setNotify(std::function<void()> fn) {
     std::lock_guard lk(m_);
     notify_ = std::move(fn);
+  }
+
+  // The display's color space, for the thumbnails made from now on (the ones
+  // already collected are not redone: call setQueue() again for that).
+  void setDisplayTarget(const color::ColorSpace &target) {
+    std::lock_guard lk(m_);
+    target_ = target;
   }
 
   void shutdown() {
@@ -177,13 +225,34 @@ private:
       if (vcCopyOf(path) > 0)
         r.thumbSkipped = true; // only its sidecar is read, below
       else if (auto img = image_source::decodeForThumb(real, &err)) {
+        int w = img->width, h = img->height; // upright: the size the sidecar records
         const Orient o = orientOf_(real); // upright, like the editor
         if (o.identity())
           r.thumb = makeThumb(*img);
         else {
           auto turned =
               orientImage(std::make_shared<CanvasImage>(std::move(*img)), o);
+          w = turned->width;
+          h = turned->height;
           r.thumb = makeThumb(*turned);
+        }
+        if (r.thumb) {
+          // In the display's colors. A failure here keeps the thumbnail as it
+          // is: the colors may be off, but the picture is still there.
+          try {
+            color::ColorSpace target;
+            {
+              std::lock_guard lk(m_);
+              target = target_;
+            }
+            const cms::Transform t = thumbTransform(real, w, h, target);
+            if (!t.identity) {
+              auto converted = std::make_shared<CanvasImage>(*r.thumb);
+              convertImage8(t, *converted);
+              r.thumb = std::move(converted);
+            }
+          } catch (...) {
+          }
         }
       }
     } catch (...) {
@@ -258,5 +327,6 @@ private:
   std::deque<std::string> queue_;
   std::vector<Result> results_;
   std::function<void()> notify_;
+  color::ColorSpace target_ = color::srgbSpace(); // guarded by m_
   std::jthread thread_; // last: joined first
 };

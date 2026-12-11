@@ -25,6 +25,7 @@
 struct RenderJob {
   std::shared_ptr<const Image16> src; // EditorState::source (never modified)
   RenderParams params;
+  OutputTransform output; // the picture -> the display (immutable, shared)
 };
 struct RenderResult {
   std::shared_ptr<CanvasImage> image;
@@ -36,7 +37,7 @@ inline std::optional<RenderResult> runRenderJob(RenderJob &&job,
                                                 WorkerCancel c) {
   if (!job.src)
     return std::nullopt; // nothing to render (never superseded: no result)
-  auto img = renderToDisplay(*job.src, job.params, c.latest, c.gen);
+  auto img = renderToDisplay(*job.src, job.params, c.latest, c.gen, job.output);
   if (!img)
     return std::nullopt; // abandoned part-way: superseded
   return RenderResult{std::move(img)};

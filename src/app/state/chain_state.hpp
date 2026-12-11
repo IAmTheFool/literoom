@@ -8,6 +8,7 @@
 // is saved; it is rebuilt when a picture is opened.
 #pragma once
 
+#include <cstdint> // uint64_t
 #include <memory> // shared_ptr, weak_ptr
 
 #include "liteui.hpp" // CanvasImage
@@ -49,6 +50,8 @@ struct ChainState {
   // (the prepare stage of pumpFrame), the canvas painter only reads it.
   std::shared_ptr<CanvasImage> beforeView;
   std::weak_ptr<Image16> beforeViewOf; // the `source` beforeView was made from
+  uint64_t beforeViewConv = ~uint64_t{0}; // DisplayColorState::builds when it was made
+  bool beforeViewDither = false;         // and whether it was dithered
   std::shared_ptr<CanvasImage> image;  // source + adjustments applied -
                                        // this is what's drawn and exported
 

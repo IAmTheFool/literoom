@@ -905,4 +905,44 @@ TEST_CASE("thumb_worker: emptyQueue", "[thumb_worker][threaded]")
     CHECK(!timedOut);
   }
 }
+// ----------------------------------------------------- colors
+// A thumbnail is shown in the display's colors: a file "interpreted as" Display
+// P3 is converted to sRGB, one with no choice (and no profile: sRGB) is not.
+TEST_CASE("thumb_worker: thumbnailsAreConvertedToTheDisplay", "[thumb_worker][threaded]")
+{
+  TempDir td;
+  const std::string p3 = td.path("p3.png"), plain = td.path("plain.png");
+  CHECK(writePng(p3, 30, 20));
+  CHECK(writePng(plain, 30, 20));
+  {
+    const std::string text = sidecarFileText(baseName(p3), 30, 20, sidecarEditsToJson(SidecarEdits{}),
+                                             PhotoMeta{}, {}, color::Assign::DisplayP3);
+    std::ofstream f(fsPath(sidecarFileOf(p3)), std::ios::binary);
+    f << text;
+  }
+  Latch notified;
+  ThumbWorker w(orientFromExif);
+  w.setNotify([&] { notified.signal(); });
+  w.setQueue({p3, plain});
+  CHECK(notified.waitFor(2));
+  w.shutdown();
+  auto got = w.collect();
+  REQUIRE(got.size() == 2);
+  REQUIRE(got[0].thumb);
+  REQUIRE(got[1].thumb);
+
+  const auto unconverted = makeThumb(makeImage(30, 20));
+  REQUIRE(unconverted);
+  CHECK(got[1].thumb->pixels == unconverted->pixels);
+
+  CanvasImage want = *unconverted;
+  convertImage8(cms::build(color::makeSpace(color::Known::DisplayP3), color::srgbSpace()), want);
+  CHECK(got[0].thumb->pixels == want.pixels);
+  CHECK_FALSE(got[0].thumb->pixels == unconverted->pixels);
+
+  // The choice is the original's: a sidecar for another size is not believed (nothing converts).
+  CHECK(thumbTransform(p3, 30, 20, color::srgbSpace()).identity == false);
+  CHECK(thumbTransform(p3, 31, 20, color::srgbSpace()).identity);
+}
+
 } // namespace thumb_worker_cases

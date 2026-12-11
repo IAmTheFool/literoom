@@ -17,8 +17,10 @@
 // `lut` is the table of the set's LUT (see AdjustmentSet::buildRenderParams).
 // Synchronous; the full-resolution path for big images goes through
 // RenderWorker instead (see updateImageFromAdjustments).
+// `ot`: the conversion to the display (see renderToDisplay); the default is none.
 inline std::shared_ptr<CanvasImage>
 renderAdjusted(const AdjustmentSet &set, const Image16 &original,
-               std::shared_ptr<const Lut3D> lut) {
-  return renderToDisplay(original, set.buildRenderParams(std::move(lut)));
+               std::shared_ptr<const Lut3D> lut, const OutputTransform &ot = {}) {
+  return renderToDisplay(original, set.buildRenderParams(std::move(lut)),
+                         nullptr, 0, ot);
 }

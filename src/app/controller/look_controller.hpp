@@ -48,6 +48,7 @@
 #include "engine/io/lut_library.hpp"          // LutEntry, LutResolved, acquireLut, importLutFile,
                                        // listLutEntries, lutDir
 #include "engine/workers/lut_preview_worker.hpp" // LutPreviewJob, LutPreviewResult
+#include "app/services/display_color.hpp"         // displayOutput
 #include "engine/io/preset.hpp"               // Preset, presetDir, listPresetFiles,
                                        // loadPresetFile, savePresetFile,
                                        // deletePresetFile, sanitizePresetName
@@ -361,6 +362,9 @@ public:
       refreshLuts();
     if (!state_.editor.chain.original || !state_.editor.chain.source || state_.editor.chain.dragging || state_.lut.rows.empty())
       return; // no picture: the list is just names
+    // First, so a changed "Interpret as" has rebuilt the conversion (and moved
+    // display.builds) before the previews are judged current.
+    OutputTransform output = displayOutput(state_.editor);
     if (lutPreviewsCurrent(state_))
       return;
     if (state_.lut.built.valid && state_.lut.built.source != state_.editor.chain.source.get())
@@ -374,10 +378,12 @@ public:
     job.base = state_.editor.chain.previewBase ? state_.editor.chain.previewBase : state_.editor.chain.source;
     // No table: every row's preview brings its own (lutPreviewParams replaces the LUT).
     job.params = state_.editor.adjust.buildRenderParams(nullptr);
+    job.output = std::move(output); // shown beside the picture: the same colors as the canvas
     for (const LutRow &row : state_.lut.rows)
       job.items.push_back(row.entry);
     workers_.lutPreview.submit(std::move(job));
-    state_.lut.built = LutBuilt{true, state_.editor.chain.source.get(), state_.editor.adjust.version()};
+    state_.lut.built = LutBuilt{true, state_.editor.chain.source.get(), state_.editor.adjust.version(),
+                                state_.editor.display.builds};
     state_.editor.invalidate();
   }
 

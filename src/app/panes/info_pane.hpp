@@ -120,7 +120,7 @@ inline View buildInfoPane(App &app) {
   choice("Adobe RGB", color::Assign::AdobeRgb);
 
   Text assignHint;
-  assignHint.label = "Saved with the file. The picture on screen does not change yet.";
+  assignHint.label = "Saved with the file. Changes how the picture is shown, not its pixels.";
   assignHint.fontSize = 11.0f;
   assignHint.color = kColorTextMuted;
   assignHint.style.width = Size::full();

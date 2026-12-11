@@ -177,7 +177,8 @@ inline std::string lutReason(const std::string &error) {
 // The previews match the picture and its edits as they are right now.
 inline bool lutPreviewsCurrent(const State &state) {
   return state.lut.built.valid && state.lut.built.source == state.editor.chain.source.get() &&
-         state.lut.built.version == state.editor.adjust.version();
+         state.lut.built.version == state.editor.adjust.version() &&
+         state.lut.built.displayBuild == state.editor.display.builds;
 }
 
 // The line under a row's name: the table size, or why the file can't be used.

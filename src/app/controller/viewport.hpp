@@ -18,7 +18,8 @@
 
 #include "liteui.hpp" // CanvasImage
 
-#include "engine/core/image16_convert.hpp" // narrowImage
+#include "engine/render/render_core.hpp" // displayCopy
+#include "app/services/display_color.hpp" // displayOutput
 
 #include "app/constants/layout.hpp" // kZoomMin, kZoomMax
 #include "app/shared/view_geo.hpp"  // ViewGeo, view* (the view math), kViewPad, kViewBar
@@ -243,11 +244,18 @@ public:
       dropBeforeView();
       return;
     }
+    // Shown in the display's colors like the After picture (and dithered the
+    // same way), so a comparison shows the edits and nothing else.
+    const OutputTransform ot = displayOutput(e);
     const bool same = !e.chain.beforeViewOf.owner_before(e.chain.source) &&
-                      !e.chain.source.owner_before(e.chain.beforeViewOf);
+                      !e.chain.source.owner_before(e.chain.beforeViewOf) &&
+                      e.chain.beforeViewConv == e.display.builds &&
+                      e.chain.beforeViewDither == ot.dither;
     if (!e.chain.beforeView || !same) {
-      e.chain.beforeView = std::make_shared<CanvasImage>(narrowImage(*e.chain.source));
+      e.chain.beforeView = displayCopy(*e.chain.source, ot);
       e.chain.beforeViewOf = e.chain.source;
+      e.chain.beforeViewConv = e.display.builds;
+      e.chain.beforeViewDither = ot.dither;
     }
   }
 
@@ -256,6 +264,7 @@ public:
       return;
     state_.editor.chain.beforeView.reset();
     state_.editor.chain.beforeViewOf.reset();
+    state_.editor.chain.beforeViewConv = ~uint64_t{0};
   }
 
 private:

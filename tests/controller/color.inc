@@ -78,4 +78,87 @@ TEST_CASE("color: a copy never overwrites an original's file it cannot read", "[
   CHECK(shown(r) == Assign::None);
   CHECK(r.folder.read(side("a.png")) == "not json");
 }
+
+// ---- what the screen shows
+
+static std::shared_ptr<const cms::Transform> p3ToSrgb()
+{
+  return std::make_shared<const cms::Transform>(
+      cms::build(color::makeSpace(color::Known::DisplayP3), color::srgbSpace()));
+}
+
+TEST_CASE("color: an sRGB picture is shown exactly as before", "[color_controller]")
+{
+  HeadlessApp r;
+  REQUIRE(r.openNow(r.placePng("a.png")));
+  REQUIRE(r.settle());
+  EditorState &e = r.state().editor;
+  CHECK(displayTransformOf(e)->identity);
+  REQUIRE(e.chain.image);
+  CHECK(e.chain.image->pixels == narrowImage(*e.chain.source).pixels);
+  CHECK(r.status().find("Converted") == std::string::npos);
+}
+
+TEST_CASE("color: Interpret as converts the picture, the Before view and the notice", "[color_controller]")
+{
+  HeadlessApp r;
+  REQUIRE(r.openNow(r.placePng("a.png")));
+  REQUIRE(r.settle());
+  EditorState &e = r.state().editor;
+  const auto before = e.chain.image;
+
+  r.ctl().photo.setColorAssign(Assign::DisplayP3);
+  REQUIRE(r.settle());
+  CHECK_FALSE(displayTransformOf(e)->identity);
+  REQUIRE(e.chain.image);
+  CHECK(e.chain.image != before); // rendered again
+
+  OutputTransform ot;
+  ot.cms = p3ToSrgb();
+  const auto want = displayCopy(*e.chain.source, ot); // no edits: the render is the conversion alone
+  CHECK(e.chain.image->pixels == want->pixels);
+  CHECK_FALSE(e.chain.image->pixels == narrowImage(*e.chain.source).pixels);
+
+  // The notice says what is assumed, after the re-render cleared the line.
+  CHECK(has(r.status(), "Interpreted as Display P3"));
+  CHECK(has(r.status(), "Converted for display"));
+
+  // The Before view (built while comparing, every frame) is in the same colors.
+  r.ctl().viewport.toggleBefore();
+  REQUIRE(e.view.compare == CompareMode::Before);
+  r.ctl().viewport.refreshBeforeView();
+  REQUIRE(e.chain.beforeView);
+  CHECK(e.chain.beforeView->pixels == want->pixels);
+
+  // Back to the file's own profile: the picture is the file's numbers again, and so is Before.
+  r.ctl().photo.setColorAssign(Assign::None);
+  REQUIRE(r.settle());
+  CHECK(e.chain.image->pixels == narrowImage(*e.chain.source).pixels);
+  r.ctl().viewport.refreshBeforeView();
+  CHECK(e.chain.beforeView->pixels == narrowImage(*e.chain.source).pixels);
+}
+
+TEST_CASE("color: the conversion is cached per picture, choice and display", "[color_controller]")
+{
+  HeadlessApp r;
+  REQUIRE(r.openNow(r.placePng("a.png")));
+  EditorState &e = r.state().editor;
+  const auto t1 = displayTransformOf(e);
+  CHECK(displayTransformOf(e) == t1); // the same object while nothing changes
+  const uint64_t builds = e.display.builds;
+
+  r.ctl().photo.setColorAssign(Assign::AdobeRgb);
+  CHECK(displayTransformOf(e) != t1);
+  CHECK(e.display.builds == builds + 1);
+
+  ++e.display.targetVersion; // monitor changes
+  displayTransformOf(e);
+  CHECK(e.display.builds == builds + 2);
+
+  REQUIRE(r.openNow(r.placePng("b.png", 24, 24)));
+  displayTransformOf(e);
+  CHECK(e.display.builds == builds + 3);
+  REQUIRE(r.settle());
+}
+
 } // namespace color_controller_cases

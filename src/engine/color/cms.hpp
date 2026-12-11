@@ -250,6 +250,11 @@ namespace cms
         detail::sameTransfer(from.trc[1], to.trc[1]) && detail::sameTransfer(from.trc[2], to.trc[2]))
       return t; // the same space: nothing to do
 
+    // Both the same well-known space: the identity, decided before any table is built.
+    const color::Known kf = color::classify(from), kt = color::classify(to);
+    if (kf == kt && kf != color::Known::Other && from.gray == to.gray)
+      return t;
+
     // A gray source keeps its RGB (see the top of the file): the matrix is the identity.
     const color::Mat3 m = from.gray ? color::kIdentity : color::mul(color::inverse(to.toXyz), from.toXyz);
     for (size_t i = 0; i < 9; ++i)
@@ -260,8 +265,7 @@ namespace cms
       t.enc[c] = detail::encodeTable(to.trc[c]);
     }
     t.identity = false;
-    const color::Known kf = color::classify(from), kt = color::classify(to);
-    if ((kf == kt && kf != color::Known::Other) || detail::largestChange(t) <= kIdentityTolerance)
+    if (detail::largestChange(t) <= kIdentityTolerance)
     {
       t.identity = true;
       t.m = {1, 0, 0, 0, 1, 0, 0, 0, 1};

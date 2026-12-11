@@ -42,6 +42,7 @@
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/controller/sidecar_session.hpp"    // SidecarSession::markMetaDirty
 #include "app/controller/ui_controller.hpp"      // UiController::setStatus
+#include "app/services/display_color.hpp"         // ensureColorTag, currentProfileOf, displayTransformOf
 #include "app/services/saved_edits.hpp"          // pictureLabel
 #include "app/services/sync_busy.hpp"            // syncBusy
 #include "app/services/workers.hpp"              // Workers
@@ -271,24 +272,11 @@ public:
   // bar: read once per opened picture, like currentPhotoInfo (a PNG's color
   // chunks, or a JPEG's ICC profile). The editor converts nothing: it edits the
   // file's numbers as they are and carries the tag into PNG exports.
-  const color_tag::ColorTag &currentColorTag() {
-    EditorState &e = state_.editor;
-    if (e.photo.colorTagSerial != e.imageSerial) {
-      e.photo.colorTagSerial = e.imageSerial;
-      e.photo.colorTag = color_tag::ColorTag{};
-      e.photo.fileProfile = color::ColorProfile{};
-      if (!e.imagePath.empty())
-        e.photo.colorTag = color_tag::colorTagOf(vcImageOf(e.imagePath), &e.photo.fileProfile);
-    }
-    return e.photo.colorTag;
-  }
+  const color_tag::ColorTag &currentColorTag() { return ensureColorTag(state_.editor); }
 
   // What the editor takes the open picture's pixels to be: the user's choice if
   // there is one, else what the file says (sRGB if that can't be read).
-  color::ColorProfile currentColorProfile() {
-    currentColorTag(); // reads the file's profile if this picture is new
-    return color::effectiveProfile(state_.editor.photo.fileProfile, state_.editor.photo.assign);
-  }
+  color::ColorProfile currentColorProfile() { return currentProfileOf(state_.editor); }
 
   // One line saying what is assumed when that is not simply what the file says;
   // empty otherwise. For the Info pane and the status bar.
@@ -303,8 +291,10 @@ public:
     return {};
   }
 
-  // The Info pane's "Interpret as". Not an edit: no undo step, and no pixel
-  // changes. It applies to the file, so every virtual copy of it follows.
+  // The Info pane's "Interpret as". Not an edit: no undo step, and the
+  // picture's numbers stay as they are, but what the screen shows changes, so
+  // the picture is rendered again (the display conversion is rebuilt for the
+  // new choice). It applies to the file, so every virtual copy of it follows.
   void setColorAssign(color::Assign assign) {
     EditorState &e = state_.editor;
     if (!e.chain.original || e.imagePath.empty() || assign == e.photo.assign)
@@ -319,13 +309,16 @@ public:
       return;
     }
     e.photo.assign = assign;
+    e.display.assignChanged = true; // the strip's thumbnail is re-made on leaving
+    e.display.announcePending = true; // after the re-render, which clears the status line
+    e.chain.adjustDirty = true;       // re-render through the normal (drag-safe) path
     e.invalidate();
-    announceColorTag();
+    announceColorTag(); // now, and again once the re-render has cleared the line
   }
 
   // The status-bar notice for the file just opened: what it says its color space
-  // is, for every file (sRGB, untagged, or something else). A picture tagged as
-  // something other than sRGB also gets the reminder that nothing is converted.
+  // is, for every file (sRGB, untagged, or something else). When the screen
+  // shows it converted, or could not convert it, the notice says so.
   // Short on purpose: setStatus cuts a message at 110 characters, so the part
   // that matters comes first and the rest is brief.
   void announceColorTag() {
@@ -333,11 +326,13 @@ public:
     if (tag.text.empty())
       return; // the file could not be read
     const std::string note = currentColorNote();
-    const bool srgb = currentColorProfile().known == color::Known::Srgb;
-    ui_.setStatus("Color: " + (note.empty() ? tag.text : note) +
-                  (srgb ? std::string()
-                        : std::string(". Shown as sRGB, not converted")),
-              false);
+    const std::shared_ptr<const cms::Transform> t = displayTransformOf(state_.editor);
+    std::string shown;
+    if (!t->ok)
+      shown = ". Not converted for display: " + t->problem;
+    else if (!t->identity)
+      shown = ". Converted for display";
+    ui_.setStatus("Color: " + (note.empty() ? tag.text : note) + shown, false);
   }
 
 private:

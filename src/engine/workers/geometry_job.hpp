@@ -60,6 +60,7 @@ struct GeometryJob {
   bool expand = false;
   CropRect crop;
   RenderParams renderParams;
+  OutputTransform output; // the picture -> the display (immutable, shared)
 };
 
 // The pipeline itself (worker thread only). Checked for cancellation between
@@ -99,7 +100,8 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   if (c.cancelled())
     return std::nullopt;
   b.previewBase = makePreviewBase(*b.source);
-  b.image = renderToDisplay(*b.source, job.renderParams, c.latest, c.gen);
+  b.image = renderToDisplay(*b.source, job.renderParams, c.latest, c.gen,
+                            job.output);
   if (!b.image)
     return std::nullopt; // abandoned mid-render
   return GeometryResult{std::move(b)};
