@@ -376,7 +376,8 @@ namespace color
     PngSrgb,     // a PNG sRGB chunk
     PngChunks,   // a PNG gAMA and / or cHRM chunk
     ExifSrgb,    // a JPEG's EXIF ColorSpace says sRGB
-    ExifAdobeRgb // a JPEG's EXIF says Adobe RGB (ColorSpace, or the Interoperability index R03) with no profile
+    ExifAdobeRgb, // a JPEG's EXIF says Adobe RGB (ColorSpace, or the Interoperability index R03) with no profile
+    Assigned       // not from the file: the user's "Interpret as" choice (color_assign.hpp)
   };
 
   struct ColorProfile

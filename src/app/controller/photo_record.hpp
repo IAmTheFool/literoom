@@ -11,6 +11,7 @@
 //   snapshots (the list)  addSnapshot, deleteSelectedSnapshot
 //   other pictures        syncSettings, collectSyncJob (polled every frame by the editor's pump)
 //   the file's own data   currentPhotoInfo, currentColorTag, announceColorTag
+//   "Interpret as"        setColorAssign, currentColorProfile, currentColorNote
 //
 // Needs `state`, `workers` (the Sync Settings worker), `library` (the strip mirrors
 // the open picture's marks), `ui` (the status line, the snapshot name field) and
@@ -26,6 +27,7 @@
 #include <utility>   // std::move
 #include <vector>    // std::vector
 
+#include "engine/color/color_assign.hpp" // color::Assign, effectiveProfile
 #include "engine/io/color_tag.hpp"   // color_tag::ColorTag, colorTagOf
 #include "engine/io/exif.hpp"        // exif::PhotoInfo
 #include "engine/io/image_meta.hpp"  // photoInfoOf
@@ -274,10 +276,51 @@ public:
     if (e.photo.colorTagSerial != e.imageSerial) {
       e.photo.colorTagSerial = e.imageSerial;
       e.photo.colorTag = color_tag::ColorTag{};
+      e.photo.fileProfile = color::ColorProfile{};
       if (!e.imagePath.empty())
-        e.photo.colorTag = color_tag::colorTagOf(vcImageOf(e.imagePath));
+        e.photo.colorTag = color_tag::colorTagOf(vcImageOf(e.imagePath), &e.photo.fileProfile);
     }
     return e.photo.colorTag;
+  }
+
+  // What the editor takes the open picture's pixels to be: the user's choice if
+  // there is one, else what the file says (sRGB if that can't be read).
+  color::ColorProfile currentColorProfile() {
+    currentColorTag(); // reads the file's profile if this picture is new
+    return color::effectiveProfile(state_.editor.photo.fileProfile, state_.editor.photo.assign);
+  }
+
+  // One line saying what is assumed when that is not simply what the file says;
+  // empty otherwise. For the Info pane and the status bar.
+  std::string currentColorNote() {
+    currentColorTag();
+    const PhotoRecordState &p = state_.editor.photo;
+    if (p.assign != color::Assign::None)
+      return std::string("Interpreted as ") + color::knownName(color::assignKnown(p.assign)) +
+             " (your choice)";
+    if (!p.fileProfile.supported)
+      return "The file's profile can't be read: treated as sRGB";
+    return {};
+  }
+
+  // The Info pane's "Interpret as". Not an edit: no undo step, and no pixel
+  // changes. It applies to the file, so every virtual copy of it follows.
+  void setColorAssign(color::Assign assign) {
+    EditorState &e = state_.editor;
+    if (!e.chain.original || e.imagePath.empty() || assign == e.photo.assign)
+      return;
+    // With a copy open the original may be in a running batch, which is
+    // rewriting the very file this would patch.
+    if (vcCopyOf(e.imagePath) && syncBusy(workers_, ui_.statusSink()))
+      return;
+    std::string err;
+    if (!sidecar_.saveColorAssign(assign, &err)) {
+      ui_.setStatus("Couldn't set the color space: " + err, true);
+      return;
+    }
+    e.photo.assign = assign;
+    e.invalidate();
+    announceColorTag();
   }
 
   // The status-bar notice for the file just opened: what it says its color space
@@ -289,9 +332,11 @@ public:
     const color_tag::ColorTag &tag = currentColorTag();
     if (tag.text.empty())
       return; // the file could not be read
-    ui_.setStatus("Color: " + tag.text +
-                  (tag.srgb ? std::string()
-                            : std::string(". Shown as sRGB, not converted")),
+    const std::string note = currentColorNote();
+    const bool srgb = currentColorProfile().known == color::Known::Srgb;
+    ui_.setStatus("Color: " + (note.empty() ? tag.text : note) +
+                  (srgb ? std::string()
+                        : std::string(". Shown as sRGB, not converted")),
               false);
   }
 

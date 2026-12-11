@@ -24,6 +24,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/auto_tone.inc"
 #include "cases/canvas_tool.inc"
 #include "cases/cms.inc"
+#include "cases/color_assign.inc"
 #include "cases/color_grade.inc"
 #include "cases/color_invariants.inc"
 #include "cases/color_mix.inc"

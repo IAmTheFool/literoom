@@ -10,6 +10,7 @@
 
 #include <cstdint> // uint64_t
 
+#include "engine/color/color_assign.hpp" // color::Assign, color::ColorProfile
 #include "engine/io/color_tag.hpp"  // color_tag::ColorTag
 #include "engine/io/exif.hpp"       // exif::PhotoInfo
 #include "engine/io/photo_meta.hpp" // PhotoMeta
@@ -32,7 +33,13 @@ struct PhotoRecordState {
   // What the open file says its colour space is (Info pane); see
   // PhotoRecord::currentColorTag().
   color_tag::ColorTag colorTag;
+  // The same information as numbers: read together with `colorTag`, so
+  // colorTagSerial covers both.
+  color::ColorProfile fileProfile;
   uint64_t colorTagSerial = ~uint64_t{0}; // the imageSerial `colorTag` was read for
+  // The user's "Interpret as" choice. Unlike the two above it comes from the
+  // sidecar (always the original's, also for a virtual copy), and is not an edit.
+  color::Assign assign = color::Assign::None;
   // The open's colour notice may still be wiped by a geometry job; show it again
   // when that lands.
   bool colorNoticePending = false;

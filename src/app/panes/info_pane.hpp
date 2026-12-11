@@ -14,6 +14,8 @@
                                          // currentColorTag
 #include "app/services/saved_edits.hpp"   // pictureLabel
 #include "app/state/state.hpp"
+#include "app/widgets/widgets.hpp"      // sidebarButton
+#include "engine/color/color_assign.hpp" // color::Assign
 #include "engine/io/exif.hpp" // exif::describeCamera, describeExposure,
                               // describeFocalLength
 
@@ -77,6 +79,53 @@ inline View buildInfoPane(App &app) {
                : Display::None;
   });
   infoPane.addChild(std::move(infoColor));
+
+  // "Interpret as": what to take the file's numbers to mean (Photoshop's Assign
+  // Profile). The note under the color line says when that differs from the file.
+  Text colorNote;
+  colorNote.label = std::function<std::string()>([&app] {
+    return app.state.editor.chain.image ? app.controller.photo.currentColorNote()
+                                        : std::string();
+  });
+  colorNote.fontSize = 12.0f;
+  colorNote.color = kColorTextMuted;
+  colorNote.style.width = Size::full();
+  colorNote.style.display = std::function<Display()>([&app] {
+    return app.state.editor.chain.image && !app.controller.photo.currentColorNote().empty()
+               ? Display::Flex
+               : Display::None;
+  });
+  infoPane.addChild(std::move(colorNote));
+
+  View assign;
+  assign.style.direction = FlexDirection::Column;
+  assign.style.width = Size::full();
+  assign.style.gap = 6.0f;
+  assign.style.display = std::function<Display()>([&app] {
+    return app.state.editor.chain.image ? Display::Flex : Display::None;
+  });
+  Text assignTitle;
+  assignTitle.label = "Interpret as";
+  assignTitle.fontSize = 12.0f;
+  assignTitle.color = kColorTextMuted;
+  assign.addChild(std::move(assignTitle));
+  const auto choice = [&app, &assign](const char *label, color::Assign value) {
+    assign.addChild(sidebarButton(
+        label, [&app, value] { app.controller.photo.setColorAssign(value); },
+        [&app, value] { return app.state.editor.photo.assign == value; }));
+  };
+  choice("File's profile", color::Assign::None);
+  choice("sRGB", color::Assign::Srgb);
+  choice("Display P3", color::Assign::DisplayP3);
+  choice("Adobe RGB", color::Assign::AdobeRgb);
+
+  Text assignHint;
+  assignHint.label = "Saved with the file. The picture on screen does not change yet.";
+  assignHint.fontSize = 11.0f;
+  assignHint.color = kColorTextMuted;
+  assignHint.style.width = Size::full();
+  assign.addChild(std::move(assignHint));
+  infoPane.addChild(std::move(assign));
 
   // Camera data from the file's EXIF block. Each row hides itself when the file
   // doesn't say; a picture with none of it gets one muted line instead. GPS is

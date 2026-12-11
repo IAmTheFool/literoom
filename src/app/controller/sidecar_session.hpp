@@ -11,6 +11,8 @@
 //   load()      applies the file (loadFile() does the work, announce() says how it went)
 //   save()      writes it; flush() saves if anything changed; autosave() is flush()
 //               minus "while a drag is in progress", polled every frame
+//   saveColorAssign()  records the "Interpret as" choice, which always lives in
+//               the ORIGINAL's sidecar, also while a virtual copy is open
 //
 // Needs `state`, `library` (the strip's "has edits" dot) and `ui` (the status
 // line). It never touches the pixel pipeline: EditorController::adoptDecoded calls
@@ -27,7 +29,7 @@
 #include "engine/io/photo_meta.hpp"   // PhotoMeta
 #include "engine/io/sidecar.hpp"      // sidecarFileText, sidecarCheckText, ...
 #include "engine/io/sidecar_file.hpp" // SidecarRead, readSidecarFile
-#include "engine/io/virtual_copy.hpp" // vcImageOf
+#include "engine/io/virtual_copy.hpp" // vcImageOf, vcCopyOf
 
 #include "app/controller/library_controller.hpp" // LibraryController::markEdited
 #include "app/controller/ui_controller.hpp"      // UiController::setStatus
@@ -105,6 +107,13 @@ public:
     e.photo.snapshots.clear(); // none unless the file has some
     e.sidecar.snapshotsDirty = false;
     e.sidecar.blocked = false; // set below if the file can't be touched safely
+    e.sidecar.colorDirty = false;
+    // A virtual copy takes the choice from the original's file, whatever state
+    // the copy's own file is in. The original takes it from its own, below.
+    e.photo.assign = vcCopyOf(e.imagePath)
+                         ? readColorAssign(e.imagePath, e.chain.original->width,
+                                           e.chain.original->height)
+                         : color::Assign::None;
     dropLutCache(state_); // a LUT file may have changed since the last picture was open
 
     const std::filesystem::path sidecar = sidecarPath(e.imagePath);
@@ -152,6 +161,8 @@ public:
       return unusable("unreadable");
     e.sidecar.savedVersion = e.adjust.version();
     e.photo.meta = sidecarMetaFromRoot(root);
+    if (!vcCopyOf(e.imagePath)) // a stray key in a copy's file means nothing
+      e.photo.assign = sidecarColorFromRoot(root);
     e.photo.snapshots = sidecarSnapshotsFromJson(root.find("snapshots"),
                                                  e.chain.original->width, e.chain.original->height);
     // a rating alone isn't "edits"
@@ -196,6 +207,7 @@ public:
     e.sidecar.savedVersion = e.adjust.version();
     e.sidecar.metaDirty = false;
     e.sidecar.snapshotsDirty = false;
+    e.sidecar.colorDirty = false;
 
     // The file is there but load() could not read it, so what it holds is
     // unknown: writing now would replace it with this picture's (possibly empty)
@@ -209,7 +221,8 @@ public:
 
     const std::string text = sidecarFileText(
         baseName(vcImageOf(e.imagePath)), e.chain.original->width, e.chain.original->height,
-        e.adjust.latestToJson(), e.photo.meta, e.photo.snapshots);
+        e.adjust.latestToJson(), e.photo.meta, e.photo.snapshots,
+        vcCopyOf(e.imagePath) ? color::Assign::None : e.photo.assign);
 
     std::string renameErr;
     switch (writeBytesAtomic(sidecarPath(e.imagePath), text.data(), text.size(),
@@ -233,7 +246,7 @@ public:
   void flush() {
     const EditorState &e = state_.editor;
     if (e.chain.original && (e.adjust.version() != e.sidecar.savedVersion || e.sidecar.metaDirty ||
-                       e.sidecar.snapshotsDirty))
+                       e.sidecar.snapshotsDirty || e.sidecar.colorDirty))
       save();
   }
 
@@ -242,11 +255,49 @@ public:
   void autosave() {
     const EditorState &e = state_.editor;
     if (!e.chain.original || (e.adjust.version() == e.sidecar.savedVersion && !e.sidecar.metaDirty &&
-                        !e.sidecar.snapshotsDirty))
+                        !e.sidecar.snapshotsDirty && !e.sidecar.colorDirty))
       return;
     if (e.chain.dragging || e.mask.drag != MaskUi::Drag::None)
       return;
     save();
+  }
+
+  // Records a new "Interpret as" choice for the open picture's FILE. The caller
+  // updates state.editor.photo.assign afterwards, and only on success.
+  //  * The original is open: its sidecar is ours, so this only marks it dirty.
+  //  * A virtual copy is open: the original's sidecar is patched on disk now,
+  //    keeping its edits, rating and snapshots. A file that can't be read or
+  //    trusted is left alone: false, with the reason in *err.
+  bool saveColorAssign(color::Assign assign, std::string *err) {
+    EditorState &e = state_.editor;
+    if (!vcCopyOf(e.imagePath)) {
+      e.sidecar.colorDirty = true;
+      return true;
+    }
+    const std::string original = vcImageOf(e.imagePath);
+    std::string old, text, why;
+    switch (readSidecarFile(original, &old, &why)) {
+    case SidecarRead::Absent:
+      if (assign == color::Assign::None)
+        return true; // nothing recorded and nothing to record
+      break;
+    case SidecarRead::Empty: // holds nothing to lose
+    case SidecarRead::Ok:
+      break;
+    case SidecarRead::TooBig:
+    case SidecarRead::Unreadable:
+      *err = why;
+      return false;
+    }
+    if (!sidecarPatchColor(old, baseName(original), e.chain.original->width,
+                           e.chain.original->height, assign, &text, err))
+      return false;
+    if (writeBytesAtomic(sidecarPath(original), text.data(), text.size(), &why) !=
+        AtomicWrite::Ok) {
+      *err = why.empty() ? std::string("couldn't write the file") : why;
+      return false;
+    }
+    return true;
   }
 
 private:

@@ -252,29 +252,22 @@ TEST_CASE("color_invariants: unknownSidecarKey", "[color_invariants]")
   Json root;
   std::string perr;
   REQUIRE(Json::parse(plain, &root, &perr));
-  Json color = Json::object();
-  color.set("assign", Json::str("displayP3"));
-  root.set("color", std::move(color));
-  const std::string withColor = root.dump();
+  root.set("somethingNewer", Json::str("x"));
+  const std::string withKey = root.dump();
 
   // Loading: a key this build does not know is ignored, the file is read as if it were not there. (That is
-  // why a new top-level key needs no kSidecarVersion bump.)
+  // why a new top-level key needs no kSidecarVersion bump.) A rewrite drops it, which is why every
+  // rewriter has to carry each key the build DOES know (color_assign.inc checks "color").
   SidecarHead head;
-  CHECK(sidecarCheckText(withColor, 100, 80, &head) == SidecarCheck::Ok);
-  REQUIRE(head.root.find("color") != nullptr);
-  SidecarEdits e;
-  PhotoMeta meta;
-  SnapshotList snaps;
-  int w = 0, h = 0;
-  std::string err;
-  REQUIRE(sidecarReadForRewrite(withColor, 100, 80, &e, &meta, &snaps, &w, &h, &err));
-  CHECK(w == 100);
-  CHECK(h == 80);
-
-  const std::string rewritten = sidecarFileText("p.jpg", w, h, sidecarEditsToJson(e), meta, snaps);
+  CHECK(sidecarCheckText(withKey, 100, 80, &head) == SidecarCheck::Ok);
+  std::string rewritten, err;
+  PhotoMeta after;
+  MetaPatch patch;
+  patch.rating = 2;
+  REQUIRE(sidecarPatchMeta(withKey, "p.jpg", 100, 80, patch, &rewritten, &after, &err));
   Json again;
   REQUIRE(Json::parse(rewritten, &again, &perr));
-  CHECK(again.find("color") == nullptr);
+  CHECK(again.find("somethingNewer") == nullptr);
 }
 
 } // namespace color_invariants_cases

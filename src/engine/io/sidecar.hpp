@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "engine/core/adjustments.hpp"
+#include "engine/color/color_assign.hpp"
 #include "engine/color/color_grade.hpp"
 #include "engine/color/color_mix.hpp"
 #include "engine/color/curves.hpp"
@@ -823,13 +824,23 @@ inline PhotoMeta sidecarMetaFromRoot(const mj::Json &root)
   return m ? photoMetaFromJson(*m) : PhotoMeta{};
 }
 
+// The wrapper's "color": {"assign": "..."} (color_assign.hpp); None if it is
+// missing, malformed or a value this version does not know.
+inline color::Assign sidecarColorFromRoot(const mj::Json &root)
+{
+  const mj::Json *c = root.find("color");
+  const mj::Json *a = c && c->isObject() ? c->find("assign") : nullptr;
+  return a && a->isString() ? color::assignFromKey(a->asStr()) : color::Assign::None;
+}
+
 // The whole sidecar file: the wrapper (app, version, image, and meta when it is
 // not the default) around `edits`, then "snapshots" when there are any. `w` / `h`
 // are the picture's size. Every writer passes the picture's snapshots, so none
 // of them can drop them (the default is the empty list: the old layout).
 inline std::string sidecarFileText(const std::string &imageName, int w, int h,
                                    mj::Json edits, const PhotoMeta &meta,
-                                   const SnapshotList &snapshots = {})
+                                   const SnapshotList &snapshots = {},
+                                   color::Assign assign = color::Assign::None)
 {
   using mj::Json;
   Json img = Json::object();
@@ -842,6 +853,12 @@ inline std::string sidecarFileText(const std::string &imageName, int w, int h,
   root.set("image", std::move(img));
   if (!meta.isDefault())
     root.set("meta", photoMetaToJson(meta));
+  if (assign != color::Assign::None)
+  {
+    Json color = Json::object();
+    color.set("assign", Json::str(color::assignKey(assign)));
+    root.set("color", std::move(color));
+  }
   root.set("edits", std::move(edits));
   if (!snapshots.empty())
     root.set("snapshots", sidecarSnapshotsToJson(snapshots));
@@ -938,12 +955,14 @@ inline SidecarCheck sidecarCheckText(const std::string &text, int imgW,
 // imgW x imgH (when those are given). Anything else is refused, with a reason in
 // *err, so a file that might still be recoverable by hand is never overwritten.
 // On success *e holds the file's edits, *meta its rating / flag / label, *snaps
-// its named snapshots (validated like the edits), and *W x *H the picture's
-// size. A rewriter must write *meta and *snaps back, or it would drop them.
+// its named snapshots (validated like the edits), *assign its "Interpret as"
+// choice, and *W x *H the picture's size. A rewriter must write *meta, *snaps
+// and *assign back, or it would drop them.
 inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH,
                                   SidecarEdits *e, PhotoMeta *meta,
                                   SnapshotList *snaps, int *W, int *H,
-                                  std::string *err)
+                                  std::string *err,
+                                  color::Assign *assign = nullptr)
 {
   using mj::Json;
   auto fail = [&](const char *why)
@@ -955,6 +974,8 @@ inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH
   *e = SidecarEdits{};
   *meta = PhotoMeta{};
   snaps->clear();
+  if (assign)
+    *assign = color::Assign::None;
   *W = imgW;
   *H = imgH;
   if (oldText.empty())
@@ -981,6 +1002,8 @@ inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH
     return fail("its saved edits are unreadable");
   *meta = sidecarMetaFromRoot(root);
   *snaps = sidecarSnapshotsFromJson(root.find("snapshots"), fw, fh);
+  if (assign)
+    *assign = sidecarColorFromRoot(root);
   *W = fw;
   *H = fh;
   return true;
@@ -1003,8 +1026,9 @@ inline bool sidecarSyncLook(const std::string &oldText,
   SidecarEdits e;
   PhotoMeta meta; // the picture's own rating / flag / label: kept as it is
   SnapshotList snaps; // ...and its own snapshots: each keeps the look it captured
+  color::Assign assign = color::Assign::None; // ...and what its file is: not part of a look
   int W = 0, H = 0;
-  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err))
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign))
     return false;
 
   e.values = values;
@@ -1014,7 +1038,7 @@ inline bool sidecarSyncLook(const std::string &oldText,
   e.lut = lut; // a look without a LUT clears the picture's LUT, like any other part of it
 
   if (outText)
-    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps);
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
   return true;
 }
 
@@ -1033,13 +1057,33 @@ inline bool sidecarPatchMeta(const std::string &oldText,
   SidecarEdits e;
   PhotoMeta meta;
   SnapshotList snaps;
+  color::Assign assign = color::Assign::None;
   int W = 0, H = 0;
-  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err))
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign))
     return false;
   meta = patch.applyTo(meta);
   if (outMeta)
     *outMeta = meta;
   if (outText)
-    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps);
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
+  return true;
+}
+
+// Sets the "Interpret as" choice in a picture's sidecar text and keeps the rest.
+// Used when a virtual copy is open: the choice belongs to the file, so it goes
+// into the ORIGINAL's sidecar. Same trust rules as sidecarPatchMeta.
+inline bool sidecarPatchColor(const std::string &oldText,
+                              const std::string &imageName, int imgW, int imgH,
+                              color::Assign assign, std::string *outText,
+                              std::string *err)
+{
+  SidecarEdits e;
+  PhotoMeta meta;
+  SnapshotList snaps;
+  int W = 0, H = 0;
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err))
+    return false;
+  if (outText)
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
   return true;
 }

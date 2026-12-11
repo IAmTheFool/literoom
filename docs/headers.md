@@ -833,6 +833,12 @@ The D50 adaptation is Bradford (`bradfordToPcs`); `rgbToXyzD50(Primaries)` build
 
 **Depends on:** standard library only. No UI. **Test:** `cases/color_space.inc` (curve values worked by hand, the matrix against the separately written math in `tests/icc_fixture.hpp`, the classification including near misses).
 
+### `color_assign.hpp`
+
+The "Interpret as" choice (`color::Assign`), its sidecar spelling, and `effectiveProfile`, which says what a picture's pixels are taken to be. Converts nothing.
+
+**Depends on:** `color_space.hpp`. No UI. **Test:** `cases/color_assign.inc`.
+
 ### `cms.hpp`
 Converts pixels from one RGB color space to another. Pure math on float levels: no file format, no UI, no global state. Everything is in `namespace cms`.
 
@@ -2035,14 +2041,14 @@ Writes a small **ICC v2.4 display profile** (matrix / TRC) from a `color::ColorS
 **Depends on:** `color_space.hpp`. No UI. **Test:** `cases/icc_write.inc` (layout walked byte by byte; read back with `icc.hpp` against the published colorants in `tests/icc_fixture.hpp`).
 
 ### `color_tag.hpp`
-What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
+What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and until it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
 
 | Source | Export | What happens |
 |---|---|---|
 | PNG | PNG | its `iCCP` / `sRGB` / `gAMA` / `cHRM` chunks are copied (`carryColorToPng`) |
 | JPEG | PNG | its ICC profile becomes an `iCCP` chunk |
 | JPEG | JPEG | already done by `image_meta.hpp` (`embedSourceMetadata`) |
-| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG;(the app's status line says so meanwhile) |
+| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG |
 
 The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI, so it behaves the same on Windows and Linux. The chunks go right after IHDR, before PLTE and IDAT, as the PNG specification wants.
 
@@ -2060,7 +2066,7 @@ The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI,
 
 **Types**
 - `struct PngColor { std::vector<uint8_t> iccp, srgb, gama, chrm; }`: the color chunks of a PNG, **payloads only** (CRCs are made again on the way out). `iccp` = profile name, NUL, compression method, compressed profile; `srgb` = 1 byte (rendering intent); `gama` = 4 bytes (gamma × 100000); `chrm` = 32 bytes (white point and primaries). `bool any() const` is true if any of the four is non-empty.
-- `struct ColorTag { std::string text; bool srgb = true; color::Known known = color::Known::Srgb; }`: for the Info pane. `text` is empty when the file could not be read. `srgb` is false when the file is tagged as something else. `known` is what the tag says it is (`Other`: not one of the well-known spaces).
+- `struct ColorTag { std::string text; bool srgb = true; color::Known known = color::Known::Srgb; }`: for the Info pane. `text` is empty when the file could not be read. `srgb` is false when the file is tagged as something else.
 
 **Functions: checksums and bytes**
 

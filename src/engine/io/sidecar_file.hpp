@@ -14,7 +14,8 @@
 // the real file (losing crop, rotation and masks).
 #pragma once
 #include "engine/io/file_utils.hpp" // fsPath
-#include "engine/io/sidecar.hpp"    // sidecarFileOf
+#include "engine/io/sidecar.hpp"    // sidecarFileOf, sidecarCheckText, sidecarColorFromRoot
+#include "engine/io/virtual_copy.hpp" // vcImageOf
 
 #include <filesystem>
 #include <fstream>
@@ -76,4 +77,18 @@ inline SidecarRead readSidecarFile(const std::string &imagePath,
     return fail(SidecarRead::Unreadable, "couldn't read the file");
   *text = std::move(buf);
   return SidecarRead::Ok;
+}
+
+// The "Interpret as" choice for the picture behind `path`. It is a property of
+// the file, so a virtual copy's path reads the ORIGINAL's sidecar. None when
+// there is no sidecar or it can't be trusted (including one written for a
+// picture of another size, when imgW x imgH are given). Any thread.
+inline color::Assign readColorAssign(const std::string &path, int imgW = 0,
+                                     int imgH = 0) {
+  std::string text;
+  SidecarHead head;
+  if (readSidecarFile(vcImageOf(path), &text) != SidecarRead::Ok ||
+      sidecarCheckText(text, imgW, imgH, &head) != SidecarCheck::Ok)
+    return color::Assign::None;
+  return sidecarColorFromRoot(head.root);
 }

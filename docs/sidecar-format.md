@@ -264,6 +264,10 @@ How the UI treats them (`main.cpp`):
 - **Export** names the file `<picture>-copy2-edit.jpg` by default and carries the real picture's metadata as any export does: the ICC profile always, the EXIF block only with Keep Metadata (with the GPS cut out if the export option says so). XMP and IPTC are not carried over, and a PNG gets the source's color tags instead of EXIF.
 - **Limits of the design.** Renaming or deleting the picture in a file manager leaves its `.vc` files behind (they simply stop being shown). A copy's sidecar is checked against the picture's size like any other.
 
+## Interpret as (`color`)
+
+`"color": {"assign": "displayP3"}` at the top level: the user's choice of what the file's pixel numbers mean (`srgb`, `displayP3` or `adobeRgb`; missing or unknown means "believe the file"). It is not an edit (no undo, not in presets, snapshots or Sync). It belongs to the picture file, so only the original's sidecar holds it; virtual copies read and write it there. An older build ignores the key and drops it on its next save.
+
 ## Changing the format
 
 - `kSidecarVersion` (currently 1) is written to every file by `sidecarFileText` (so by every writer) and checked by `sidecarCheckText`, which `loadSidecar`, `sidecarReadForRewrite` (other pictures' files) and `exportLoadEdits` all call. A build whose own `kSidecarVersion` is lower than the file's ignores the **whole** file ("made by a newer Literoom"), so older builds cannot read newer sidecars. Bump it only for a change an older reader could not handle safely; additive changes (see below) usually don't need one.

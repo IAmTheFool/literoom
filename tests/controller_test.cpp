@@ -27,3 +27,4 @@
 #include "controller/picker.inc"
 #include "controller/photo.inc"
 #include "controller/chain.inc"
+#include "controller/color.inc"

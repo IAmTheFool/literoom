@@ -592,6 +592,9 @@ namespace color_tag
     case Origin::ExifAdobeRgb:
       t.text = "Adobe RGB (EXIF, no profile embedded)";
       break;
+    case Origin::Assigned:
+      t.text = p.name + " (assigned)";
+      break;
     }
     return t;
   }
@@ -639,10 +642,13 @@ namespace color_tag
 
   // What the file at `path` is tagged as: a PNG by its signature (not its extension), a JPEG by its
   // ICC profile or its EXIF color hints. Anything else, or a picture with no tag, is "untagged (assumed
-  // sRGB)". An unreadable file gives an empty text.
-  inline ColorTag colorTagOf(const std::string &path)
+  // sRGB)". An unreadable file gives an empty text. `profile` (optional) gets what the tag was worded
+  // from, out of the same read of the file.
+  inline ColorTag colorTagOf(const std::string &path, color::ColorProfile *profile = nullptr)
   {
     ColorTag t;
+    if (profile)
+      *profile = color::ColorProfile{};
     std::vector<uint8_t> head;
     if (!readFilePrefix(path, kInfoPrefixBytes, &head) || head.empty())
       return t;
@@ -650,12 +656,19 @@ namespace color_tag
     if (pngSignature(head.data(), head.size()))
     {
       PngColor c;
-      if (readPngColor(head.data(), head.size(), &c))
-        return describePng(c);
-      return t;
+      if (!readPngColor(head.data(), head.size(), &c))
+        return t;
+      if (profile)
+        *profile = profileOfPng(c);
+      return describePng(c);
     }
     if (isJpegPath(path))
-      return describeProfileOf(profileOfJpeg(head.data(), head.size()));
+    {
+      const color::ColorProfile p = profileOfJpeg(head.data(), head.size());
+      if (profile)
+        *profile = p;
+      return describeProfileOf(p);
+    }
     return t;
   }
 
