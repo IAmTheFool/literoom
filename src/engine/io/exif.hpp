@@ -480,6 +480,38 @@ namespace exif
         return true;
     }
 
+    // How much of a profile fits in one APP2 segment: the 16-bit segment length (65535) counts itself
+    // (2 bytes) and the 14-byte "ICC_PROFILE\0" + chunk number + chunk count header.
+    constexpr size_t kIccChunkBytes = 65535 - 2 - 14;
+
+    // The APP2 payloads that carry the whole ICC profile `icc` (n bytes) in a JPEG: "ICC_PROFILE\0", the
+    // 1-based chunk number, the chunk count, then up to kIccChunkBytes of the profile. This is the form
+    // JpegMeta::icc holds and embed() writes, so a profile made elsewhere (an export's synthesized one,
+    // or one inflated from a PNG) can ride in a JPEG. Empty for an empty profile or one too large to
+    // carry (more than 255 chunks, or over detail::kMaxIccBytes): what readJpegMeta would refuse.
+    inline std::vector<std::vector<uint8_t>> iccToSegments(const uint8_t *icc, size_t n)
+    {
+        std::vector<std::vector<uint8_t>> out;
+        if (!icc || n == 0 || n > detail::kMaxIccBytes)
+            return out;
+        const size_t count = (n + kIccChunkBytes - 1) / kIccChunkBytes;
+        if (count > 255)
+            return out;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const size_t at = i * kIccChunkBytes, len = std::min(kIccChunkBytes, n - at);
+            std::vector<uint8_t> seg;
+            seg.reserve(14 + len);
+            static const uint8_t kTag[12] = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0};
+            seg.insert(seg.end(), kTag, kTag + 12);
+            seg.push_back(static_cast<uint8_t>(i + 1));
+            seg.push_back(static_cast<uint8_t>(count));
+            seg.insert(seg.end(), icc + at, icc + at + len);
+            out.push_back(std::move(seg));
+        }
+        return out;
+    }
+
     // Returns `jpeg` with the EXIF block (sized for a w x h picture) and ICC
     // profile of `meta` inserted after the SOI marker (and after a JFIF APP0 if
     // the JPEG starts with one, as the JFIF spec requires). A buffer that isn't a

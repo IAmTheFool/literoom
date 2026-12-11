@@ -239,8 +239,13 @@ namespace cms
       t.problem = "cannot convert to a gray profile";
       return t;
     }
-    if (!detail::finiteMatrix(to.toXyz) || !(std::fabs(color::det(to.toXyz)) > 1e-9) ||
-        !detail::finiteMatrix(from.toXyz))
+    if (!detail::finiteMatrix(from.toXyz))
+    {
+      t.ok = false;
+      t.problem = "the source's primaries are not usable";
+      return t;
+    }
+    if (!detail::finiteMatrix(to.toXyz) || !(std::fabs(color::det(to.toXyz)) > 1e-9))
     {
       t.ok = false;
       t.problem = "the target's primaries do not span a color space";

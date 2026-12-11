@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "engine/color/export_space.hpp" // color::ExportSpace
+
 struct ExportState {
   bool jpeg = true;      // the format the Export dialog offers first
   bool png16 = false;    // PNG export writes 16 bits per channel (the pane's
@@ -15,4 +17,8 @@ struct ExportState {
                             // never enlarges
   bool overwrite = false;   // batch export: replace files that exist (else
                             // "-2", "-3"...)
+  // The color space written (the pane's "Color space"): Keep source writes what
+  // the picture was, tags and all; a space converts the colors into it and
+  // embeds its profile. A setting, not an edit.
+  color::ExportSpace space = color::ExportSpace::KeepSource;
 };

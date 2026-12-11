@@ -862,4 +862,86 @@ TEST_CASE("color_tag: aJpegProfileBecomesAPngProfile", "[color_tag]")
   spit(d.file("r03.jpg"), jpegWithExif(0xFFFF, "R03"));
   CHECK(!colorOfSource(d.file("r03.jpg"), nullptr).any());
 }
+TEST_CASE("color_tag: pngColorOfKnown", "[color_tag]")
+{
+  // sRGB: the sRGB chunk (intent 0, like the synthesized profile's header) and the values the PNG
+  // specification wants beside it.
+  const PngColor s = pngColorOfKnown(color::Known::Srgb);
+  CHECK(s.srgb == Bytes{0});
+  CHECK(s.iccp.empty());
+  REQUIRE((s.gama.size() == 4 && s.chrm.size() == 32));
+  CHECK(be32(s.gama.data()) == 45455);
+  const uint32_t want[8] = {31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000};
+  for (size_t i = 0; i < 8; ++i)
+    CHECK(be32(s.chrm.data() + 4 * i) == want[i]);
+  Bytes png = makePng({});
+  REQUIRE(insertColor(&png, s));
+  CHECK(typesOf(png) == std::vector<std::string>{"IHDR", "sRGB", "gAMA", "cHRM", "IDAT", "IEND"});
+  PngColor back;
+  REQUIRE(readPngColor(png.data(), png.size(), &back));
+  CHECK(profileOfPng(back).origin == color::Origin::PngSrgb);
+  CHECK(profileOfPng(back).known == color::Known::Srgb);
+
+  // Display P3 and Adobe RGB: an iCCP holding the synthesized profile, and nothing else.
+  for (const color::Known k : {color::Known::DisplayP3, color::Known::AdobeRgb})
+  {
+    const PngColor c = pngColorOfKnown(k);
+    CHECK((c.srgb.empty() && c.gama.empty() && c.chrm.empty()));
+    Bytes inflated;
+    REQUIRE(pngIccBytes(c, &inflated));
+    CHECK(inflated == icc_write::synthesize(k));
+    Bytes file = makePng({});
+    REQUIRE(insertColor(&file, c));
+    CHECK(typesOf(file) == std::vector<std::string>{"IHDR", "iCCP", "IDAT", "IEND"});
+    PngColor read;
+    REQUIRE(readPngColor(file.data(), file.size(), &read));
+    const color::ColorProfile p = profileOfPng(read);
+    CHECK(p.origin == color::Origin::Icc);
+    CHECK(p.known == k);
+    CHECK(p.name == icc_write::profileName(k));
+  }
+
+  // No other space is written.
+  for (const color::Known k : {color::Known::ProPhoto, color::Known::Rec2020, color::Known::Other})
+    CHECK(!pngColorOfKnown(k).any());
+}
+
+TEST_CASE("color_tag: profileBytesForJpeg", "[color_tag]")
+{
+  using color::Origin;
+  // An embedded profile: its bytes, as they are.
+  const Bytes p3 = icc_fixture::displayP3();
+  CHECK(profileBytesForJpeg(profileOfIcc(p3, "x")) == p3);
+  // Even one whose colors can't be read: it is the file's statement and nothing is converted.
+  const Bytes lut = icc_fixture::lutOnly();
+  const color::ColorProfile unread = profileOfIcc(lut, "LUT");
+  REQUIRE(unread.origin == Origin::IccUnread);
+  CHECK(profileBytesForJpeg(unread) == lut);
+
+  // gAMA + cHRM that are not sRGB: a profile made from the numbers.
+  PngColor c = chrmOf(icc_fixture::kDisplayP3);
+  c.gama = gamaPayload(45455);
+  const color::ColorProfile chunks = profileOfPng(c);
+  REQUIRE(chunks.origin == Origin::PngChunks);
+  const Bytes made = profileBytesForJpeg(chunks);
+  CHECK(made == icc_write::synthesize(color::Known::DisplayP3));
+  PngColor odd = chrmOf(icc_fixture::Primaries{{0.70, 0.30}, {0.20, 0.70}, {0.10, 0.05}, icc_fixture::kD65});
+  const color::ColorProfile custom = profileOfPng(odd);
+  REQUIRE((custom.origin == Origin::PngChunks && custom.supported));
+  const Bytes madeCustom = profileBytesForJpeg(custom);
+  CHECK(!madeCustom.empty());
+  CHECK(icc::parse(madeCustom.data(), madeCustom.size()).usable());
+
+  // Nothing to carry: an untagged JPEG is sRGB.
+  CHECK(profileBytesForJpeg(color::ColorProfile{}).empty());
+  PngColor srgb;
+  srgb.srgb = {0};
+  CHECK(profileBytesForJpeg(profileOfPng(srgb)).empty());
+  PngColor srgbNumbers = chrmOf(icc_fixture::kSrgb);
+  srgbNumbers.gama = gamaPayload(45455);
+  CHECK(profileBytesForJpeg(profileOfPng(srgbNumbers)).empty());
+  color::ColorProfile exifAdobe;
+  exifAdobe.origin = Origin::ExifAdobeRgb;
+  CHECK(profileBytesForJpeg(exifAdobe).empty()); // the EXIF marker has no bytes: export synthesizes
+}
 } // namespace color_tag_cases

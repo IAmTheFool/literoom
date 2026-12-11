@@ -82,6 +82,12 @@ public:
 
   void toggleOverwrite() { state_.exportCfg.overwrite = !state_.exportCfg.overwrite; }
 
+  // The Color space choice (Keep source / sRGB / Display P3 / Adobe RGB). A
+  // setting like the rest: no undo step, no re-render, the picture is not
+  // touched; the conversion happens in the export's own render.
+  color::ExportSpace colorSpace() const { return state_.exportCfg.space; }
+  void setColorSpace(color::ExportSpace s) { state_.exportCfg.space = s; }
+
   // ---------------- Queries for the UI ----------------
 
   // A batch is running (queued or rendering).
@@ -123,6 +129,7 @@ public:
     bool png16 = false;  // single only: written as 16-bit PNG
     size_t total = 0, ok = 0, bad = 0, cancelled = 0, shown = 0;
     std::string firstErr, folder;
+    color::ExportSpace space = color::ExportSpace::KeepSource; // batch: what was asked for
   };
   const Run &run() const { return run_; }
 
@@ -163,6 +170,7 @@ public:
     run_.active = true;
     run_.total = n;
     run_.folder = *dir;
+    run_.space = state_.exportCfg.space;
     ui_.setStatus("Exporting " + std::to_string(n) + " photo(s)...", false);
   }
 
@@ -219,7 +227,10 @@ public:
                     std::to_string(run_.bad) + " (" + run_.firstErr + ")",
                 true);
     else
-      ui_.setStatus("Exported " + std::to_string(run_.ok) + " photo(s) to " + where,
+      ui_.setStatus("Exported " + std::to_string(run_.ok) + " photo(s) to " + where +
+                    (run_.space != color::ExportSpace::KeepSource
+                         ? std::string(" as ") + color::exportLabel(run_.space)
+                         : std::string()),
                 false);
   }
 
@@ -295,6 +306,7 @@ public:
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
+    mem.assign = e.photo.assign; // the live choice: it may not be on disk yet
     const bool png16 = s.png16;
     if (!workers_.exporter.startPicture(e.imagePath, std::move(mem),
                                         std::move(s))) {
@@ -368,6 +380,7 @@ private:
     s.resize = c.resize;
     s.longEdge = c.longEdge;
     s.overwrite = c.overwrite;
+    s.space = c.space;
     s.folder = folder;
     return s;
   }

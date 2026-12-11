@@ -686,4 +686,71 @@ TEST_CASE("exif: fuzzDamagedHeaders", "[exif]")
         }
     }
 }
+TEST_CASE("exif: iccToSegments", "[exif]")
+{
+  using exif::kIccChunkBytes;
+  const auto profile = [](size_t n)
+  {
+    std::vector<uint8_t> p(n);
+    for (size_t i = 0; i < n; ++i)
+      p[i] = static_cast<uint8_t>(i * 31 + 7);
+    return p;
+  };
+  const auto joined = [](const std::vector<std::vector<uint8_t>> &segs)
+  {
+    std::vector<uint8_t> all;
+    for (const auto &s : segs)
+      all.insert(all.end(), s.begin() + 14, s.end());
+    return all;
+  };
+
+  // Nothing to carry.
+  CHECK(exif::iccToSegments(nullptr, 10).empty());
+  CHECK(exif::iccToSegments(profile(1).data(), 0).empty());
+
+  // A small profile is one segment: the 14-byte header, then the bytes.
+  const auto tiny = profile(300);
+  const auto one = exif::iccToSegments(tiny.data(), tiny.size());
+  REQUIRE(one.size() == 1);
+  CHECK(one[0].size() == 14 + 300);
+  CHECK(std::string(one[0].begin(), one[0].begin() + 11) == "ICC_PROFILE");
+  CHECK(one[0][11] == 0);
+  CHECK((one[0][12] == 1 && one[0][13] == 1)); // chunk 1 of 1
+  CHECK(joined(one) == tiny);
+
+  // The size limits: a full segment still fits the 16-bit length field, one more byte starts a second.
+  const auto full = profile(kIccChunkBytes);
+  const auto exactly = exif::iccToSegments(full.data(), full.size());
+  REQUIRE(exactly.size() == 1);
+  CHECK(exactly[0].size() + 2 == 65535);
+  const auto over = profile(kIccChunkBytes + 1);
+  const auto two = exif::iccToSegments(over.data(), over.size());
+  REQUIRE(two.size() == 2);
+  CHECK(two[1].size() == 14 + 1);
+  CHECK((two[0][12] == 1 && two[0][13] == 2 && two[1][12] == 2 && two[1][13] == 2));
+
+  // Many chunks, in order, losing nothing.
+  const auto big = profile(3 * kIccChunkBytes + 5);
+  const auto four = exif::iccToSegments(big.data(), big.size());
+  REQUIRE(four.size() == 4);
+  for (size_t i = 0; i < four.size(); ++i)
+  {
+    CHECK(four[i][12] == i + 1);
+    CHECK(four[i][13] == 4);
+  }
+  CHECK(joined(four) == big);
+
+  // What embed() writes, readJpegMeta() reads back unchanged (the same form, so a made profile rides in a JPEG).
+  exif::JpegMeta m;
+  m.icc = four;
+  const std::vector<uint8_t> bare{0xFF, 0xD8, 0xFF, 0xD9};
+  const std::vector<uint8_t> jpeg = exif::embed(bare, m, 1, 1);
+  exif::JpegMeta back;
+  REQUIRE(exif::readJpegMeta(jpeg.data(), jpeg.size(), &back));
+  CHECK(back.icc == four);
+
+  // Too many chunks (256) is refused rather than written with a count that wraps.
+  const auto tooMany = profile(255 * kIccChunkBytes + 1);
+  CHECK(exif::iccToSegments(tooMany.data(), tooMany.size()).empty());
+}
 } // namespace exif_cases

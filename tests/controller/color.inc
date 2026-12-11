@@ -151,13 +151,50 @@ TEST_CASE("color: the conversion is cached per picture, choice and display", "[c
   CHECK(displayTransformOf(e) != t1);
   CHECK(e.display.builds == builds + 1);
 
-  ++e.display.targetVersion; // monitor changes
+  ++e.display.targetVersion; 
   displayTransformOf(e);
   CHECK(e.display.builds == builds + 2);
 
   REQUIRE(r.openNow(r.placePng("b.png", 24, 24)));
   displayTransformOf(e);
   CHECK(e.display.builds == builds + 3);
+  REQUIRE(r.settle());
+}
+
+TEST_CASE("color: the export's color space is a setting, and the open picture is exported with its choice", "[color_controller]")
+{
+  HeadlessApp r;
+  const std::string a = r.placePng("a.png", 24, 16);
+  REQUIRE(r.openNow(a));
+  auto &x = r.ctl().exporter;
+  const auto version = r.state().editor.adjust.version();
+
+  CHECK(x.colorSpace() == color::ExportSpace::KeepSource); // today's behavior is the default
+  x.setColorSpace(color::ExportSpace::Srgb);
+  CHECK(x.colorSpace() == color::ExportSpace::Srgb);
+  CHECK(r.state().editor.adjust.version() == version); // a setting, not an edit
+  CHECK_FALSE(r.ctl().editor.canUndo());
+
+  // "Interpret as: Display P3", then export as sRGB: converted FROM Display P3, and the status line says so.
+  r.ctl().photo.setColorAssign(Assign::DisplayP3);
+  x.setFormat(ExportController::Format::Png);
+  r.dlg->saveFileAnswer = r.folder.path("out.png");
+  x.exportImage();
+  REQUIRE(r.pumpUntil([&] { return !x.run().active; }));
+  CHECK(has(r.status(), "converted to sRGB"));
+  CHECK_FALSE(r.statusIsError());
+  color::ColorProfile written;
+  REQUIRE(color_tag::profileOfFile(r.folder.path("out.png"), &written));
+  CHECK(written.origin == color::Origin::PngSrgb);
+
+  // Keep source with the same choice writes the choice as the file's profile, converting nothing.
+  x.setColorSpace(color::ExportSpace::KeepSource);
+  r.dlg->saveFileAnswer = r.folder.path("kept.png");
+  x.exportImage();
+  REQUIRE(r.pumpUntil([&] { return !x.run().active; }));
+  CHECK(has(r.status(), "Display P3 profile written"));
+  REQUIRE(color_tag::profileOfFile(r.folder.path("kept.png"), &written));
+  CHECK(written.known == color::Known::DisplayP3);
   REQUIRE(r.settle());
 }
 

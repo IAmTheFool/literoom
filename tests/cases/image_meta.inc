@@ -434,6 +434,56 @@ TEST_CASE("image_meta: embedIccOnly", "[image_meta]")
   CHECK((embedSourceMetadata(&b, plain, 10, 10, false, true) && b == target));
 }
 
+TEST_CASE("image_meta: embedIccOverride", "[image_meta]")
+{
+  // A profile of the caller's making replaces the source's, and is written even for a source that is not a JPEG.
+  TempDir d("iccover");
+  ExifSpec s;
+  s.orientation = 6;
+  const std::string src = d.file("src.jpg");
+  writeFile(src, jpegOf({jfifSegment(), exifSegment(s), iccSegment(1, 2, 20, 0x21), iccSegment(2, 2, 10, 0x22)}));
+  Bytes profile(70000); // two APP2 segments
+  for (size_t i = 0; i < profile.size(); ++i)
+    profile[i] = static_cast<uint8_t>(i * 13 + 5);
+  const auto whole = [](const exif::JpegMeta &m)
+  {
+    Bytes all;
+    for (const Bytes &c : m.icc)
+      all.insert(all.end(), c.begin() + 14, c.end());
+    return all;
+  };
+  const Bytes target = encodedJpeg();
+
+  // From a JPEG source: the EXIF is still the source's, the profile is the override and only it.
+  Bytes jpeg = target;
+  CHECK(embedSourceMetadata(&jpeg, src, 1200, 800, false, false, &profile));
+  exif::JpegMeta out;
+  REQUIRE(exif::readJpegMeta(jpeg.data(), jpeg.size(), &out));
+  CHECK(whole(out) == profile);
+  CHECK(!out.exif.empty());
+
+  // iccOnly: no EXIF, still the override.
+  Bytes only = target;
+  CHECK(embedSourceMetadata(&only, src, 1200, 800, false, true, &profile));
+  REQUIRE(exif::readJpegMeta(only.data(), only.size(), &out));
+  CHECK(whole(out) == profile);
+  CHECK(out.exif.empty());
+
+  // A source that is not a JPEG: refused as before without a profile, written with one.
+  const std::string png = d.file("p.png");
+  writeFile(png, Bytes{0x89, 'P', 'N', 'G'});
+  Bytes b = target;
+  CHECK(!embedSourceMetadata(&b, png, 10, 10));
+  CHECK(b == target);
+  CHECK(embedSourceMetadata(&b, png, 10, 10, false, false, &profile));
+  REQUIRE(exif::readJpegMeta(b.data(), b.size(), &out));
+  CHECK(whole(out) == profile);
+  CHECK(out.exif.empty());
+  Bytes missing = target; // not even a file
+  CHECK(embedSourceMetadata(&missing, d.file("none.png"), 10, 10, false, false, &profile));
+  CHECK(missing == b);
+}
+
 TEST_CASE("image_meta: embedBigEndianNoThumbnail", "[image_meta]")
 {
   TempDir d("embedbe");

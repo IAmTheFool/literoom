@@ -15,10 +15,11 @@
 #include "app/controller/controller.hpp" // controller.exporter
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"  // SliderSpec, buildSliderRow, sidebarButton
+#include "engine/color/export_space.hpp" // color::ExportSpace, exportLabel
 #include "engine/core/geometry.hpp" // Dims
 #include "engine/core/raster_ops.hpp" // fitLongEdge
 
-// -- "Export" pane: format, JPEG quality, metadata, and the Export button.
+// -- "Export" pane: format, JPEG quality, metadata, color space, and the Export button.
 // (The File menu's Export... and Ctrl+E use these same settings.)
 inline View buildExportPane(App &app) {
   View exportPane;
@@ -101,6 +102,40 @@ inline View buildExportPane(App &app) {
       [&app] { return app.state.exportCfg.removeGps && app.state.exportCfg.keepMetadata; },
       false, [&app] { return app.state.exportCfg.keepMetadata; }));
   exportPane.addChild(std::move(jpegOptions));
+
+  // Color space applies to both formats too. Keep source is today's behavior (nothing
+  // converted, the source's own profile travels with the picture); a space converts the
+  // colors into it and embeds its profile.
+  View colorOptions;
+  colorOptions.style.width = Size::full();
+  colorOptions.style.direction = FlexDirection::Column;
+  colorOptions.style.gap = 6.0f;
+  colorOptions.style.margin = EdgeInsets{6, 0, 0, 0};
+  Text colorTitle;
+  colorTitle.label = "Color space";
+  colorTitle.fontSize = 12.0f;
+  colorTitle.color = kColorTextMuted;
+  colorOptions.addChild(std::move(colorTitle));
+  for (const color::ExportSpace space :
+       {color::ExportSpace::KeepSource, color::ExportSpace::Srgb,
+        color::ExportSpace::DisplayP3, color::ExportSpace::AdobeRgb})
+    colorOptions.addChild(sidebarButton(
+        color::exportLabel(space),
+        [&app, space] { app.controller.exporter.setColorSpace(space); },
+        [&app, space] { return app.controller.exporter.colorSpace() == space; }));
+  Text colorHint;
+  colorHint.label = std::function<std::string()>([&app]() -> std::string {
+    const color::ExportSpace space = app.controller.exporter.colorSpace();
+    if (space == color::ExportSpace::KeepSource)
+      return "Writes the picture as it is, with the color profile it came with.";
+    return std::string("Converts the colors to ") + color::exportLabel(space) +
+           " and embeds its profile, so other programs show them the same.";
+  });
+  colorHint.fontSize = 11.0f;
+  colorHint.color = kColorTextMuted;
+  colorHint.style.width = Size::full();
+  colorOptions.addChild(std::move(colorHint));
+  exportPane.addChild(std::move(colorOptions));
 
   // Resize applies to both formats, so it sits outside the JPEG-only options.
   View resizeOptions;

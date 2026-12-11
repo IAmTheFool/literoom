@@ -8,6 +8,11 @@
 // opened, see image_source.hpp), so there is one chain; the result is 8-bit (JPEG / 8-bit PNG) or, when
 // `want16` is set, 16-bit (16-bit PNG). An 8-bit original can be exported as 16-bit as well: the float
 // pipeline then keeps its extra precision, so a heavy edit does not show steps in smooth gradients.
+//
+// Color: the render takes an OutputTransform, the same argument the screen
+// renders take, and converts the picture into the export's color space as its very last step (just before the
+// rounding to 8 or 16 bits, so the conversion sees the full float precision). The default does nothing, which
+// is the render the export always made: pixels in the picture's own space.
 #pragma once
 #include <atomic>
 #include <cstdint>
@@ -68,9 +73,12 @@ namespace export_render_detail
 } // namespace export_render_detail
 
 // Renders an original (orient -> straighten -> crop -> render). False = superseded (nothing in `out`).
+// `ot` converts the result to the export's color space (default: no conversion). Its dither flag is not set
+// by any export: dither is the screen's opt-in (decision D5).
 inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeometry &g,
                             const RenderParams &rp, bool want16,
-                            const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out)
+                            const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out,
+                            const OutputTransform &ot = {})
 {
   std::shared_ptr<Image16> source =
       export_render_detail::buildSource(std::move(original), g, latest, gen);
@@ -78,8 +86,8 @@ inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeome
     return false;
   *out = ExportPixels{};
   if (want16)
-    out->img16 = renderToImage16(*source, rp, latest, gen);
+    out->img16 = renderToImage16(*source, rp, latest, gen, ot);
   else
-    out->img8 = renderToDisplay(*source, rp, latest, gen);
+    out->img8 = renderToDisplay(*source, rp, latest, gen, ot);
   return out->img16 || out->img8;
 }

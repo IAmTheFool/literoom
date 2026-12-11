@@ -11,6 +11,12 @@
 // picture is exported like any other: the app flushes its sidecar to disk
 // before the batch is queued.
 //
+// Color: the Export pane's "Color space" is ExportSettings::space. Keep
+// source (the default) converts nothing and carries the source's own tags, as it always did. A space
+// (sRGB / Display P3 / Adobe RGB) converts the picture from what it is (its profile, or the "Interpret as"
+// choice in its sidecar) into that space as the last step of the render, and writes a profile for it:
+// color::planExport decides, exportRendered carries it out and names what it wrote in ExportOutcome::note.
+//
 // The open picture is exported the same way from MEMORY (startPicture): the editor
 // hands over its decoded original and a snapshot of its edits (ExportInMemory), and
 // the worker runs the very same render-and-write path (exportRendered) as a batch
@@ -38,6 +44,8 @@
 // takes its own copy of the callback under the lock and calls that copy
 // outside it.
 #pragma once
+#include "engine/color/color_assign.hpp"
+#include "engine/color/export_space.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/core/image16_convert.hpp"
 #include "engine/core/raster_ops.hpp"
@@ -85,9 +93,14 @@
 // embedSourceMetadata). With `removeGps` as well, the GPS location is cut out
 // of that EXIF block. A picture JPEG can't hold (see jpegSizeOk) is refused by
 // liteui_image::encodeJpegMemory.
+//
+// With `iccOverride` (a whole ICC profile), that profile is written instead of the
+// source's own, even when the source is not a JPEG (see embedSourceMetadata): an
+// export into a chosen color space, or one whose source profile came from a PNG.
 inline bool saveJpegFile(const std::string &path, const CanvasImage &img,
                          int quality, bool keepMetadata, bool removeGps,
-                         const std::string &sourcePath, std::string *errorOut) {
+                         const std::string &sourcePath, std::string *errorOut,
+                         const std::vector<uint8_t> *iccOverride = nullptr) {
   const std::optional<ImageBuffer> buf = toImageBuffer(img);
   if (!buf) {
     if (errorOut)
@@ -101,7 +114,8 @@ inline bool saveJpegFile(const std::string &path, const CanvasImage &img,
   // The color profile is not personal data: it is carried even without
   // keepMetadata.
   embedSourceMetadata(&jpeg, sourcePath, img.width, img.height,
-                      removeGps && keepMetadata, /*iccOnly=*/!keepMetadata);
+                      removeGps && keepMetadata, /*iccOnly=*/!keepMetadata,
+                      iccOverride);
   return writeFileAtomic(path, jpeg, errorOut);
 }
 
@@ -115,6 +129,9 @@ struct ExportSettings {
   bool removeGps = false;
   bool resize = false;
   int longEdge = 2048;
+  // The color space the pictures are written in. KeepSource converts nothing and carries
+  // each source's own tags.
+  color::ExportSpace space = color::ExportSpace::KeepSource;
   std::string folder;     // the destination folder (UTF-8)
   bool overwrite = false; // false: a taken name gets "-2", "-3", ...
   std::string targetFile; // set: write exactly this file (the single export,
@@ -131,6 +148,9 @@ struct ExportInMemory {
   std::shared_ptr<Image16> original; // upright, untouched (EditorState::original)
   ExportGeometry geometry;
   RenderParams params;
+  // The picture's "Interpret as" choice (it belongs to the file: see readColorAssign).
+  // The file's own profile is read from the picture's file by exportRendered.
+  color::Assign assign = color::Assign::None;
 };
 
 struct ExportOutcome {
@@ -141,7 +161,8 @@ struct ExportOutcome {
   std::string error;         // why it was skipped (not ok, not cancelled)
   int width = 0, height = 0; // size written (ok only)
   int fullWidth = 0, fullHeight = 0; // size before "Resize" (ok only)
-  std::string note;          // color-tag remark for the status line (ok only)
+  std::string note;          // what was done about color, for the status line (ok only), e.g.
+                             // " [converted to Display P3]" or " [Display P3 (embedded profile, not sRGB) kept]"
 };
 
 // "photo" for "photo.jpg"; "photo-copy2" for the virtual copy "photo.jpg|vc2".
@@ -246,6 +267,22 @@ inline bool exportLoadEdits(const std::string &path, int w, int h,
   return true;
 }
 
+// The status-line remark for a picture whose color was MANAGED (the plan converted it or
+// wrote a profile of its own making): what was written, and, if the source's profile
+// couldn't be read, that it was taken as sRGB. "" when the plan only carried the source's tags
+// (the caller words that one: it knows what the source said).
+inline std::string exportColorNote(const color::ExportPlan &plan) {
+  if (plan.embed == color::Known::Other)
+    return {};
+  const std::string name = color::knownName(plan.embed);
+  const std::string why = plan.sourceUnreadable
+                              ? ", the source's profile can't be read: taken as sRGB"
+                              : std::string();
+  if (plan.converts())
+    return " [converted to " + name + why + "]";
+  return " [" + name + " profile written" + why + "]";
+}
+
 // The one render-and-write path, for a batch picture (exportPicture, which
 // loads `mem` from the file and its sidecar) and for the single export of the
 // open picture (the editor's own in-memory original). `path` names the picture
@@ -275,12 +312,22 @@ exportRendered(const std::string &path, ExportInMemory mem,
   const std::string real = vcImageOf(path);
   const bool want16 = !s.jpeg && s.png16;
 
+  // What the picture is, and what this export makes of it.
+  // A file that is gone or unreadable is untagged, which is today's behavior.
+  color::ColorProfile fileProfile;
+  color_tag::profileOfFile(real, &fileProfile, color_tag::kCarryPrefixBytes);
+  const color::ExportPlan plan = color::planExport(fileProfile, mem.assign, s.space);
+  if (!plan.problem.empty())
+    return fail("can't convert the colors: " + plan.problem);
+  OutputTransform ot; // no conversion unless the plan has one: the render is then today's exactly
+  ot.cms = plan.transform;
+
   // The geometry worker's chain (orient -> straighten -> crop) from the
   // untouched original, then the render: export_render.hpp. The original is
   // handed over, so only what is still needed stays alive.
   ExportPixels px;
   const bool rendered = renderForExport(std::move(mem.original), mem.geometry,
-                                        mem.params, want16, latest, gen, &px);
+                                        mem.params, want16, latest, gen, &px, ot);
   if (!rendered)
     return cancel();
 
@@ -306,10 +353,16 @@ exportRendered(const std::string &path, ExportInMemory mem,
     return fail("no free file name in the folder");
   std::string err;
   bool wrote = false;
-  if (s.jpeg)
+  std::vector<uint8_t> jpegIcc; // the profile a JPEG gets in place of its source's, if any
+  if (s.jpeg) {
+    if (plan.embed != color::Known::Other)
+      jpegIcc = icc_write::synthesize(plan.embed);
+    else if (plan.carrySource && !isJpegPath(real))
+      jpegIcc = color_tag::profileBytesForJpeg(fileProfile); // a PNG source's profile
     wrote = saveJpegFile(target, *px.img8, s.quality, s.keepMetadata,
-                         s.removeGps && s.keepMetadata, real, &err);
-  else {
+                         s.removeGps && s.keepMetadata, real, &err,
+                         jpegIcc.empty() ? nullptr : &jpegIcc);
+  } else {
     // 8 or 16 bits per channel: the buffer's format says which.
     const std::optional<ImageBuffer> buf =
         px.is16() ? toImageBuffer(*px.img16) : toImageBuffer(*px.img8);
@@ -320,16 +373,41 @@ exportRendered(const std::string &path, ExportInMemory mem,
   }
   if (!wrote)
     return fail(err.empty() ? "couldn't write " + baseName(target) : err);
-  if (!s.jpeg) { // a PNG carries its source's color tags (nothing is converted;
-                 // see engine/io/color_tag.hpp), and only those
+  if (!s.jpeg) {
+    // The encoder's own color chunks go first (Windows' WIC writes some), so the tags below are the
+    // only ones the file carries; nothing is ever invented.
     color_tag::dropEncoderColor(target);
-    const std::string kept = color_tag::carryColorToPng(target, real);
-    if (!kept.empty())
-      o.note = " [" + kept + " kept]";
-  } else if (!isJpegPath(real) && !color_tag::colorTagOf(real).srgb)
-    o.note = " (color profile not carried into JPEG)"; // a PNG source's profile
-                                                       // is deflate-compressed
-                                                       // and can't ride in EXIF
+    if (plan.embed != color::Known::Other) {
+      // A space of our choosing: sRGB chunk, or an iCCP with the synthesized profile.
+      const color_tag::PngColor c = color_tag::pngColorOfKnown(plan.embed);
+      const bool tagged = c.any() && color_tag::insertColorIntoFile(target, c);
+      if (!tagged && plan.converts()) {
+        // The pixels were converted: without their tag every other program would read them as sRGB
+        // and show wrong colors. That is worse than no file.
+        std::error_code ec;
+        std::filesystem::remove(fsPath(target), ec);
+        return fail("couldn't write the color profile");
+      }
+      if (tagged)
+        o.note = exportColorNote(plan);
+    } else if (plan.carrySource) {
+      // Nothing is converted: the source's own tags travel with the picture (color_tag.hpp).
+      const std::string kept = color_tag::carryColorToPng(target, real);
+      if (!kept.empty())
+        o.note = " [" + kept + " kept]";
+    }
+  } else if (plan.embed != color::Known::Other) {
+    if (!jpegIcc.empty())
+      o.note = exportColorNote(plan); // the profile went in with the file (saveJpegFile)
+  } else if (plan.carrySource && !isJpegPath(real)) {
+    // A PNG source: its profile is carried into the JPEG when there is one to carry (an untagged or
+    // sRGB source needs none: an untagged JPEG is sRGB).
+    if (!jpegIcc.empty())
+      o.note = " [" + color_tag::colorTagOf(real).text + " kept]";
+    else if (!color_tag::colorTagOf(real).srgb)
+      o.note = " (color profile not carried into JPEG)"; // one that can't be read, or
+                                                         // inflated, can't be carried
+  }
   o.ok = true;
   o.outFile = target;
   o.width = px.width();
@@ -390,6 +468,8 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return fail(eerr);
   mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
   mem.params = adj.buildRenderParams(std::move(lut));
+  // "Interpret as" is saved with the picture's file (a virtual copy reads its original's sidecar).
+  mem.assign = readColorAssign(real, ow, oh);
   return exportRendered(path, std::move(mem), s, used, latest, gen);
 }
 

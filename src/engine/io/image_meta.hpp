@@ -62,22 +62,39 @@ inline Orient exifOrientationOf(const std::string &path)
 // numbers of the picture are to be read, so an export without metadata must
 // still have it: a Display P3 picture without its profile looks dull everywhere.
 //
-// Returns true when the source is a JPEG (by extension) whose header could be
-// read, i.e. when exif::embed ran; `*jpeg` is then rewritten, and stays
-// byte-identical if the source had no EXIF or ICC data. Returns false, with
-// `*jpeg` untouched, for a source that is not a .jpg / .jpeg, is missing or
-// empty, or does not start like a JPEG.
+// With `iccOverride`, that profile (a whole ICC profile, not APP2 segments)
+// is written INSTEAD of the source's own, whatever the source has, and is
+// written even when the source is not a JPEG at all (a PNG, say) or has no
+// profile: a managed export says what its
+// pixels are, and the source's profile no longer applies. The EXIF block is
+// still the source's (when it is a JPEG and not `iccOnly`). A profile too
+// large to carry (see exif::iccToSegments) leaves the picture without one.
+//
+// Returns true when exif::embed ran: the source is a JPEG (by extension)
+// whose header could be read, or `iccOverride` was given. `*jpeg` is then
+// rewritten, and stays byte-identical if there was no EXIF or ICC data to
+// write. Returns false, with `*jpeg` untouched, for a source that is not a
+// .jpg / .jpeg, is missing or empty, or does not start like a JPEG (and no
+// `iccOverride`).
 inline bool embedSourceMetadata(std::vector<uint8_t> *jpeg,
                                 const std::string &sourcePath, int width,
                                 int height, bool removeGps = false,
-                                bool iccOnly = false)
+                                bool iccOnly = false,
+                                const std::vector<uint8_t> *iccOverride = nullptr)
 {
   std::vector<uint8_t> head;
   exif::JpegMeta meta;
-  if (!isJpegPath(sourcePath) ||
-      !readFilePrefix(sourcePath, kMetaPrefixBytes, &head) ||
-      !exif::readJpegMeta(head.data(), head.size(), &meta))
-    return false;
+  const bool haveSource = isJpegPath(sourcePath) &&
+                          readFilePrefix(sourcePath, kMetaPrefixBytes, &head) &&
+                          exif::readJpegMeta(head.data(), head.size(), &meta);
+  if (!haveSource)
+  {
+    if (!iccOverride)
+      return false;
+    meta = exif::JpegMeta{}; // nothing of the source's: only the profile below
+  }
+  if (iccOverride)
+    meta.icc = exif::iccToSegments(iccOverride->data(), iccOverride->size());
   if (iccOnly)
     meta.exif.clear(); // exif::embed writes no EXIF segment for an empty block
   else if (removeGps)

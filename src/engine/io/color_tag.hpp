@@ -18,7 +18,9 @@
 // if they are one, and where the information came from. A profile whose colors cannot be used (lookup
 // tables only, CMYK, damaged) is reported as such, and then, as before, only its NAME is looked at.
 //
-// Not carried yet: the profile of a PNG source exported as JPEG.
+// An export can also WRITE a space of its own choosing: pngColorOfKnown makes the chunks that say
+// "this PNG is sRGB / Display P3 / Adobe RGB" (a synthesized profile, engine/io/icc_write.hpp), and
+// profileBytesForJpeg gives a PNG source's profile as the ICC bytes a JPEG export can carry.
 //
 // The PNG work is a byte splice like exif::embed: no libpng, no zlib, so it behaves the same
 // on Windows and Linux and is tested with synthetic files. The only thing taken from liteui.hpp is its
@@ -43,6 +45,7 @@
 #include "engine/io/exif.hpp"
 #include "engine/io/file_utils.hpp" // fsPath, readFilePrefix, isJpegPath
 #include "engine/io/icc.hpp"
+#include "engine/io/icc_write.hpp" // synthesize: the profiles an export writes
 #include "engine/io/inflate.hpp"
 #include "liteui.hpp"        // liteui_image::crc32
 
@@ -724,6 +727,56 @@ namespace color_tag
     if (!c.any() || !insertColorIntoFile(pngPath, c))
       return {};
     return text;
+  }
+
+  // The chunks that tag a PNG as `k` (sRGB, Display P3 or Adobe RGB; any other space gives nothing, any() is
+  // false). sRGB is the sRGB chunk (rendering intent 0, perceptual, as the synthesized profile's header says)
+  // together with the gAMA and cHRM values the PNG specification asks to be written beside it, so a reader
+  // that doesn't know the sRGB chunk still gets the right curve and primaries. The others are an iCCP chunk
+  // holding the synthesized profile (stored deflate blocks: valid zlib, no compressor needed) and nothing
+  // else: gAMA / cHRM beside an iCCP are to be ignored anyway.
+  inline PngColor pngColorOfKnown(color::Known k)
+  {
+    PngColor c;
+    if (k == color::Known::Srgb)
+    {
+      c.srgb = {0};
+      putBe32(c.gama, 45455); // 1 / 2.2, as the specification gives it
+      for (const uint32_t v : {31270u, 32900u, 64000u, 33000u, 30000u, 60000u, 15000u, 6000u})
+        putBe32(c.chrm, v); // white x y, red x y, green x y, blue x y
+      return c;
+    }
+    const std::vector<uint8_t> bytes = icc_write::synthesize(k);
+    if (bytes.empty())
+      return c;
+    const std::string name = sanitizeName(icc_write::profileName(k));
+    c.iccp.assign(name.begin(), name.end());
+    c.iccp.push_back(0); // end of the name
+    c.iccp.push_back(0); // compression method 0 (deflate)
+    const std::vector<uint8_t> z = zlibStored(bytes.data(), bytes.size());
+    c.iccp.insert(c.iccp.end(), z.begin(), z.end());
+    return c;
+  }
+
+  // The ICC profile a JPEG export should carry for a source whose tags are `p` (what profileOfFile read), when
+  // the source is NOT itself a JPEG (a JPEG source's own profile is carried by embedSourceMetadata):
+  //   * an embedded profile: its bytes, as they are (even one whose colors can't be read: it is the file's
+  //     statement and nothing is converted),
+  //   * a PNG's gAMA / cHRM that are not sRGB: a profile synthesized from those numbers,
+  //   * anything else (untagged, an sRGB chunk, sRGB numbers): empty, because an untagged JPEG is sRGB.
+  inline std::vector<uint8_t> profileBytesForJpeg(const color::ColorProfile &p)
+  {
+    using color::Origin;
+    if ((p.origin == Origin::Icc || p.origin == Origin::IccUnread) && !p.icc.empty())
+      return p.icc;
+    if (p.origin == Origin::PngChunks && p.supported && p.known != color::Known::Srgb)
+    {
+      std::vector<uint8_t> bytes = icc_write::synthesize(p.known); // Display P3, Adobe RGB
+      if (bytes.empty())
+        bytes = icc_write::synthesize(p.space, "Custom RGB (from PNG gAMA and cHRM)");
+      return bytes;
+    }
+    return {};
   }
 
   // Takes the color chunks the PNG encoder wrote on its own out of a file it just wrote.

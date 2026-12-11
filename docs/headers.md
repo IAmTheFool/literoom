@@ -822,7 +822,7 @@ Tone curves: control points, the monotone cubic (PCHIP) that turns them into a t
 ---
 
 ### `color_space.hpp`
-What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`. Everything is in `namespace color`.
+What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`, and a later converts between two of them. Everything is in `namespace color`.
 
 - A **`Transfer`** is one channel's curve, **encoded 0..1 to linear 0..1**: the identity, a plain gamma, an ICC parametric curve (types 0 to 4, parameters `g a b c d e f`) or a sampled table (linear interpolation). `decode(e)` is the only operation (the input is clamped to 0..1; a base pushed below zero by rounding or a damaged profile gives 0, never NaN). `Transfer::srgb()`, `bt709()`, `makeGamma(g)` and `linear()` make the usual ones.
 - A **`ColorSpace`** is `toXyz`, the row-major 3x3 that takes **linear** RGB to XYZ relative to **D50** (the ICC connection space; columns are the colorants), and a `Transfer` per channel. A gray profile is a `ColorSpace` with `gray` set, one curve three times, and a matrix that sends (1,1,1) to the D50 white.
@@ -838,6 +838,12 @@ The D50 adaptation is Bradford (`bradfordToPcs`); `rgbToXyzD50(Primaries)` build
 The "Interpret as" choice (`color::Assign`), its sidecar spelling, and `effectiveProfile`, which says what a picture's pixels are taken to be. Converts nothing.
 
 **Depends on:** `color_space.hpp`. No UI. **Test:** `cases/color_assign.inc`.
+
+### `export_space.hpp`
+
+The Export pane's "Color space" (`color::ExportSpace`: Keep source / sRGB / Display P3 / Adobe RGB) and `planExport(file, assign, space)`, the one decision an export makes about color for one picture: the `cms` transform to render with (null when no pixel moves), which profile to write (`embed`, synthesized) or whether to carry the source's own tags (`carrySource`), whether an unreadable source was taken as sRGB, and a `problem` that makes the export fail. Pure values: no file, no thread.
+
+**Depends on:** `cms.hpp`, `color_assign.hpp`, `color_space.hpp`. No UI. **Test:** `cases/export_space.inc`.
 
 ### `cms.hpp`
 Converts pixels from one RGB color space to another. Pure math on float levels: no file format, no UI, no global state. Everything is in `namespace cms`.
@@ -2041,7 +2047,9 @@ Writes a small **ICC v2.4 display profile** (matrix / TRC) from a `color::ColorS
 **Depends on:** `color_space.hpp`. No UI. **Test:** `cases/icc_write.inc` (layout walked byte by byte; read back with `icc.hpp` against the published colorants in `tests/icc_fixture.hpp`).
 
 ### `color_tag.hpp`
-What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
+`pngColorOfKnown(Known)` is the set of PNG chunks that tags a picture as sRGB (the `sRGB` chunk plus `gAMA` / `cHRM`) or as Display P3 / Adobe RGB (an `iCCP` with the synthesized profile); `profileBytesForJpeg(profile)` gives a non-JPEG source's profile as the bytes a JPEG export carries.
+
+What a picture file says about its **color space**, worked out from its **contents** (not its name), and carrying that tag into a PNG export. The editor converts nothing: it edits the file's own numbers as they are (the "document profile" model of [color-management.md](color-management.md)), and until it still *shows* them as sRGB. That is fine while the export says what the source said, and wrong when the tag is lost (a Display P3 picture exported as an untagged PNG looks dull everywhere else). So the tag travels with the picture. A source with no tag stays untagged: nothing is ever invented, and **no pixel is converted anywhere**. Everything is in `namespace color_tag`.
 
 | Source | Export | What happens |
 |---|---|---|
@@ -2378,6 +2386,8 @@ The one place that knows how a picture file is opened. The editor's decode job, 
 **Callers:** `runDecodeJob` (`workers/decode_job.hpp`), `exportPicture` (`export_worker.hpp`), `syncOne` in `workers/sync_job.hpp` (`uprightSize`), `ThumbWorker` (`decodeForThumb`).
 
 ### `exif.hpp`
+`iccToSegments(icc, n)` splits a whole ICC profile into the APP2 payloads `JpegMeta::icc` holds and `embed` writes (`kIccChunkBytes` per segment, at most 255), so a profile made elsewhere can ride in a JPEG.
+
 JPEG metadata with no dependencies: the EXIF orientation tag, carrying a source JPEG's EXIF block and ICC profile into a re-encoded one, and the camera data the Info pane shows (make, model, lens, ISO, shutter, aperture, focal length, date taken) with the functions that turn it into display text. Everything is in `namespace exif`. Every read is bounds-checked, so a damaged or hostile file yields "no metadata" rather than reading out of range.
 
 **Depends on:** standard library only. No UI. **Test:** `cases/exif.inc`.
@@ -2475,6 +2485,8 @@ JPEG metadata with no dependencies: the EXIF orientation tag, carrying a source 
 **Color hints**. **`struct ColorHints { int colorSpace = 0; std::string interop; bool any() const; }`** and **`inline bool readColorHints(const uint8_t *data, size_t size, ColorHints *out)`**: from the first EXIF block of a JPEG held in memory, the EXIF `ColorSpace` (tag 0xA001: 1 sRGB, 2 Adobe RGB for some writers, 0xFFFF uncalibrated, 0 absent) and the **interoperability index** (the Exif IFD's pointer 0xA005, then tag 0x0001 in that IFD: `R98` sRGB, `R03` Adobe RGB, `THM` a thumbnail; letters and digits only, at most 8). Cameras that shoot Adobe RGB very often write no ICC profile and rely on `0xFFFF` plus `R03`; `color_tag::profileOfJpeg` uses this. False only if the data is not a JPEG; true with empty fields when there is no EXIF block or no such tag. Bounds-checked like `readPhotoInfo`; like it, it reads the first EXIF APP1 **as it is**. Tested from `cases/color_tag.inc`.
 
 ### `image_meta.hpp`
+`embedSourceMetadata` takes an optional `iccOverride` (a whole profile) that replaces the source's own profile and is written even when the source is not a JPEG.
+
 Glue between `file_utils.hpp`, `virtual_copy.hpp`, `exif.hpp` and `geometry.hpp`: reads a file's camera rotation as an `Orient`, reads its camera data for the Info pane, and copies metadata into an export. No UI, no editor state, so all three functions are tested with synthetic JPEG files in a temp folder.
 
 **Depends on:** `exif.hpp`, `file_utils.hpp`, `virtual_copy.hpp`, `geometry.hpp`. **Test:** `cases/image_meta.inc`.
@@ -2682,6 +2694,8 @@ The filmstrip's thumbnails, made off the UI thread: `makeThumb` box-averages a p
 ---
 
 ### `export_render.hpp`
+`renderForExport` takes a defaulted `OutputTransform`, the export's conversion to its color space.
+
 The pixel half of exporting one picture: from the decoded **original** to the rendered picture the encoders write. A pure function of its inputs (no files, no editor state, no sidecar), so it is tested without any of those; `exportPicture` (`export_worker.hpp`) does the file work around it. (Needs LiteUI for `CanvasImage`.)
 
 The chain is the geometry worker's: orient -> straighten -> crop, from the untouched original, then the render. The original is either 8-bit (a JPEG, an 8-bit PNG: `CanvasImage`) or 16-bit (a 16-bit PNG: `Image16`), and the picture stays in that type until it is rendered. The result is 8-bit (JPEG / 8-bit PNG) or, when `want16` is set, 16-bit (16-bit PNG). An 8-bit original can be exported as 16-bit too: the float pipeline then keeps its extra precision, so a heavy edit does not show steps in smooth gradients.
@@ -2705,6 +2719,8 @@ The chain is the geometry worker's: orient -> straighten -> crop, from the untou
 **`export_render_detail::buildSource`** (template, internal): orient -> straighten (`rotateArbitrary`, only when `angle != 0`) -> crop (only when `crop` is not empty). Each intermediate is released as soon as the next step has what it needs, to keep the peak memory low (the biggest cost of exporting a large picture). Returns null when `rotateArbitrary` saw `latest != gen`. It is the same chain as the geometry worker's and `syncSource`'s.
 
 ### `export_worker.hpp`
+`ExportSettings::space` and `ExportInMemory::assign`; `exportRendered` reads the source's profile, asks `planExport`, renders with its transform, writes the tags and words `ExportOutcome::note` (`exportColorNote`). `saveJpegFile` takes an optional `iccOverride`.
+
 Batch export: `exportPicture` renders one picture from its own saved edits and writes it, and `ExportWorker` runs a queue of them off the UI thread. A first-in-first-out queue with **no generations** (like `ThumbWorker`) that can be cancelled. (Needs LiteUI's decoder and encoders.)
 
 **Depends on:** `liteui.hpp`, `geometry.hpp`, `image16_convert.hpp`, `raster_ops.hpp`, `adjustment_set.hpp`, `render.hpp`, `file_utils.hpp`, `image_codec16.hpp`, `image_meta.hpp`, `image_source.hpp`, `color_tag.hpp`, `minijson.hpp`, `sidecar.hpp`, `sidecar_file.hpp`, `virtual_copy.hpp`, `export_render.hpp`, and through `adjustment_set.hpp` the LUT library. **Test:** `cases/export_worker.inc` (timing-sensitive: loop it after changing the header).
