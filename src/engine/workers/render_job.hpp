@@ -29,6 +29,7 @@ struct RenderJob {
 };
 struct RenderResult {
   std::shared_ptr<CanvasImage> image;
+  std::shared_ptr<CanvasImage> analysis; // the same picture in its own space; null when nothing converted
 };
 
 // Worker thread only. A render that throws is stored by LatestWorker and
@@ -37,10 +38,10 @@ inline std::optional<RenderResult> runRenderJob(RenderJob &&job,
                                                 WorkerCancel c) {
   if (!job.src)
     return std::nullopt; // nothing to render (never superseded: no result)
-  auto img = renderToDisplay(*job.src, job.params, c.latest, c.gen, job.output);
-  if (!img)
+  DisplayRender r = renderToDisplayEx(*job.src, job.params, c.latest, c.gen, job.output);
+  if (!r.display)
     return std::nullopt; // abandoned part-way: superseded
-  return RenderResult{std::move(img)};
+  return RenderResult{std::move(r.display), std::move(r.analysis)};
 }
 
 // `src` in a submitted RenderJob must never be modified afterwards (the

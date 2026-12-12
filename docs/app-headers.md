@@ -581,6 +581,7 @@ Selection-drag "handle" bitmask: which edges of the selection a drag is moving. 
 
 - **Stages:** `original` -> `oriented` (+`orientedFor`, `orientedPreview`) -> `rotated` (+`rotatedAngle`, `rotatedExpand`) -> `source` (+`sourceCrop`) -> `image` (the 8-bit picture shown). `beforeView` (+`beforeViewOf`) is `source` as 8-bit, for Before / Split.
 - **Drag-preview path:** `previewBase`, `previewImage`, `dragging`, `dragIsAngle`, `previewDocW/H`, and `adjustDirty` (a recompute is wanted at the next pump).
+- **Analysis copies :** `analysis` / `previewAnalysis` hold `image` / `previewImage` in the picture's own color space, before the conversion to the display. They are set only when that conversion changes pixels, and only through `setImage(shown, own)` / `setPreview(shown, own)` (`dropImage()`, `dropPreview()` clear them), which keep the two pictures of one render together. `analysisImage()` / `analysisPreview()` return the picture to MEASURE: the copy when it belongs to the current image (a stale one after a direct `image =` is ignored), else the image itself. The histogram, scopes, clipping overlay and the RGB readout use them. **Test:** `cases/analysis_space.inc`.
 - `bool previewDocActive() const`, `float docWidth() const`, `float docHeight() const`: the picture's size as the canvas measures it (the preview override during an angle drag, else `image`, else the placeholder). `EditorState` has forwarders with the same names.
 
 ### `sidecar_state.hpp`

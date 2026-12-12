@@ -13,6 +13,7 @@
 #include <optional>  // std::optional, std::nullopt
 
 #include "app/constants/layout.hpp" // kLumTintEdge
+#include "app/services/display_color.hpp" // lutSpaceCached
 #include "app/services/lut_queries.hpp" // knownLutTable
 #include "app/state/state.hpp"
 #include "engine/core/image16.hpp"      // Image16
@@ -77,7 +78,7 @@ inline std::optional<std::array<float, 3>> samplePreMaskColor(const State &state
   const auto base = lumTintBaseOf(state);
   if (!base || sel < 0 || sel >= static_cast<int>(ms.size()))
     return std::nullopt;
-  RenderParams rp = state.editor.adjust.buildRenderParams(knownLutTable(state));
+  RenderParams rp = state.editor.adjust.buildRenderParams(knownLutTable(state), lutSpaceCached(state.editor));
   rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),

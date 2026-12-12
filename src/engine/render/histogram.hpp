@@ -14,6 +14,7 @@
 #include <memory>
 
 #include "engine/core/image16.hpp"
+#include "engine/color/luma.hpp"
 #include "liteui.hpp"
 
 // Histogram: at most ~kHistMaxSamples pixels are visited per recompute
@@ -60,7 +61,7 @@ inline Counts compute(const CanvasImage *img) {
         ++c.g[px[1]];
         ++c.b[px[2]];
         // Rec. 601 luma, integer math.
-        ++c.l[(px[0] * 77 + px[1] * 150 + px[2] * 29) >> 8];
+        ++c.l[luma::y601Q8(px[0], px[1], px[2])];
       }
     }
   }
@@ -95,7 +96,7 @@ inline Counts compute(const Image16 *img) {
         ++c.r[r];
         ++c.g[g];
         ++c.b[b];
-        ++c.l[(r * 77 + g * 150 + b * 29) >> 8];
+        ++c.l[luma::y601Q8(r, g, b)];
       }
     }
   }

@@ -11,6 +11,8 @@
 //   displayTransformOf(e)    that space -> the display's, cached in e.display (built in about 1 ms)
 //   displayOutput(e)         the OutputTransform for a screen render (the conversion + the dither flag)
 //
+//   lutSpaceOf(e)            the picture's space <-> sRGB for the LUT stage (cached; not tied to the display)
+//
 // UI thread only, like `state`. What is handed to a worker is the shared_ptr to an immutable Transform,
 // so the job never reads `state`.
 #pragma once
@@ -18,6 +20,7 @@
 #include <memory> // std::shared_ptr, std::make_shared
 
 #include "engine/color/cms.hpp"                // cms::build, cms::Transform
+#include "engine/color/lut_space.hpp"          // LutSpace, makeLutSpace
 #include "engine/color/color_assign.hpp"       // effectiveProfile
 #include "engine/io/color_tag.hpp"             // color_tag::colorTagOf
 #include "engine/io/virtual_copy.hpp"          // vcImageOf
@@ -58,6 +61,28 @@ inline std::shared_ptr<const cms::Transform> displayTransformOf(EditorState &e) 
     ++d.builds;
   }
   return d.transform;
+}
+
+// The open picture's LutSpace: how the LUT stage takes its pixels to sRGB and back (empty for an sRGB
+// picture, which changes nothing for it). Every render that applies the picture's LUT passes it to
+// buildRenderParams: the screen (PictureChain), the Look pane's previews and the pickers' source. Cached
+// per picture and "Interpret as"; it does not follow the display's target.
+inline LutSpace lutSpaceOf(EditorState &e) {
+  DisplayColorState &d = e.display;
+  ensureColorTag(e);
+  if (d.lutForSerial != e.imageSerial || d.lutForAssign != e.photo.assign) {
+    d.lutSpace = makeLutSpace(currentProfileOf(e).space);
+    d.lutForSerial = e.imageSerial;
+    d.lutForAssign = e.photo.assign;
+  }
+  return d.lutSpace;
+}
+
+// The same for code that only has a const state (the mask pickers and tints, which read the picture).
+// The screen render has built it by then; if it has not been built for this picture yet, it is empty.
+inline LutSpace lutSpaceCached(const EditorState &e) {
+  const DisplayColorState &d = e.display;
+  return d.lutForSerial == e.imageSerial && d.lutForAssign == e.photo.assign ? d.lutSpace : LutSpace{};
 }
 
 // What a screen render of the open picture passes to renderToDisplay.

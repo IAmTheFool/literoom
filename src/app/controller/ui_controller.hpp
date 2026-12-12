@@ -265,13 +265,15 @@ public:
 
   // Rebuilds the R/G/B/luma histograms, the clipping overlay and the scope
   // picture from the image currently on screen (the mid-drag preview, or the
-  // full-resolution result). The counting and the overlay are histogram.hpp;
+  // full-resolution result), in the picture's own color space. The counting and the overlay are histogram.hpp;
   // this only picks the image and stores the results where the histogram and
   // canvas painters read them.
   void computeHistogram() {
     UiState::Analysis &a = state_.ui.analysis;
-    const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.previewImage.get()
-                                           : state_.editor.chain.image.get();
+    // The picture in its own color space (decision D9), not the converted one that is on screen: the
+    // same numbers Auto Tone and the sliders work on. For an sRGB picture the two are the same image.
+    const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.analysisPreview()
+                                           : state_.editor.chain.analysisImage();
     const histogram::Counts c = histogram::compute(img);
     a.histR = c.r;
     a.histG = c.g;
@@ -390,8 +392,9 @@ public:
       for (int c = 0; c < 4; ++c)
         px[c] = narrow16(q[c]);
     } else {
-      const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.previewImage.get()
-                                             : state_.editor.chain.image.get();
+      // In the picture's own color space, like the Before side above and the histogram.
+      const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.analysisPreview()
+                                             : state_.editor.chain.analysisImage();
       if (!img || img->width <= 0 || img->height <= 0)
         return hoverClear();
       const int ix = std::clamp(static_cast<int>(dx / docW * img->width), 0,

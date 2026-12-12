@@ -40,6 +40,7 @@
 #include <cstdint>
 
 #include "engine/core/pixel_math.hpp"
+#include "engine/color/luma.hpp"
 
 namespace film_fx
 {
@@ -230,7 +231,7 @@ inline void applyF(const Prepared &f, float *p, size_t count, size_t first)
       }
       if (f.grain)
       {
-        float l = (54.0f * r + 183.0f * g + 19.0f * b) * (1.0f / (256.0f * 255.0f));
+        float l = luma::y709Q8Sum(r, g, b) * (1.0f / (256.0f * 255.0f));
         l = l < 0.0f ? 0.0f : (l > 1.0f ? 1.0f : l);
         const float w = kGrainEndWeight + (1.0f - kGrainEndWeight) * 4.0f * l * (1.0f - l);
         const float k = grainLevels * w * grainAt(f, x, y);

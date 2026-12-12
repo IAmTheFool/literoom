@@ -60,6 +60,7 @@
 #include <mutex>
 #include <type_traits>
 #include <vector>
+#include "engine/color/luma.hpp"
 
 namespace detail_layer
 {
@@ -101,7 +102,7 @@ using Plane = std::vector<uint16_t>;
 // 8-bit luma weights, /256. They sum to exactly 256, so the result is 0..255.
 // Used both to build the blurred plane and to measure each pixel's own luma;
 // the two must agree, hence one set of constants.
-constexpr int kLumaR = 54, kLumaG = 183, kLumaB = 19;
+constexpr int kLumaR = luma::k709Q8R, kLumaG = luma::k709Q8G, kLumaB = luma::k709Q8B;
 static_assert(kLumaR + kLumaG + kLumaB == 256, "luma weights must sum to 256");
 
 inline int lumaOf(const uint8_t *p)

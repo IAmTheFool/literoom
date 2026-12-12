@@ -45,6 +45,7 @@ struct GeometryBundle {
   CropRect sourceCrop;
   std::shared_ptr<Image16> previewBase;
   std::shared_ptr<CanvasImage> image;
+  std::shared_ptr<CanvasImage> analysis; // `image` in its own color space; null when nothing converted
 };
 struct GeometryResult {
   GeometryBundle bundle;
@@ -100,10 +101,12 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   if (c.cancelled())
     return std::nullopt;
   b.previewBase = makePreviewBase(*b.source);
-  b.image = renderToDisplay(*b.source, job.renderParams, c.latest, c.gen,
-                            job.output);
-  if (!b.image)
+  DisplayRender r = renderToDisplayEx(*b.source, job.renderParams, c.latest, c.gen,
+                                      job.output);
+  if (!r.display)
     return std::nullopt; // abandoned mid-render
+  b.image = std::move(r.display);
+  b.analysis = std::move(r.analysis);
   return GeometryResult{std::move(b)};
 }
 

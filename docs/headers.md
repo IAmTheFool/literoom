@@ -37,7 +37,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | Folder | Headers |
 |---|---|
 | `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table` |
-| `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space` |
+| `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space`, `luma` |
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
 | `edit/` | `adjustment_set`, `render_params` |
@@ -463,7 +463,7 @@ Auto Tone: turns a luma histogram into values for Exposure, Contrast, Whites and
 
 **`ColorPass buildColorPass() const`**: `makeColorPass` from Temperature, Tint, Vibrance, Saturation, Hue, Colorize Hue and Amount, the Mixer, the grade, the ten Filters (via `filterValuesFromAdj(values_)`) and the 3D LUT: `makeLutPass(acquireLut(lut_).lut, LUT Amount)`, so the pass holds a shared pointer to the cached table and an unavailable LUT is simply inactive.
 
-**`RenderParams buildRenderParams() const`**
+**`RenderParams buildRenderParams(std::shared_ptr<const Lut3D> lut, const LutSpace &space = {}) const`** (`space`: the picture's space as the LUT stage needs it; empty for sRGB, `lutSpaceOf(e)` in the app)
 - Freezes the whole state into a self-contained value: `luts` from `buildChannelLuts()`, `toneF` from `makeToneSet(values_, curves_)` (the float tone tables the render uses; always set, even when nothing is on, in which case `toneF->identity` is true and the stage is skipped), `color` from `buildColorPass()`, `fx` from `neighbor_fx::gainsFromValues` (Texture, Clarity, Sharpness, Dehaze, Noise Reduction, Color Noise, Blur), `masks` from `buildMaskPasses(masks_, geoFrame())` (only if there are masks), and `film` from `filmFromAdj(values_)` (Vignette and Grain: global, applied after the masks).
 
 ### `render_params.hpp`
@@ -600,7 +600,7 @@ The float per-pixel color pass: white-balance gains → vibrance → saturation 
   6. **Colorize**: adds `tintVec × 4·l·(1 − l)` where `l` is luma 0..1 (clamped to 0..1 first; strongest in midtones, zero at black and white).
   7. **Grading**: clamp to 0..255, `yi = int(luma + 0.5)`, add `gradeLut[c][yi]`.
   8. **Filters** (only if `filters.any`): `applyFilterPixel`, still in float. Each filter is `lerp(pixel, filtered, strength)`, so strength 0 is exactly the identity (existing renders do not change). Fixed order: Vintage (desaturate 35%, warm cast, lifted blacks, contrast × 0.92) → Fade (blacks lifted to 40, white stays 255) → Greyscale (`kGradeLuma*`) → Sepia (the classic 3×3 matrix) → clamp to 0..255 → Solarize (invert channel values above 128) → Bleach Bypass (half-desaturate, then overlay the luma: more contrast, less color, black and white fixed) → Cross Process (S-curve on R at 0.9, on G at 0.5, B lifted from 0 to 32 and lowered from 255 to 225) → Threshold (luma at or above `kThresholdLevel` = 128 goes white, below goes black; the slider is the blend strength) → Posterize → Negative (`255 − x`). The input is clamped to 0..255 first, because earlier stages can overshoot. Posterize is a hard quantize whose level count falls smoothly from 256 (slider 0) to 2 (slider 100); 256 levels counts as off.
-  9. **3D LUT** (only if `lut.any()`): clamp R, G and B to 0..255 (NaN to 0), then `applyLutPixel`: the table's tetrahedral lookup, blended with the pixel by the amount, `lerp(pixel, lut(pixel), amount)`. Last, so the LUT sees the finished color; before the neighbor effects, the masks and Vignette / Grain (see `renderPipeline` in `render_core.hpp`).
+  9. **3D LUT** (only if `lut.any()`): clamp R, G and B to 0..255 (NaN to 0), then `applyLutPixel(lp, cp.lutSpace, ...)`: the table's tetrahedral lookup, blended with the pixel by the amount, `lerp(pixel, lut(pixel), amount)`; for a picture that is not sRGB (`cp.lutSpace.any()`) the LUT sees the pixel in sRGB and its change is carried back (see `lut_space.hpp`). Last, so the LUT sees the finished color; before the neighbor effects, the masks and Vignette / Grain (see `renderPipeline` in `render_core.hpp`).
   10. Write the floats back as they are.
 - Notes: raw pointers and no `std::` helpers in the loop, on purpose, for Debug-build speed. The Mixer index is computed inline (not via `mixLutIndex`) with the same formula.
 
@@ -683,6 +683,14 @@ The Color Mixer (HSL): eight hue bands × (Hue, Saturation, Luminance), baked in
   - `satMul = 1 + blend(Saturation)`,
   - `lumAdj = blend(Luminance)`.
 - A pixel exactly at a band center gets that band's value alone; there are no seams.
+
+### `luma.hpp`
+The luma weights, named in one place. Four sets: Rec.601 float (Color Grading, Filters, Saturation), Rec.601 /256 (histogram, so Auto Tone), Rec.709 /256 (detail layer, Luminosity masks, grain) and Rec.709 float (Color Range). **No value changed** when they were collected; each helper keeps the operation order of the expression it replaced. Moving a consumer to another set is a look change and a separate step.
+
+**Depends on:** nothing. No UI. **Test:** `cases/luma.inc`.
+
+**Functions:** `y601Q8(r, g, b)` (the histogram's bin), `y709Q8Round(r, g, b)`, `y709Q8Sum(r, g, b)` (the weighted sum, before the caller's own scale), `y709(r, g, b)`. **Constants:** `k601R/G/B`, `k601Q8R/G/B`, `k709R/G/B`, `k709Q8R/G/B`. The hue-rotate numbers (0.213 / 0.715 / 0.072) and the sepia matrix in `color_pass.hpp` are color matrices, not luma, and stay where they are.
+
 
 ### `color_grade.hpp`
 Color Grading: Shadows, Midtones, Highlights and Global wheels, baked into one per-luma table of RGB offsets (`GradeLut`). Pure math.
@@ -780,6 +788,9 @@ Tone curves: control points, the monotone cubic (PCHIP) that turns them into a t
 **`inline bool curveRemove(CurvePoints &pts, int idx)`**
 - Removes an interior point and returns true. Returns false (nothing removed) for either end point or an out-of-range index.
 
+### `lut_space.hpp`
+The color space a LUT is applied in. `struct LutSpace { toSrgb, fromSrgb }` (two `cms::Transform`s, shared and immutable; `any()` is true when both are set) and `makeLutSpace(const color::ColorSpace &file)`, which returns an empty LutSpace for an sRGB picture (or one that converts to sRGB without a change), a gray profile, or a conversion that cannot be built. Empty means the LUT runs on the picture's numbers exactly as before. It lives in `ColorPass::lutSpace` (set by `AdjustmentSet::buildRenderParams(lut, space)` / `buildColorPass(lut, space)`, and kept by `colorPassWithLut`, so a LUT preview still runs in the picture's space). **Depends on:** `cms.hpp`, `color_space.hpp`. **Test:** `cases/lut_space.inc`.
+
 ### `lut3d.hpp`
 3D color LUTs as plain values: the table (`Lut3D`), the name that points at one in the library (`LutRef`), the per-pixel lookup (tetrahedral interpolation) and the frozen form the render loop holds (`LutPass`). No files, no UI, no editor state. See [3D LUTs](architecture.md#3d-luts).
 
@@ -819,10 +830,12 @@ Tone curves: control points, the monotone cubic (PCHIP) that turns them into a t
 
 **`inline void applyLutPixel(const LutPass &p, float &r, float &g, float &b)`**: one pixel in place, `lerp(pixel, lut(pixel), p.amount)`. Requires `p.any()`. The caller clamps to 0..255 first (the color pass does), because the blend starts from the pixel as given.
 
+**`inline void applyLutPixel(const LutPass &p, const LutSpace &space, float &r, float &g, float &b)`** : the same for a picture that is not sRGB. A LUT is made for sRGB, so the pixel is converted to sRGB (`P = toSrgb(pixel)`, clipped, D4), the LUT runs on `P` (`L`), and what it CHANGED is added back in the picture's own space: `pixel += fromSrgb(L) - fromSrgb(P)`, clamped to 0..255. Adding the change rather than the converted-back color keeps a wide-gamut color's saturation (the clip cannot give it back), and a pixel the LUT leaves alone (`L == P`) is not touched at all. With an empty `space` it is the function above, bit for bit. Test: `cases/lut_space.inc`.
+
 ---
 
 ### `color_space.hpp`
-What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`, and a later converts between two of them. Everything is in `namespace color`.
+What an RGB color space **is**, as numbers, and which well-known space a set of numbers is. Pure math: no file format, no pixel, no UI. It is the shared vocabulary of the color-management work ([color-management.md](color-management.md)): `io/icc.hpp` and `io/color_tag.hpp` read a picture's profile into a `ColorSpace`. Everything is in `namespace color`.
 
 - A **`Transfer`** is one channel's curve, **encoded 0..1 to linear 0..1**: the identity, a plain gamma, an ICC parametric curve (types 0 to 4, parameters `g a b c d e f`) or a sampled table (linear interpolation). `decode(e)` is the only operation (the input is clamped to 0..1; a base pushed below zero by rounding or a damaged profile gives 0, never NaN). `Transfer::srgb()`, `bt709()`, `makeGamma(g)` and `linear()` make the usual ones.
 - A **`ColorSpace`** is `toXyz`, the row-major 3x3 that takes **linear** RGB to XYZ relative to **D50** (the ICC connection space; columns are the colorants), and a `Transfer` per channel. A gray profile is a `ColorSpace` with `gray` set, one curve three times, and a matrix that sends (1,1,1) to the D50 white.
@@ -1664,6 +1677,8 @@ For a picture that started as 8-bit the result is the old result up to the round
 
 **Depends on:** `liteui.hpp`, `color_pass.hpp`, `image16.hpp`, `pixel_math.hpp`, `tone_table.hpp`, `detail_layer.hpp`, `film_fx.hpp`, `neighbor_fx.hpp`, `render_params.hpp`, `mask.hpp`. **Tests:** `cases/render_core.inc` (the float pipeline: single stages and random stacks keep the size and alpha and are repeatable, blocks (rows rendered one by one, no Vignette seam at a block boundary), masks reading the row before they edit it, cancellation; and the 16-bit paths: a widened 8-bit picture gives the 8-bit result, 16-bit precision, a smooth gradient through Texture / Clarity / Sharpness), `cases/render.inc`, `cases/export_render.inc`, `cases/lut_render.inc` and the golden test (the golden test renders 8-bit pictures only, so it does not pin the 16-bit entry points). **16-bit neighbor effects are tested only here**, through random sliders on a widened picture (within 4 levels of the 8-bit result when an effect is on) and the Texture / Clarity / Sharpness gradient test; there is no unit test of them in `cases/neighbor_fx.inc` or `cases/detail_layer.inc`. Everything but the three public entry points is in `namespace render_core`.
 
+**Analysis copy.** `renderPipeline` takes an optional `std::shared_ptr<CanvasImage> *analysisOut`. For an 8-bit result whose `OutputTransform` converts, each block is also stored, rounded, just **before** the conversion and the dither, in a second picture: the picture in its own (file) space, which the histogram, scopes, clipping overlay and RGB readout measure. It stays null when nothing converts (then the result itself is that picture). `renderToDisplayEx` returns a `DisplayRender { display, analysis }` (`display` null when superseded); `renderToDisplay` is unchanged. Test: `cases/analysis_space.inc`.
+
 **Constants:** `render_core::kBlockRows` (`int`) = 128: the rows rendered per block, and `latest` is re-read before each block.
 
 **Functions in `render_core`**
@@ -2056,7 +2071,7 @@ What a picture file says about its **color space**, worked out from its **conten
 | PNG | PNG | its `iCCP` / `sRGB` / `gAMA` / `cHRM` chunks are copied (`carryColorToPng`) |
 | JPEG | PNG | its ICC profile becomes an `iCCP` chunk |
 | JPEG | JPEG | already done by `image_meta.hpp` (`embedSourceMetadata`) |
-| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG |
+| PNG | JPEG | **not carried yet**: the profile can now be read (`pngIccBytes` inflates it) but nothing writes it into the JPEG; does (the app's status line says so meanwhile) |
 
 The PNG work is a byte splice like `exif::embed`: no libpng, no zlib, no LiteUI, so it behaves the same on Windows and Linux. The chunks go right after IHDR, before PLTE and IDAT, as the PNG specification wants.
 
@@ -2587,7 +2602,7 @@ The render worker's job: the full-resolution pixel pass, run off the UI thread s
 
 **Types**
 - `struct RenderJob { std::shared_ptr<const Image16> src; RenderParams params; }`: `src` is `EditorState::chain.source`. **`src` must never be modified after the job is submitted** (the editor's source images are replaced, never edited in place).
-- `struct RenderResult { std::shared_ptr<CanvasImage> image; }`.
+- `struct RenderResult { std::shared_ptr<CanvasImage> image; std::shared_ptr<CanvasImage> analysis; }`: `analysis` is `image` in the picture's own color space, null when nothing was converted (see `render_core.hpp`).
 
 **`inline std::optional<RenderResult> runRenderJob(RenderJob &&job, WorkerCancel c)`**: `renderToDisplay(*src, params, c.latest, c.gen)`; a null `src` returns `nullopt`. The running render polls the generation and abandons itself within a few milliseconds of being superseded, so jobs are never queued up. Returns `nullopt` when abandoned (superseded). A render that throws is stored by `LatestWorker` and rethrown from `collect()`; `collectFullRender` catches it there.
 
@@ -2601,7 +2616,7 @@ The geometry worker's job: the same pipeline `syncSource()` + `renderAdjusted` r
 **Why the whole pipeline every time.** Same thread model and cancellation contract as the render worker, with one real difference: the render worker only re-renders pixels for a source that hasn't changed, so it can start from `state.editor.chain.source`. A geometry job might be changing the source itself, so it always rebuilds the **whole** pipeline from `original`, even a job that only changed the crop redoes an unchanged straighten. That wastes some work when the angle is non-zero and only the crop is edited afterwards, but keeps a job a pure function of its inputs, with nothing that can drift out of sync; the cost is latency on a background thread, never a UI freeze. `original` must never be modified afterwards.
 
 **Types**
-- `struct GeometryBundle`: exactly the geometry-derived `EditorState` fields, adopted as **one atomic swap** on the UI thread so the picture, its document size and the crop selection always change together. Fields: `oriented` + `orientedFor` (the `Orient` it was made for) + `orientedPreview`; `rotated` + `rotatedAngle` + `rotatedExpand`; `source` + `sourceCrop`; `previewBase`; `image` (the rendered result, 8-bit). Every stage is an `Image16`.
+- `struct GeometryBundle`: exactly the geometry-derived `EditorState` fields, adopted as **one atomic swap** on the UI thread so the picture, its document size and the crop selection always change together. Fields: `oriented` + `orientedFor` (the `Orient` it was made for) + `orientedPreview`; `rotated` + `rotatedAngle` + `rotatedExpand`; `source` + `sourceCrop`; `previewBase`; `image` (the rendered result, 8-bit) + `analysis` (that picture in its own color space, null when nothing was converted). Every stage is an `Image16`.
 - `struct GeometryResult { GeometryBundle bundle; }`.
 - `struct GeometryJob { std::shared_ptr<Image16> original; Orient orient; float angle = 0; bool expand = false; CropRect crop; RenderParams renderParams; }`: `original` is non-const only because `orientImage`'s identity case and the rest of the chain are written in terms of that `shared_ptr` type, never a license to mutate it.
 

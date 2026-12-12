@@ -169,7 +169,8 @@ inline std::shared_ptr<CanvasImage> waveformImage(const Waveform &wf) {
 // --------------------------------------------------------------- vectorscope
 
 // Rec. 601 full-range chroma in integer math (the same family as the
-// histogram's luma). Cb = 0.564 (blue - luma), Cr = 0.713 (red - luma), each
+// histogram's luma; the sets are named in engine/color/luma.hpp).
+// Cb = 0.564 (blue - luma), Cr = 0.713 (red - luma), each
 // centered on 128 and always within 0..255: gray is (128, 128), pure blue
 // (255, 107), pure red (85, 255), pure green (43, 21).
 inline void rgbToCbCr(int r, int g, int b, int *cb, int *cr) {

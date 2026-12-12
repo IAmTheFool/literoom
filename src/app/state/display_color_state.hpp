@@ -16,6 +16,7 @@
 #include "engine/color/cms.hpp"          // cms::Transform
 #include "engine/color/color_assign.hpp" // color::Assign
 #include "engine/color/color_space.hpp"  // color::ColorSpace, srgbSpace
+#include "engine/color/lut_space.hpp"    // LutSpace
 
 struct DisplayColorState {
   // The display's color space, and a number that changes with it.
@@ -36,4 +37,11 @@ struct DisplayColorState {
   color::Assign forAssign = color::Assign::None;
   uint64_t forTarget = ~uint64_t{0};
   uint64_t builds = 0; // bumps every time `transform` is rebuilt (a key for what was made with it)
+
+  // The cache for the LUT stage: the open picture's space <-> sRGB (see lut_space.hpp). It depends on the
+  // picture and its "Interpret as" only, never on the display's target: a LUT is made for sRGB whatever
+  // the screen is. Built by lutSpaceOf() (app/services/display_color.hpp).
+  LutSpace lutSpace;
+  uint64_t lutForSerial = ~uint64_t{0};
+  color::Assign lutForAssign = color::Assign::None;
 };

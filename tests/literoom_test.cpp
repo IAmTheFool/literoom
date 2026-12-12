@@ -54,7 +54,10 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/image_source.inc"
 #include "cases/inflate.inc"
 #include "cases/latest_worker.inc"
+#include "cases/luma.inc"
 #include "cases/lut3d.inc"
+#include "cases/lut_space.inc"      // after lut3d
+#include "cases/wb_space.inc"       // after color_pass
 #include "cases/lut_cube.inc"
 #include "cases/lut_library.inc"
 #include "cases/lut_preview_worker.inc"
@@ -91,5 +94,6 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/geometry_job.inc"  // after geometry
 #include "cases/render_job.inc"    // after render_core
 #include "cases/output_transform.inc"
+#include "cases/analysis_space.inc"   // after output_transform
 #include "cases/segment_job.inc"   // after seg_basic
 #include "cases/sync_job.inc"      // after sidecar

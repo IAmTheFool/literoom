@@ -185,11 +185,18 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
 // `ot`: the output steps (color conversion, dither; see output_transform.hpp),
 // run on each block just before it is rounded. A default OutputTransform does
 // nothing, and the code path is then exactly the one without it (decision D3).
+//
+// `analysisOut` (8-bit results only): when the output conversion changes pixels, the
+// block is also stored, rounded, just BEFORE the conversion and the dither, into a
+// second picture of the same size: the picture in its own (file) space, which is what the
+// histogram, scopes, clipping overlay and RGB readout measure (decision D9). It is left
+// null when nothing converts, because then the result itself is that picture.
 template <class SrcImg, class OutImg>
 inline std::shared_ptr<OutImg>
 renderPipeline(const SrcImg &src, const RenderParams &rp,
                const std::atomic<uint64_t> *latest, uint64_t gen,
-               const OutputTransform &ot = {}) {
+               const OutputTransform &ot = {},
+               std::shared_ptr<CanvasImage> *analysisOut = nullptr) {
   const int W = src.width, H = src.height;
   auto out = std::make_shared<OutImg>(W, H);
   if (W <= 0 || H <= 0 ||
@@ -243,6 +250,12 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
   using OutSample = typename std::decay_t<decltype(out->pixels)>::value_type;
   constexpr bool kEightBit = sizeof(OutSample) == 1;
   const bool outputNone = ot.none() || (!ot.converts() && !kEightBit);
+  // The file-space copy for the analysis: only an 8-bit render that converts has one.
+  std::shared_ptr<CanvasImage> analysis;
+  if constexpr (std::is_same_v<OutImg, CanvasImage>) {
+    if (analysisOut && ot.converts())
+      analysis = std::make_shared<CanvasImage>(W, H);
+  }
 
   const bool floatTone = rp.toneF != nullptr;
   const bool toneOn = floatTone ? !rp.toneF->identity : true;
@@ -278,11 +291,17 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
     if (film.any()) // last: after the masks, on whole rows (off / 4 = first
                     // pixel)
       film_fx::applyF(film, q, n / 4, off / 4);
+    if constexpr (std::is_same_v<OutImg, CanvasImage>) {
+      if (analysis) // the same levels, before the conversion and the dither
+        levelsToSamples(q, analysis->pixels.data() + off, n);
+    }
     if (!outputNone) // last of all: the picture's space -> the display's (or
                      // the export's), then the dither
       output_transform::applyOutput(ot, q, n / 4, off / 4, W, kEightBit);
     levelsToSamples(q, out->pixels.data() + off, n);
   }
+  if (analysisOut)
+    *analysisOut = std::move(analysis);
   return out;
 }
 
@@ -302,6 +321,29 @@ inline std::shared_ptr<CanvasImage> renderToDisplay(
     const OutputTransform &ot = {}) {
   return render_core::renderPipeline<Image16, CanvasImage>(src, rp, latest,
                                                            gen, ot);
+}
+
+// What a screen render produces: the picture as shown (`display`) and the same picture in its own
+// space (`analysis`), which the histogram, scopes, clipping overlay and RGB readout measure. `analysis`
+// is null when nothing was converted: `display` is then also the picture in its own space. `display` is
+// null when the render was superseded.
+struct DisplayRender {
+  std::shared_ptr<CanvasImage> display;
+  std::shared_ptr<CanvasImage> analysis;
+};
+
+// renderToDisplay, and the file-space copy too (see DisplayRender). The pixels of `display` are exactly
+// what renderToDisplay gives.
+inline DisplayRender renderToDisplayEx(
+    const Image16 &src, const RenderParams &rp,
+    const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0,
+    const OutputTransform &ot = {}) {
+  DisplayRender r;
+  r.display = render_core::renderPipeline<Image16, CanvasImage>(
+      src, rp, latest, gen, ot, &r.analysis);
+  if (!r.display)
+    r.analysis.reset(); // superseded: nothing of it is kept
+  return r;
 }
 
 // A picture to 16 bits (for a 16-bit export): the same pipeline, rounded to 16

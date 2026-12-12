@@ -377,7 +377,7 @@ public:
     job.serial = ++state_.lut.serial;
     job.base = state_.editor.chain.previewBase ? state_.editor.chain.previewBase : state_.editor.chain.source;
     // No table: every row's preview brings its own (lutPreviewParams replaces the LUT).
-    job.params = state_.editor.adjust.buildRenderParams(nullptr);
+    job.params = state_.editor.adjust.buildRenderParams(nullptr, lutSpaceOf(state_.editor));
     job.output = std::move(output); // shown beside the picture: the same colors as the canvas
     for (const LutRow &row : state_.lut.rows)
       job.items.push_back(row.entry);

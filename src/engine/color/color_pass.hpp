@@ -234,6 +234,7 @@ struct ColorPass
   GradeLut gradeLut{};                         // only filled when `grade` is true
   FilterPass filters;                          // Filters block (filters.any = enabled)
   LutPass lut;                                 // 3D LUT (lut.any() = enabled), runs very last, after the filters
+  LutSpace lutSpace;                           // the picture's space -> sRGB for the LUT (empty: the picture is sRGB)
 };
 
 // UI values are the -100..+100 slider values (Colorize Hue is 0..360 degrees,
@@ -281,6 +282,7 @@ inline ColorPass makeColorPass(float temperature, float tint, float vibrance,
     // Rotation about the gray axis (the same matrix as SVG's hueRotate).
     const float a = hueShift / 100.0f * kHueShiftDegrees * static_cast<float>(kDegToRad);
     const float c = std::cos(a), s = std::sin(a);
+    // (Not luma weights: the SVG hue-rotate matrix. See engine/color/luma.hpp.)
     cp.hueM[0] = 0.213f + c * 0.787f - s * 0.213f;
     cp.hueM[1] = 0.715f - c * 0.715f - s * 0.715f;
     cp.hueM[2] = 0.072f - c * 0.072f + s * 0.928f;
@@ -415,8 +417,12 @@ inline ColorPass colorPassWithLut(const ColorPass &cp, const LutPass &lut)
                       o.gain[0] != 1.0f || o.gain[1] != 1.0f || o.gain[2] != 1.0f ||
                       o.vibrance != 0.0f || o.saturation != 1.0f;
   if (!others && o.lut.any())
-    return makeColorPass(0.0f, 0.0f, 0.0f, 0.0f, MixValues{}, ColorGrade{}, 0.0f, 0.0f,
-                         0.0f, FilterValues{}, o.lut);
+  {
+    ColorPass alone = makeColorPass(0.0f, 0.0f, 0.0f, 0.0f, MixValues{}, ColorGrade{}, 0.0f, 0.0f,
+                                    0.0f, FilterValues{}, o.lut);
+    alone.lutSpace = cp.lutSpace; // the LUT still runs in the picture's space
+    return alone;
+  }
   o.active = others || o.lut.any();
   return o;
 }
@@ -616,7 +622,7 @@ inline void applyColorPassF(const ColorPass &cp, float *p, std::size_t n)
       r = r > 0.0f ? (r < 255.0f ? r : 255.0f) : 0.0f;
       g = g > 0.0f ? (g < 255.0f ? g : 255.0f) : 0.0f;
       b = b > 0.0f ? (b < 255.0f ? b : 255.0f) : 0.0f;
-      applyLutPixel(lp, r, g, b);
+      applyLutPixel(lp, cp.lutSpace, r, g, b);
     }
     p[i] = r;
     p[i + 1] = g;

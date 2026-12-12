@@ -19,6 +19,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "engine/color/lut_space.hpp" // LutSpace
 #include <vector>
 
 constexpr int kLutMinSize = 2;
@@ -314,4 +316,36 @@ inline void applyLutPixel(const LutPass &p, float &r, float &g, float &b)
   r += (o[0] - r) * a;
   g += (o[1] - g) * a;
   b += (o[2] - b) * a;
+}
+
+// The same for a picture that is NOT sRGB (`space.any()`): the LUT is made for sRGB, so it sees the pixel
+// converted to sRGB, and what it CHANGED is carried back to the picture's own space:
+//
+//   P     = toSrgb(pixel)                      (clipped to sRGB's gamut, decision D4)
+//   L     = lerp(P, lut(P), amount)
+//   pixel += fromSrgb(L) - fromSrgb(P)
+//
+// Adding the change, not the converted-back color, keeps what the clip would have thrown away: a Display P3
+// red that sRGB cannot hold keeps its extra saturation, and gets the LUT's shift of its nearest sRGB
+// color. A pixel the LUT leaves alone (L == P, which includes a LUT that does nothing) is not touched at
+// all, whatever its gamut. With no space this is the function above, bit for bit.
+inline void applyLutPixel(const LutPass &p, const LutSpace &space, float &r, float &g, float &b)
+{
+  if (!space.any())
+  {
+    applyLutPixel(p, r, g, b);
+    return;
+  }
+  float pr = r, pg = g, pb = b;
+  space.toSrgb->convert(pr, pg, pb);
+  float lr = pr, lg = pg, lb = pb;
+  applyLutPixel(p, lr, lg, lb);
+  if (lr == pr && lg == pg && lb == pb)
+    return;
+  space.fromSrgb->convert(lr, lg, lb); // back(lutted) ...
+  space.fromSrgb->convert(pr, pg, pb); // ... minus back(the proxy it started from)
+  const auto level = [](float v) { return v > 0.0f ? (v < 255.0f ? v : 255.0f) : 0.0f; };
+  r = level(r + (lr - pr));
+  g = level(g + (lg - pg));
+  b = level(b + (lb - pb));
 }

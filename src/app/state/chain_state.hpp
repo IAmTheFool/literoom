@@ -54,6 +54,13 @@ struct ChainState {
   bool beforeViewDither = false;         // and whether it was dithered
   std::shared_ptr<CanvasImage> image;  // source + adjustments applied -
                                        // this is what's drawn and exported
+  // `image` in the picture's own color space, before the conversion to the display. Only set when
+  // that conversion changes pixels (a Display P3 picture on an sRGB screen); otherwise null, and
+  // `image` is itself the picture in its own space. The histogram, scopes, clipping overlay and the
+  // RGB readout measure THIS (decision D9: analysis in the editing space, like Auto Tone and the
+  // sliders). Read it through analysisImage(), which also guards against a stale copy.
+  std::shared_ptr<CanvasImage> analysis;
+  std::weak_ptr<CanvasImage> analysisOf; // the `image` it was made with
 
   // Set by a slider drag (many events per second while held). The actual
   // pixel recompute is deferred until the next poll (ui.setPollHandler runs
@@ -72,6 +79,8 @@ struct ChainState {
   // cheaper, in which case dragging just uses the full-resolution path.
   std::shared_ptr<Image16> previewBase;
   std::shared_ptr<CanvasImage> previewImage;
+  std::shared_ptr<CanvasImage> previewAnalysis; // `analysis` for previewImage
+  std::weak_ptr<CanvasImage> previewAnalysisOf;
   bool dragging = false;
 
   // While an angle drag shows its low-res preview, the picture's size is
@@ -79,6 +88,31 @@ struct ChainState {
   // ends - so the document size comes from these overrides instead.
   float previewDocW = 0.0f, previewDocH = 0.0f;
   bool dragIsAngle = false; // the drag in progress is the angle slider
+
+  // Swap in a finished render: the picture as shown and, when the display conversion changed it, the
+  // picture in its own space. Both together, so the two never belong to different renders.
+  void setImage(std::shared_ptr<CanvasImage> shown, std::shared_ptr<CanvasImage> own) {
+    image = std::move(shown);
+    analysis = std::move(own);
+    analysisOf = analysis ? image : nullptr;
+  }
+  void setPreview(std::shared_ptr<CanvasImage> shown, std::shared_ptr<CanvasImage> own) {
+    previewImage = std::move(shown);
+    previewAnalysis = std::move(own);
+    previewAnalysisOf = previewAnalysis ? previewImage : nullptr;
+  }
+  void dropPreview() { setPreview(nullptr, nullptr); }
+  void dropImage() { setImage(nullptr, nullptr); }
+
+  // The picture to MEASURE: the file-space copy when there is one for the current `image` /
+  // `previewImage`, else the image itself. Null when there is no image.
+  const CanvasImage *analysisImage() const {
+    return ownsCopy(analysis, analysisOf, image) ? analysis.get() : image.get();
+  }
+  const CanvasImage *analysisPreview() const {
+    return ownsCopy(previewAnalysis, previewAnalysisOf, previewImage) ? previewAnalysis.get()
+                                                                      : previewImage.get();
+  }
 
   bool previewDocActive() const {
     return dragging && previewImage && previewDocW > 0.0f;
@@ -93,5 +127,14 @@ struct ChainState {
     if (previewDocActive())
       return previewDocH;
     return image ? static_cast<float>(image->height) : kPlaceholderH;
+  }
+
+private:
+  // Is `copy` the file-space copy of `shown`? (Something that assigns `image` directly leaves the old
+  // copy behind; it must not be measured.)
+  static bool ownsCopy(const std::shared_ptr<CanvasImage> &copy, const std::weak_ptr<CanvasImage> &of,
+                       const std::shared_ptr<CanvasImage> &shown) {
+    return copy && shown && !of.owner_before(shown) && !shown.owner_before(of) &&
+           copy->width == shown->width && copy->height == shown->height;
   }
 };

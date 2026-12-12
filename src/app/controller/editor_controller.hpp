@@ -102,7 +102,7 @@ public:
     library_.followOpenPicture(e.imagePath); // folder, selection, thumbnails
     e.chain.dragging = false;
     e.chain.dragIsAngle = false;
-    e.chain.image.reset();  // the old file's pixels: force the synchronous path
+    e.chain.dropImage();    // the old file's pixels: force the synchronous path
     chain_.syncSource(true); // source = original; builds previewBase, resets selection
     chain_.refreshImage();   // builds e.image from e.source
     e.photo.colorNoticePending = true; // a large picture's geometry job would clear

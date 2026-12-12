@@ -140,6 +140,9 @@ public:
   // pass will receive it: `source` through the current tone tables, before any
   // white balance. False if the point is outside the picture or the patch has no
   // visible pixel (straighten's empty corners).
+  // It is read in the picture's OWN color space, and the gains are applied there too, so there is
+  // nothing to convert: a neutral (v, v, v) of any space is a neutral on screen, so a spot made gray in
+  // the file's numbers is gray on the display.
   bool wbSampleSpot(float lx, float ly, float out[3]) const {
     const EditorState &e = state_.editor;
     const float docW = e.docWidth(), docH = e.docHeight();

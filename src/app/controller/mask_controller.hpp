@@ -30,6 +30,7 @@
 #include <vector>     // std::vector
 
 #include "app/constants/layout.hpp" // kMaskHitPx
+#include "engine/color/luma.hpp"
 #include "app/controller/crop_controller.hpp"   // cropToolActive
 #include "app/controller/picture_chain.hpp"      // PictureChain
 #include "app/controller/ui_controller.hpp"     // UiController
@@ -721,9 +722,7 @@ public:
       for (int x = 0; x < w; ++x) {
         const uint16_t *p =
             &im.pixels[(static_cast<size_t>(y * k) * im.width + x * k) * 4];
-        const int l = (54 * narrow16(p[0]) + 183 * narrow16(p[1]) +
-                       19 * narrow16(p[2]) + 128) >>
-                      8;
+        const int l = luma::y709Q8Round(narrow16(p[0]), narrow16(p[1]), narrow16(p[2]));
         luma[static_cast<size_t>(y) * w + x] = l;
         sum += l;
       }

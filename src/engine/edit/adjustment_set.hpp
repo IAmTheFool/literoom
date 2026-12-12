@@ -566,12 +566,14 @@ public:
   // Freezes the current edit state (sliders, curves, Mixer, Grading, 3D LUT, masks) into a self-contained value that
   // another thread can use (see RenderParams). `lut` is the table lut() resolves to (null: none,
   // or not available: the picture then shows without it); it is used with the LUT Amount slider.
-  RenderParams buildRenderParams(std::shared_ptr<const Lut3D> lut) const
+  // `space`: the picture's color space as the LUT stage needs it (see lut_space.hpp); empty for an sRGB
+  // picture, which is also what a caller with no picture in hand passes.
+  RenderParams buildRenderParams(std::shared_ptr<const Lut3D> lut, const LutSpace &space = {}) const
   {
     RenderParams rp;
     rp.luts = buildChannelLuts();
     rp.toneF = makeToneSet(cur_.values, cur_.curves); // the float pipeline's tone tables
-    rp.color = buildColorPass(std::move(lut));
+    rp.color = buildColorPass(std::move(lut), space);
     rp.fx = neighbor_fx::gainsFromValues(get(AdjId::Texture), get(AdjId::Clarity),
                                          get(AdjId::Sharpness), get(AdjId::Dehaze),
                                          get(AdjId::NoiseLuma),
@@ -583,14 +585,16 @@ public:
     return rp;
   }
 
-  ColorPass buildColorPass(std::shared_ptr<const Lut3D> lut) const
+  ColorPass buildColorPass(std::shared_ptr<const Lut3D> lut, const LutSpace &space = {}) const
   {
-    return makeColorPass(get(AdjId::Temperature), get(AdjId::Tint),
-                         get(AdjId::Vibrance), get(AdjId::Saturation), cur_.mix,
-                         cur_.grade, get(AdjId::Hue), get(AdjId::ColorizeHue),
-                         get(AdjId::ColorizeAmount),
-                         filterValuesFromAdj(cur_.values),
-                         makeLutPass(std::move(lut), get(AdjId::LutAmount)));
+    ColorPass cp = makeColorPass(get(AdjId::Temperature), get(AdjId::Tint),
+                                 get(AdjId::Vibrance), get(AdjId::Saturation), cur_.mix,
+                                 cur_.grade, get(AdjId::Hue), get(AdjId::ColorizeHue),
+                                 get(AdjId::ColorizeAmount),
+                                 filterValuesFromAdj(cur_.values),
+                                 makeLutPass(std::move(lut), get(AdjId::LutAmount)));
+    cp.lutSpace = space; // kept even when no LUT is on: a LUT preview swaps one in later
+    return cp;
   }
 
 private:

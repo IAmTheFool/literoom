@@ -7,6 +7,7 @@
 #include <cstddef>
 
 #include "engine/core/pixel_math.hpp"
+#include "engine/color/luma.hpp"
 
 // ---------------- Color Grading (3-way + global wheels) ----------------
 // Lightroom-style split toning: four wheels (Shadows, Midtones, Highlights,
@@ -42,9 +43,9 @@ constexpr float kGradeLumAmount = 0.30f; // lum +/-100 = +/-30% of 255
 // luma-neutral with these, and the table is indexed by luma computed with
 // them. applyColorPassF must use the SAME weights to pick the table row, or the
 // tint will shift brightness and read the wrong entry.
-constexpr float kGradeLumaR = 0.299f;
-constexpr float kGradeLumaG = 0.587f;
-constexpr float kGradeLumaB = 0.114f;
+constexpr float kGradeLumaR = luma::k601R;
+constexpr float kGradeLumaG = luma::k601G;
+constexpr float kGradeLumaB = luma::k601B;
 
 struct GradeWheel
 {

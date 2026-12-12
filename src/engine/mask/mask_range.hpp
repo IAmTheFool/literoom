@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "engine/core/geometry.hpp"
+#include "engine/color/luma.hpp"
 
 // Luminosity range masks.
 constexpr float kLumMaxRamp = 0.5f; // soft edge width at Smoothness = 100%,
@@ -63,7 +64,7 @@ struct LuminosityEval {
     const int len = x1 - x0;
     for (int i = 0; i < len; ++i) {
       const uint8_t *p = pix + static_cast<size_t>(i) * 4;
-      const int l = (54 * p[0] + 183 * p[1] + 19 * p[2] + 128) >> 8;
+      const int l = luma::y709Q8Round(p[0], p[1], p[2]);
       out[i] = t[l];
     }
   }
@@ -86,7 +87,7 @@ struct LuminosityEval {
       const float *p = pix + static_cast<size_t>(i) * 4;
       // Rec. 709 luma, the weights of rowWeights over 256 (exact for
       // whole-level grays).
-      float l = (54.0f * p[0] + 183.0f * p[1] + 19.0f * p[2]) * (1.0f / 256.0f);
+      float l = luma::y709Q8Sum(p[0], p[1], p[2]) * (1.0f / 256.0f);
       l = !(l > 0.0f) ? 0.0f : (l > 255.0f ? 255.0f : l); // NaN -> 0
       const float q = l * static_cast<float>(kLumSub);
       const int j = static_cast<int>(q);
@@ -201,7 +202,7 @@ private:
     for (int i = 0; i < len; ++i) {
       const P *p = pix + static_cast<size_t>(i) * 4;
       const float r = p[0] * k, g = p[1] * k, b = p[2] * k;
-      const float y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+      const float y = luma::y709(r, g, b);
       const float dy = (y - y0) * kColorRangeLumWeight;
       const float dcb = (b - y) - cb0;
       const float dcr = (r - y) - cr0;
@@ -236,7 +237,7 @@ struct ColorRangeShape {
   ColorRangeEval prepare(int /*W*/, int /*H*/) const {
     ColorRangeEval e;
     e.set = set;
-    const float y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    const float y = luma::y709(r, g, b);
     e.y0 = y;
     e.cb0 = b - y;
     e.cr0 = r - y;

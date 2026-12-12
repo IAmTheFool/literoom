@@ -321,6 +321,8 @@ exportRendered(const std::string &path, ExportInMemory mem,
     return fail("can't convert the colors: " + plan.problem);
   OutputTransform ot; // no conversion unless the plan has one: the render is then today's exactly
   ot.cms = plan.transform;
+  // The LUT sees the picture the way the screen shows it (sRGB), whatever the export's target is.
+  mem.params.color.lutSpace = makeLutSpace(color::effectiveProfile(fileProfile, mem.assign).space);
 
   // The geometry worker's chain (orient -> straighten -> crop) from the
   // untouched original, then the render: export_render.hpp. The original is

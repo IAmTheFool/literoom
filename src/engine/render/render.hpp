@@ -20,7 +20,18 @@
 // `ot`: the conversion to the display (see renderToDisplay); the default is none.
 inline std::shared_ptr<CanvasImage>
 renderAdjusted(const AdjustmentSet &set, const Image16 &original,
-               std::shared_ptr<const Lut3D> lut, const OutputTransform &ot = {}) {
-  return renderToDisplay(original, set.buildRenderParams(std::move(lut)),
+               std::shared_ptr<const Lut3D> lut, const OutputTransform &ot = {},
+               const LutSpace &space = {}) {
+  return renderToDisplay(original, set.buildRenderParams(std::move(lut), space),
                          nullptr, 0, ot);
+}
+
+// The same, and the picture in its own color space too (see DisplayRender): what the editor's screen
+// renders use, so the histogram and the other analysis tools can read the file's numbers.
+inline DisplayRender
+renderAdjustedEx(const AdjustmentSet &set, const Image16 &original,
+                 std::shared_ptr<const Lut3D> lut, const OutputTransform &ot = {},
+                 const LutSpace &space = {}) {
+  return renderToDisplayEx(original, set.buildRenderParams(std::move(lut), space),
+                           nullptr, 0, ot);
 }

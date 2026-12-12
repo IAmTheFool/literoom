@@ -154,11 +154,12 @@ public:
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
       workers_.render.submit(
-          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable()), displayOutput(e)});
+          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e)});
       return;
     }
-    e.chain.image = renderAdjusted(e.adjust, *e.chain.source, lutTable(), displayOutput(e));
-    e.chain.previewImage.reset(); // superseded by the full-resolution result
+    DisplayRender r = renderAdjustedEx(e.adjust, *e.chain.source, lutTable(), displayOutput(e), lutSpaceOf(e));
+    e.chain.setImage(std::move(r.display), std::move(r.analysis));
+    e.chain.dropPreview(); // superseded by the full-resolution result
     e.chain.previewDocW = e.chain.previewDocH = 0.0f;
     markHistogramStale();
     e.invalidate();
@@ -178,7 +179,8 @@ public:
     EditorState &e = state_.editor;
     if (!e.chain.previewBase)
       return;
-    e.chain.previewImage = renderAdjusted(e.adjust, *e.chain.previewBase, lutTable(), displayOutput(e));
+    DisplayRender r = renderAdjustedEx(e.adjust, *e.chain.previewBase, lutTable(), displayOutput(e), lutSpaceOf(e));
+    e.chain.setPreview(std::move(r.display), std::move(r.analysis));
     markHistogramStale();
     e.invalidate();
   }
@@ -194,7 +196,8 @@ public:
     const float a = e.adjust.angle();
     const bool ex = e.adjust.expand();
     auto turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
-    e.chain.previewImage = renderAdjusted(e.adjust, *turned, lutTable(), displayOutput(e));
+    DisplayRender r = renderAdjustedEx(e.adjust, *turned, lutTable(), displayOutput(e), lutSpaceOf(e));
+    e.chain.setPreview(std::move(r.display), std::move(r.analysis));
     markHistogramStale();
     const Dims d = rotatedDims(e.chain.oriented->width, e.chain.oriented->height, a, ex);
     e.chain.previewDocW = static_cast<float>(d.w);
@@ -218,7 +221,7 @@ public:
     EditorState &e = state_.editor;
     workers_.geometry.submit(GeometryJob{
         e.chain.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams(lutTable()), displayOutput(e)});
+        e.adjust.crop(), e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e)});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -269,7 +272,7 @@ public:
     e.chain.sourceCrop = crop;
     e.chain.source = crop.empty() ? e.chain.rotated : cropImage(*e.chain.rotated, crop);
     e.chain.previewBase = makePreviewBase(*e.chain.source);
-    e.chain.previewImage.reset();
+    e.chain.dropPreview();
     crop_.resetSelection();
   }
 
@@ -303,8 +306,8 @@ private:
 
   // Swaps in the finished full-resolution render: it replaces the stand-in.
   void adoptFullRender(RenderWorker::Result &&r) {
-    state_.editor.chain.image = std::move(r.image);
-    state_.editor.chain.previewImage.reset();
+    state_.editor.chain.setImage(std::move(r.image), std::move(r.analysis));
+    state_.editor.chain.dropPreview();
     markHistogramStale();
     state_.editor.invalidate();
   }
@@ -324,8 +327,8 @@ private:
     e.chain.source = std::move(b.source);
     e.chain.sourceCrop = b.sourceCrop;
     e.chain.previewBase = std::move(b.previewBase);
-    e.chain.image = std::move(b.image);
-    e.chain.previewImage.reset(); // the real thing replaces any stand-in
+    e.chain.setImage(std::move(b.image), std::move(b.analysis));
+    e.chain.dropPreview(); // the real thing replaces any stand-in
     e.chain.previewDocW = e.chain.previewDocH = 0.0f;
     crop_.resetSelection(); // the crop UI must match the new source's size
     markHistogramStale();

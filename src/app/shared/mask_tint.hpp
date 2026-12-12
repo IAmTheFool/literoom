@@ -19,6 +19,7 @@
 
 #include "app/constants/layout.hpp"      // kBrushTintEdge, kCompTintEdge
 #include "app/shared/mask_select.hpp"    // selMask, maskTint, *InView
+#include "app/services/display_color.hpp" // lutSpaceCached
 #include "app/services/lut_queries.hpp" // knownLutTable
 #include "app/state/state.hpp"
 #include "engine/core/geometry.hpp"      // GeoFrame
@@ -104,7 +105,7 @@ inline std::shared_ptr<CanvasImage> preMaskPicture(const State &state, const Ima
   const MaskSet &ms = state.editor.adjust.masks();
   if (sel < 0 || sel >= static_cast<int>(ms.size()))
     return nullptr;
-  RenderParams rp = state.editor.adjust.buildRenderParams(knownLutTable(state));
+  RenderParams rp = state.editor.adjust.buildRenderParams(knownLutTable(state), lutSpaceCached(state.editor));
   rp.film = {}; // the picture BEFORE the mask: no Vignette / Grain (they run
                 // after the masks)
   rp.masks = buildMaskPasses(MaskSet(ms.begin(), ms.begin() + sel),
