@@ -3,6 +3,8 @@
 // The counterpart of app/state/state.hpp. Include this where you need to
 // change the state; it pulls in all the controllers and owns one of each.
 //
+//   controller.display   which color space the monitor is taken to have: choice, settings file,
+//                        thumbnails and re-render that follow (display_controller.hpp)
 //   controller.crop      the Crop pane's selection tool (crop_controller.hpp)
 //   controller.viewport  the canvas view: zoom, scroll, scrollbars, Before / After
 //                        (viewport.hpp)
@@ -72,6 +74,7 @@
 #include "app/constants/activity.hpp"              // kAdjustActivity, kCropActivity, kMasksActivity
 #include "app/controller/editor_controller.hpp"
 #include "app/controller/crop_controller.hpp"
+#include "app/controller/display_controller.hpp"
 #include "app/controller/export_controller.hpp"
 #include "app/controller/library_controller.hpp"
 #include "app/controller/look_controller.hpp"
@@ -99,6 +102,7 @@ struct Controller {
   // refresh the picture: the picker, the editor, and the look and mask controllers.
   UiController ui;
   LibraryController library;
+  DisplayController display; // after `library` (re-makes its thumbnails); state only otherwise
   CropController crop; // state only; the editor resets the selection when the picture is rebuilt
   Viewport viewport; // state only; the editor resets its zoom when a picture opens
   SidecarSession sidecar; // the saved-edits file; the editor loads / flushes it, export flushes it
@@ -120,6 +124,7 @@ struct Controller {
   Controller(State &state, Workers &workers, Dialogs &dialogs)
       : ui(state, workers),
         library(state, workers, ui, dialogs),
+        display(state, workers, library, ui, dialogs),
         crop(state),
         viewport(state),
         sidecar(state, library, ui),

@@ -17,11 +17,27 @@
 #include "engine/color/color_assign.hpp" // color::Assign
 #include "engine/color/color_space.hpp"  // color::ColorSpace, srgbSpace
 #include "engine/color/lut_space.hpp"    // LutSpace
+#include "engine/io/app_settings.hpp"     // DisplaySource
+#include "engine/io/display_profile.hpp" // display_profile::OsDisplay
+#include <string>
 
 struct DisplayColorState {
   // The display's color space, and a number that changes with it.
   color::ColorSpace target = color::srgbSpace();
   uint64_t targetVersion = 0;
+
+  // Where `target` comes from. `source` and
+  // `profilePath` are the person's choice and are saved in settings.json; `os` is what the platform reports
+  // (nothing fills it yet); `targetName` / `targetNote` say what is in use and why it is not what was asked.
+  DisplaySource source = DisplaySource::Srgb;
+  std::string profilePath;
+  display_profile::OsDisplay os;
+  std::string targetName = "sRGB";
+  std::string targetNote;
+  // A message for the status line once the re-render that follows a change has cleared it
+  // (PictureChain::refreshImage).
+  std::string notice;
+  bool noticeIsError = false;
   // Decision D5: off unless the user turns it on. Applies to the screen only.
   bool dither = false;
 

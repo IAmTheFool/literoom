@@ -945,4 +945,36 @@ TEST_CASE("thumb_worker: thumbnailsAreConvertedToTheDisplay", "[thumb_worker][th
   CHECK(thumbTransform(p3, 31, 20, color::srgbSpace()).identity);
 }
 
+// A thumbnail records which display target it was converted for, so a result still in flight when the target
+// changes can be told apart from a fresh one and made again.
+TEST_CASE("thumb_worker: a result carries the display epoch it was made for", "[thumb_worker][threaded]")
+{
+  TempDir td;
+  const std::string a = td.path("a.png");
+  CHECK(writePng(a, 30, 20));
+  ThumbWorker w(orientFromExif);
+  const uint64_t e0 = w.displayEpoch();
+
+  w.setDisplayTarget(color::srgbSpace());
+  CHECK(w.displayEpoch() == e0 + 1); // every call counts, even for an unchanged space: it is the caller's judge
+
+  Latch notified;
+  w.setNotify([&] { notified.signal(); });
+  w.setQueue({a});
+  CHECK(notified.waitFor(1));
+  auto first = w.collect();
+  REQUIRE(first.size() == 1);
+  REQUIRE(first[0].thumb);
+  CHECK(first[0].epoch == w.displayEpoch()); // current
+
+  w.setDisplayTarget(color::makeSpace(color::Known::DisplayP3));
+  CHECK(first[0].epoch != w.displayEpoch()); // the one collected earlier is now out of date
+  w.setQueue({a});
+  CHECK(notified.waitFor(2));
+  w.shutdown();
+  auto second = w.collect();
+  REQUIRE(second.size() == 1);
+  CHECK(second[0].epoch == w.displayEpoch());
+}
+
 } // namespace thumb_worker_cases

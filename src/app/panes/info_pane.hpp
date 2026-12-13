@@ -16,6 +16,7 @@
 #include "app/state/state.hpp"
 #include "app/widgets/widgets.hpp"      // sidebarButton
 #include "engine/color/color_assign.hpp" // color::Assign
+#include "engine/io/app_settings.hpp" // DisplaySource
 #include "engine/io/exif.hpp" // exif::describeCamera, describeExposure,
                               // describeFocalLength
 
@@ -126,6 +127,63 @@ inline View buildInfoPane(App &app) {
   assignHint.style.width = Size::full();
   assign.addChild(std::move(assignHint));
   infoPane.addChild(std::move(assign));
+
+  // "Display profile": the monitor's color space, for every picture (a setting of this machine, not of the
+  // file). Automatic by default (offered once a platform can report one), sRGB, or a profile file.
+  View display;
+  display.style.direction = FlexDirection::Column;
+  display.style.width = Size::full();
+  display.style.gap = 6.0f;
+  display.style.display = std::function<Display()>([&app] {
+    return app.state.editor.chain.image ? Display::Flex : Display::None;
+  });
+  Text displayTitle;
+  displayTitle.label = std::function<std::string()>([&app] {
+    return "Display profile: " + app.controller.display.targetName();
+  });
+  displayTitle.fontSize = 12.0f;
+  displayTitle.color = kColorTextMuted;
+  displayTitle.style.width = Size::full();
+  display.addChild(std::move(displayTitle));
+  display.addChild(sidebarButton(
+      "sRGB", [&app] { app.controller.display.setSource(DisplaySource::Srgb); },
+      [&app] { // Automatic with nothing to ask is sRGB, and the button for it is not there to show it
+        const DisplayColorState &d = app.state.editor.display;
+        return d.source == DisplaySource::Srgb ||
+               (d.source == DisplaySource::Auto && !d.os.available);
+      }));
+  {
+    View autoRow;
+    autoRow.style.width = Size::full();
+    autoRow.style.display = std::function<Display()>([&app] {
+      return app.controller.display.autoAvailable() ? Display::Flex : Display::None;
+    });
+    autoRow.addChild(sidebarButton(
+        "Automatic",
+        [&app] { app.controller.display.setSource(DisplaySource::Auto); },
+        [&app] { return app.state.editor.display.source == DisplaySource::Auto; }));
+    display.addChild(std::move(autoRow));
+  }
+  display.addChild(sidebarButton(
+      "Profile file...", [&app] { app.controller.display.chooseProfileFile(); },
+      [&app] { return app.state.editor.display.source == DisplaySource::File; }));
+  Text displayNote;
+  displayNote.label = std::function<std::string()>(
+      [&app] { return app.controller.display.targetNote(); });
+  displayNote.fontSize = 11.0f;
+  displayNote.color = kColorTextMuted;
+  displayNote.style.width = Size::full();
+  displayNote.style.display = std::function<Display()>([&app] {
+    return app.controller.display.targetNote().empty() ? Display::None : Display::Flex;
+  });
+  display.addChild(std::move(displayNote));
+  Text displayHint;
+  displayHint.label = "How this monitor shows color. Saved for this computer, not with the picture.";
+  displayHint.fontSize = 11.0f;
+  displayHint.color = kColorTextMuted;
+  displayHint.style.width = Size::full();
+  display.addChild(std::move(displayHint));
+  infoPane.addChild(std::move(display));
 
   // Camera data from the file's EXIF block. Each row hides itself when the file
   // doesn't say; a picture with none of it gets one muted line instead. GPS is

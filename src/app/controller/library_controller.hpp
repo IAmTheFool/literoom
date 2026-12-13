@@ -173,13 +173,18 @@ public:
   // Per frame: takes in the thumbnails the worker has made.
   void collectThumbJobs() {
     bool metaChanged = false;
+    bool stale = false;
+    const uint64_t epoch = workers_.thumb.displayEpoch();
     for (auto &r : workers_.thumb.collect()) {
       FilmStrip &f = film();
       const auto it = f.byName.find(filmLower(baseName(r.path)));
       if (it == f.byName.end() || f.files[it->second].path != r.path)
         continue; // from a folder we have left
       FilmEntry &e = f.files[it->second];
-      if (r.thumb) {
+      if (r.thumb && r.epoch != epoch) {
+        r.thumb.reset(); // made for a display we no longer have: queued again below
+        stale = true;
+      } else if (r.thumb) {
         const std::shared_ptr<const CanvasImage> raw = r.thumb;
         // The open picture's own thumbnail already shows its edits: keep that.
         if (!(static_cast<int>(it->second) == f.current &&
@@ -205,6 +210,20 @@ public:
     }
     if (metaChanged && film().filter.active())
       rebuildView(); // a filter is waiting for these
+    if (stale)
+      queueThumbs();
+  }
+
+  // The display's color space changed (DisplayController): every thumbnail but the open picture's shows the
+  // old colors. Drop them and queue them again, converted for the new display. The open picture's own is
+  // re-made from the rendered picture when it is left (leaveOpenPicture, `display.assignChanged`).
+  void rethumbForDisplay() {
+    FilmStrip &f = film();
+    for (size_t i = 0; i < f.files.size(); ++i)
+      if (static_cast<int>(i) != f.current)
+        f.files[i].thumb.reset();
+    f.invalidate();
+    queueThumbs();
   }
 
   // ---------------- Opening ----------------

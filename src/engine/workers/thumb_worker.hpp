@@ -155,6 +155,7 @@ public:
     bool edited = false;                      // its sidecar holds real edits
                                               // (an unreadable one counts)
     PhotoMeta meta;                           // rating / flag / color label
+    uint64_t epoch = 0;                       // the display target it was converted for (displayEpoch())
   };
 
   // `orientOf` says how a file's camera rotation (EXIF) turns it upright. The
@@ -177,6 +178,14 @@ public:
   void setDisplayTarget(const color::ColorSpace &target) {
     std::lock_guard lk(m_);
     target_ = target;
+    ++epoch_; // a thumbnail already in flight was made for the old one: see Result::epoch
+  }
+
+  // Bumps with every setDisplayTarget(). A result whose `epoch` differs was converted for an older target and
+  // is to be made again.
+  uint64_t displayEpoch() {
+    std::lock_guard lk(m_);
+    return epoch_;
   }
 
   void shutdown() {
@@ -244,6 +253,7 @@ private:
             {
               std::lock_guard lk(m_);
               target = target_;
+              r.epoch = epoch_;
             }
             const cms::Transform t = thumbTransform(real, w, h, target);
             if (!t.identity) {
@@ -328,5 +338,6 @@ private:
   std::vector<Result> results_;
   std::function<void()> notify_;
   color::ColorSpace target_ = color::srgbSpace(); // guarded by m_
+  uint64_t epoch_ = 0;                            // guarded by m_
   std::jthread thread_; // last: joined first
 };

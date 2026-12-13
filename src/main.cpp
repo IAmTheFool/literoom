@@ -21,6 +21,9 @@
     // kLutsActivity, kMasksActivity, kPresetsActivity,
     // kRotateActivity, kSnapshotsActivity
 #include "app/constants/theme.hpp" // kColorRootBg
+#include "app/platform/monitor_profile.hpp" // queryMonitorProfile
+#include "app/services/os_display.hpp"       // OsDisplayWatcher
+#include "engine/io/app_settings.hpp"        // appSettingsPath
 
 int main() {
   verifyAdjustmentSpecs();
@@ -30,6 +33,22 @@ int main() {
   // still running is waited out) before the window their notify callback
   // captured goes away.
   App app;
+  // The monitor's color space. First what the system says about the window's monitor (and again
+  // whenever the window moves to another one, the display setup changes or the program is re-activated), then
+  // the saved choice, so that a saved "Automatic" resolves against a real report. Both before the first picture
+  // opens, so it is shown in the right colors from the start.
+  OsDisplayWatcher osDisplay([&ui](const std::string &monitor) { return queryMonitorProfile(ui, monitor); });
+  const auto refreshOsDisplay = [&ui, &app, &osDisplay] {
+    app.controller.display.setOsDisplay(osDisplay.refresh(ui.monitorDeviceName()));
+  };
+  // When the pictures are shown in the system's own report of the monitor, say so to the window system.
+  app.controller.display.setContentColorHandler([&ui](bool followsSystem) {
+    ui.setContentColor(followsSystem ? ContentColor::Monitor : ContentColor::Unspecified);
+  });
+  ui.setDisplayChangedHandler(refreshOsDisplay);
+  refreshOsDisplay();
+  app.controller.display.useSettingsFile(appSettingsPath());
+  app.controller.display.loadSettings();
   // Zoom is in device pixels (100% = one image pixel per physical pixel), so
   // the display scale must be known before the first layout and follow the
   // window between monitors. The handler runs before LiteUI relayouts and
@@ -114,6 +133,7 @@ int main() {
   applyClickCursors(root);
   ui.setRoot(std::move(root));
   ui.run();
+  ui.setDisplayChangedHandler(nullptr); // it reaches `app` and `osDisplay`, which go first
   app.controller.sidecar.flush(); // edits made since the last autosave
   // `app` is destroyed as main() returns, before `ui`: see above.
   return 0;

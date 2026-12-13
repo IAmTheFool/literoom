@@ -2980,6 +2980,39 @@ struct TooltipStyle {
 // The application window. Declared here as a thin handle; the platform
 // implementation (Win32 / Wayland) lives in the LITEUI_IMPLEMENTATION section.
 class LiteUIImpl;
+// What the system says about the color of the monitor the window is on, as
+// plain data (see LiteUI::monitorColor). Only some platforms can say anything.
+struct MonitorColor {
+  // The answer is in. False: the platform has no color-management interface
+  // (or the compositor does not offer it), or it has not answered yet.
+  bool known = false;
+  // The monitor's ICC profile, when the platform describes it by one.
+  std::vector<uint8_t> icc;
+  // Or its color volume as numbers: CIE 1931 xy of the red, green and blue
+  // primaries and the white point (rx ry gx gy bx by wx wy) and the transfer
+  // function. Valid when hasPrimaries.
+  bool hasPrimaries = false;
+  double primaries[8] = {};
+  enum class Transfer {
+    Unknown,  // not given
+    Srgb,     // the sRGB curve (also extended-range sRGB, over 0..1)
+    Power,    // a pure power curve: `power`
+    Gamma22,  // 2.2
+    Gamma28,  // 2.8
+    Bt1886,   // the BT.1886 display curve (about 2.4)
+    Other     // anything else: PQ, HLG, linear, log... an HDR output
+  };
+  Transfer transfer = Transfer::Unknown;
+  double power = 0.0; // the exponent, for Transfer::Power
+  bool operator==(const MonitorColor &) const = default;
+};
+
+// The colors a window's pixels are in, as told to the system.
+enum class ContentColor {
+  Unspecified, // nothing is declared: the system takes the window to be sRGB
+  Monitor      // the window's pixels are in the monitor color the application last read (MonitorColor)
+};
+
 class LiteUI {
 public:
   explicit LiteUI(const std::string &title = "Window", int width = -1,
@@ -3043,6 +3076,31 @@ public:
   // changed the display scale). The window is laid out and repainted
   // afterwards. Set it from the UI thread.
   void setScaleChangedHandler(std::function<void()> fn);
+  // Runs on the UI thread when the monitor the window is on, or what is known
+  // about it (its color profile, whether the system color-manages it), may
+  // have changed: the window moved to another monitor, the display setup
+  // changed, or the application was re-activated (a profile can be changed in
+  // the system's settings while it is in the background). It can fire when
+  // nothing changed: keep it cheap and idempotent. Windows only so far; on
+  // other platforms it is never called. Set it from the UI thread, and clear it
+  // (pass nullptr) before the window is destroyed.
+  void setDisplayChangedHandler(std::function<void()> fn);
+  // The operating system's name for the monitor most of the window is on, as
+  // UTF-8 (Windows: the GDI device name, e.g. \\.\DISPLAY1). Empty
+  // where there is no such thing, or before the window exists.
+  std::string monitorDeviceName() const;
+  // The system's description of the monitor the window is on (the Wayland
+  // color-management protocol; elsewhere known = false). A change of it fires
+  // the display-changed handler. Reading it also fixes which description
+  // setContentColor(Monitor) declares: the one the application has seen.
+  MonitorColor monitorColor() const;
+  // Tells the system what colors the window's pixels are in. Monitor: those of
+  // the description the last monitorColor() returned, so a compositor shows
+  // them as they are instead of treating the window as sRGB and converting.
+  // Call it when the application renders in the monitor's own color space, and
+  // Unspecified otherwise. Takes effect with the next frame. A no-op where
+  // the system has no such interface.
+  void setContentColor(ContentColor c);
   // Window-level file / text drop. Called, on the UI thread, for a drop that
   // lands where no view has an onDrop handler (see DropEvent); with one set,
   // the whole window accepts drags. Set it from the UI thread.
@@ -3113,6 +3171,7 @@ private:
 #include "tablet-client-protocol.h" // Generated client bindings for tablet-unstable-v2 (pen pressure/tilt/eraser/barrel buttons).
 #include "viewporter-client-protocol.h" // Generated client bindings for wp_viewporter (decouples buffer size from surface size: HiDPI).
 #include "fractional-scale-client-protocol.h" // Generated client bindings for wp-fractional-scale-v1 (the compositor's preferred, possibly fractional, scale).
+#include "color-management-v1-client-protocol.h" // Generated client bindings for wp-color-management-v1 (the monitor's color description; telling the compositor what colors a window holds).
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h> // OpenGL ES 3.0 (superset of the ES 2.0 entry points used so far)
@@ -15892,6 +15951,11 @@ private:
   // Damage handles whose notify this window installed (see bindDamage).
   std::vector<std::weak_ptr<CanvasDamage>> boundDamage_;
   std::function<void()> scaleChanged_; // see setScaleChangedHandler
+  std::function<void()> displayChanged_; // see setDisplayChangedHandler
+  void notifyDisplayChanged() {
+    if (displayChanged_)
+      displayChanged_();
+  }
   std::function<void()> onCloseRequest_;
   void handleCloseRequested() {
     if (onCloseRequest_)
@@ -16848,6 +16912,30 @@ public:
   void setScaleChangedHandler(std::function<void()> fn) {
     scaleChanged_ = std::move(fn);
   }
+  void setDisplayChangedHandler(std::function<void()> fn) {
+    displayChanged_ = std::move(fn);
+  }
+  std::string monitorDeviceName() const {
+#if defined(_WIN32)
+    return monitorDeviceNameWin();
+#else
+    return {};
+#endif
+  }
+  MonitorColor monitorColor() {
+#if defined(_WIN32)
+    return {};
+#else
+    return monitorColorWl();
+#endif
+  }
+  void setContentColor(ContentColor c) {
+#if defined(_WIN32)
+    (void)c;
+#else
+    setContentColorWl(c);
+#endif
+  }
 
   // ---- File / text drop (see DropEvent) ----
   void setFileDropHandler(std::function<void(DropEvent &)> fn) {
@@ -17216,6 +17304,33 @@ private:
   // Native window handle; null until CreateWindowExW succeeds.
   HWND hwnd_ = nullptr;
   bool moveRequested_ = false;
+
+  // ---- The monitor the window is on (color management) -------------------
+  HMONITOR lastMonitor_ = nullptr; // as of the last WM_WINDOWPOSCHANGED
+  std::string monitorDeviceNameWin() const {
+    if (!hwnd_)
+      return {};
+    const HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!mon || !GetMonitorInfoW(mon, reinterpret_cast<MONITORINFO *>(&mi)))
+      return {};
+    size_t n = 0;
+    while (n < CCHDEVICENAME && mi.szDevice[n])
+      ++n;
+    return liteui_drop::utf16ToUtf8(
+        reinterpret_cast<const char16_t *>(mi.szDevice), n);
+  }
+  // After the window moved or resized: tell the app when the monitor under it
+  // is another one (moving between two monitors of the same DPI changes
+  // nothing else it hears about).
+  void checkMonitorChanged() {
+    const HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+    if (mon == lastMonitor_)
+      return;
+    lastMonitor_ = mon;
+    notifyDisplayChanged();
+  }
   std::unordered_map<UINT_PTR, std::function<void()>> timers_;
 
   // ---- DPI scaling -----------------------------------------------------
@@ -18153,6 +18268,23 @@ private:
       }
       return 0;
     }
+    // The window moved or resized: it may be on another monitor now. Not
+    // handled here (DefWindowProc turns it into WM_MOVE / WM_SIZE).
+    case WM_WINDOWPOSCHANGED:
+      if (self && self->hwnd_)
+        self->checkMonitorChanged();
+      break;
+    // The display setup changed (a monitor was plugged, unplugged or
+    // reconfigured), or this application came to the front: a profile or
+    // color mode may have been changed meanwhile.
+    case WM_DISPLAYCHANGE:
+      if (self)
+        self->notifyDisplayChanged();
+      break;
+    case WM_ACTIVATEAPP:
+      if (self && wp)
+        self->notifyDisplayChanged();
+      break;
     case WM_CLOSE:
       if (self)
         self->handleCloseRequested();
@@ -18865,6 +18997,227 @@ private:
   }
   static constexpr wp_fractional_scale_v1_listener fracListener = {
       fracPreferredScale};
+
+  // ---- Color management (wp-color-management-v1) -------------------------
+  // Optional: all of it is inert unless the compositor offers the protocol
+  // (and LITEUI_NO_COLOR_MANAGEMENT is not set in the environment). The
+  // compositor's "preferred" description for the surface (its monitor's) is
+  // fetched, turned into a MonitorColor, and kept as the newest answer; the
+  // display-changed handler runs when it changes. A description the
+  // application has read (monitorColor()) becomes the "consumed" one, which
+  // is what setContentColor(Monitor) tags the surface with, so the tag
+  // always matches what the application rendered in.
+  wp_color_manager_v1 *colorMgr_ = nullptr;
+  wp_color_management_surface_v1 *colorSurface_ = nullptr;
+  wp_color_management_surface_feedback_v1 *colorFeedback_ = nullptr;
+  struct ColorFetch { // one get_preferred in flight
+    LiteUIImpl *self = nullptr;
+    wp_image_description_v1 *desc = nullptr;
+    wp_image_description_info_v1 *info = nullptr;
+    MonitorColor color;
+    int iccFd = -1;
+    uint32_t iccSize = 0;
+  };
+  struct ColorDesc {
+    wp_image_description_v1 *desc = nullptr; // a ready description, or null
+    MonitorColor color;
+  };
+  ColorFetch *colorFetch_ = nullptr;
+  bool colorRefetch_ = false; // the preferred description changed during a fetch
+  ColorDesc colorLatest_;     // newest answer (its desc moves to colorConsumed_ when read)
+  ColorDesc colorConsumed_;   // what the application last read
+  ContentColor contentColor_ = ContentColor::Unspecified;
+
+  static void colorMgrIgnoreU(void *, wp_color_manager_v1 *, uint32_t) {}
+  static void colorMgrDone(void *, wp_color_manager_v1 *) {}
+  static constexpr wp_color_manager_v1_listener colorMgrListener = {
+      colorMgrIgnoreU, colorMgrIgnoreU, colorMgrIgnoreU, colorMgrIgnoreU,
+      colorMgrDone};
+
+  static void colorPreferredChanged(
+      void *data, wp_color_management_surface_feedback_v1 *, uint32_t) {
+    static_cast<LiteUIImpl *>(data)->startColorFetch();
+  }
+  static constexpr wp_color_management_surface_feedback_v1_listener
+      colorFeedbackListener = {colorPreferredChanged};
+
+  void startColorFetch() {
+    if (!colorFeedback_)
+      return;
+    if (colorFetch_) { // one at a time; ask again when it ends
+      colorRefetch_ = true;
+      return;
+    }
+    auto *f = new ColorFetch;
+    f->self = this;
+    f->desc = wp_color_management_surface_feedback_v1_get_preferred(
+        colorFeedback_);
+    wp_image_description_v1_add_listener(f->desc, &colorDescListener, f);
+    colorFetch_ = f;
+  }
+
+  // The end of a fetch. got: `f->color` is the description of `f->desc`.
+  void finishColorFetch(ColorFetch *f, bool got) {
+    if (f->info)
+      wp_image_description_info_v1_destroy(f->info);
+    if (f->iccFd >= 0)
+      close(f->iccFd);
+    colorFetch_ = nullptr;
+    if (colorLatest_.desc)
+      wp_image_description_v1_destroy(colorLatest_.desc);
+    colorLatest_ = {};
+    if (got) {
+      f->color.known = true;
+      colorLatest_.desc = f->desc;
+      colorLatest_.color = std::move(f->color);
+    } else if (f->desc) {
+      wp_image_description_v1_destroy(f->desc);
+    }
+    delete f;
+    if (colorRefetch_) {
+      colorRefetch_ = false;
+      startColorFetch();
+      return;
+    }
+    notifyDisplayChanged();
+  }
+
+  static void colorDescFailed(void *data, wp_image_description_v1 *, uint32_t,
+                              const char *) {
+    auto *f = static_cast<ColorFetch *>(data);
+    f->self->finishColorFetch(f, false); // no answer: the application sees known = false
+  }
+  static void colorDescReady(void *data, wp_image_description_v1 *desc,
+                             uint32_t) {
+    auto *f = static_cast<ColorFetch *>(data);
+    f->info = wp_image_description_v1_get_information(desc);
+    wp_image_description_info_v1_add_listener(f->info, &colorInfoListener, f);
+  }
+  static constexpr wp_image_description_v1_listener colorDescListener = {
+      colorDescFailed, colorDescReady};
+
+  static void colorInfoDone(void *data, wp_image_description_info_v1 *info) {
+    auto *f = static_cast<ColorFetch *>(data);
+    if (f->iccFd >= 0) { // read the profile now: the fd is only valid for this reply
+      constexpr uint32_t kMaxIcc = 8u << 20;
+      if (f->iccSize > 0 && f->iccSize <= kMaxIcc) {
+        std::vector<uint8_t> bytes(f->iccSize);
+        size_t got = 0;
+        while (got < bytes.size()) {
+          const ssize_t n = pread(f->iccFd, bytes.data() + got,
+                                  bytes.size() - got, static_cast<off_t>(got));
+          if (n <= 0)
+            break;
+          got += static_cast<size_t>(n);
+        }
+        if (got == bytes.size())
+          f->color.icc = std::move(bytes);
+      }
+      close(f->iccFd);
+      f->iccFd = -1;
+    }
+    // `done` is a destructor event: the server has dropped the object, and the
+    // client proxy is ours to free (as with wl_callback.done).
+    wp_image_description_info_v1_destroy(info);
+    f->info = nullptr;
+    f->self->finishColorFetch(f, true);
+  }
+  static void colorInfoIccFile(void *data, wp_image_description_info_v1 *,
+                               int32_t fd, uint32_t size) {
+    auto *f = static_cast<ColorFetch *>(data);
+    if (f->iccFd >= 0)
+      close(f->iccFd);
+    f->iccFd = fd;
+    f->iccSize = size;
+  }
+  static void colorInfoPrimaries(void *data, wp_image_description_info_v1 *,
+                                 int32_t rx, int32_t ry, int32_t gx, int32_t gy,
+                                 int32_t bx, int32_t by, int32_t wx,
+                                 int32_t wy) {
+    auto *f = static_cast<ColorFetch *>(data);
+    const int32_t v[8] = {rx, ry, gx, gy, bx, by, wx, wy};
+    for (int i = 0; i < 8; ++i)
+      f->color.primaries[i] = v[i] / 1e6; // the protocol sends xy times a million
+    f->color.hasPrimaries = true;
+  }
+  static void colorInfoIgnoreU(void *, wp_image_description_info_v1 *,
+                               uint32_t) {}
+  static void colorInfoPrimariesNamed(void *, wp_image_description_info_v1 *,
+                                      uint32_t) {} // the xy above say the same
+  static void colorInfoTfPower(void *data, wp_image_description_info_v1 *,
+                               uint32_t eexp) {
+    auto *f = static_cast<ColorFetch *>(data);
+    f->color.transfer = MonitorColor::Transfer::Power;
+    f->color.power = eexp / 10000.0; // the exponent times 10000
+  }
+  static void colorInfoTfNamed(void *data, wp_image_description_info_v1 *,
+                               uint32_t tf) {
+    auto *f = static_cast<ColorFetch *>(data);
+    using T = MonitorColor::Transfer;
+    switch (tf) {
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_SRGB:
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_SRGB:
+      f->color.transfer = T::Srgb;
+      break;
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22:
+      f->color.transfer = T::Gamma22;
+      break;
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA28:
+      f->color.transfer = T::Gamma28;
+      break;
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_BT1886:
+      f->color.transfer = T::Bt1886;
+      break;
+    default: // PQ, HLG, linear, log, ST 240 / 428, xvYCC: not an SDR output we render in
+      f->color.transfer = T::Other;
+      break;
+    }
+  }
+  static void colorInfoLuminances(void *, wp_image_description_info_v1 *,
+                                  uint32_t, uint32_t, uint32_t) {}
+  static void colorInfoTargetPrimaries(void *, wp_image_description_info_v1 *,
+                                       int32_t, int32_t, int32_t, int32_t,
+                                       int32_t, int32_t, int32_t, int32_t) {}
+  static void colorInfoTargetLuminance(void *, wp_image_description_info_v1 *,
+                                       uint32_t, uint32_t) {}
+  static constexpr wp_image_description_info_v1_listener colorInfoListener = {
+      colorInfoDone,         colorInfoIccFile,      colorInfoPrimaries,
+      colorInfoPrimariesNamed, colorInfoTfPower,    colorInfoTfNamed,
+      colorInfoLuminances,   colorInfoTargetPrimaries, colorInfoTargetLuminance,
+      colorInfoIgnoreU,      colorInfoIgnoreU};
+
+  // The description the application has now seen becomes the one a Monitor
+  // tag declares.
+  MonitorColor monitorColorWl() {
+    if (colorLatest_.desc) {
+      if (colorConsumed_.desc)
+        wp_image_description_v1_destroy(colorConsumed_.desc);
+      colorConsumed_.desc = colorLatest_.desc;
+      colorConsumed_.color = colorLatest_.color;
+      colorLatest_.desc = nullptr; // the data stays, for the next read
+      applyColorTag();
+    }
+    return colorLatest_.color;
+  }
+  void setContentColorWl(ContentColor c) {
+    if (c == contentColor_)
+      return;
+    contentColor_ = c;
+    applyColorTag();
+  }
+  // Set (or clear) the surface's image description. Double-buffered: it
+  // reaches the compositor with the next commit, so ask for a frame.
+  void applyColorTag() {
+    if (!colorSurface_)
+      return;
+    if (contentColor_ == ContentColor::Monitor && colorConsumed_.desc)
+      wp_color_management_surface_v1_set_image_description(
+          colorSurface_, colorConsumed_.desc,
+          WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL);
+    else
+      wp_color_management_surface_v1_unset_image_description(colorSurface_);
+    requestRepaint();
+  }
 
   static void surfaceEnter(void *data, wl_surface *, wl_output *o) {
     auto *self = static_cast<LiteUIImpl *>(data);
@@ -20035,6 +20388,13 @@ private:
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
       self->viewporter_ = static_cast<wp_viewporter *>(
           wl_registry_bind(registry, name, &wp_viewporter_interface, 1));
+    } else if (strcmp(interface, wp_color_manager_v1_interface.name) == 0) {
+      if (!getenv("LITEUI_NO_COLOR_MANAGEMENT")) {
+        self->colorMgr_ = static_cast<wp_color_manager_v1 *>(wl_registry_bind(
+            registry, name, &wp_color_manager_v1_interface, 1));
+        wp_color_manager_v1_add_listener(self->colorMgr_, &colorMgrListener,
+                                         self);
+      }
     } else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) ==
                0) {
       self->fracMgr_ = static_cast<wp_fractional_scale_manager_v1 *>(
@@ -21543,6 +21903,16 @@ inline LiteUIImpl::LiteUIImpl(const std::string &title, int w, int h,
         wp_fractional_scale_manager_v1_get_fractional_scale(fracMgr_, surface_);
     wp_fractional_scale_v1_add_listener(fracScale_, &fracListener, this);
   }
+  // Color management: the monitor's description (updated as it changes), and
+  // the object that lets the window declare its own.
+  if (colorMgr_) {
+    colorSurface_ = wp_color_manager_v1_get_surface(colorMgr_, surface_);
+    colorFeedback_ =
+        wp_color_manager_v1_get_surface_feedback(colorMgr_, surface_);
+    wp_color_management_surface_feedback_v1_add_listener(
+        colorFeedback_, &colorFeedbackListener, this);
+    startColorFetch();
+  }
   chooseScale(); // best guess now; refined by the events above
   // Wrap that surface as an xdg_surface so it can become a desktop window.
   xdg_surf_ = xdg_wm_base_get_xdg_surface(wm_base_, surface_);
@@ -21572,6 +21942,13 @@ inline LiteUIImpl::LiteUIImpl(const std::string &title, int w, int h,
   // Commit the surface state now, which triggers the compositor's first
   // configure event.
   wl_surface_commit(surface_); // triggers the first configure event
+  // The monitor's color description arrives in two steps (the description,
+  // then its information): take both now, so the application's first read
+  // already has it. No cost when the compositor has no color management.
+  if (colorFetch_) {
+    wl_display_roundtrip(display_);
+    wl_display_roundtrip(display_);
+  }
 // Ends the Windows/Linux construction branch.
 #endif
 }
@@ -21628,6 +22005,27 @@ inline LiteUIImpl::~LiteUIImpl() {
   }
   if (eglWindow_)
     wl_egl_window_destroy(eglWindow_);
+  // Color management (before the surface it is attached to).
+  if (colorFetch_) {
+    if (colorFetch_->info)
+      wp_image_description_info_v1_destroy(colorFetch_->info);
+    if (colorFetch_->desc)
+      wp_image_description_v1_destroy(colorFetch_->desc);
+    if (colorFetch_->iccFd >= 0)
+      close(colorFetch_->iccFd);
+    delete colorFetch_;
+    colorFetch_ = nullptr;
+  }
+  if (colorLatest_.desc)
+    wp_image_description_v1_destroy(colorLatest_.desc);
+  if (colorConsumed_.desc)
+    wp_image_description_v1_destroy(colorConsumed_.desc);
+  if (colorFeedback_)
+    wp_color_management_surface_feedback_v1_destroy(colorFeedback_);
+  if (colorSurface_)
+    wp_color_management_surface_v1_destroy(colorSurface_);
+  if (colorMgr_)
+    wp_color_manager_v1_destroy(colorMgr_);
   // HiDPI objects (the viewport must go before the surface it extends).
   if (fracScale_)
     wp_fractional_scale_v1_destroy(fracScale_);
@@ -22682,6 +23080,14 @@ float LiteUI::contentScale() const { return p_->contentScale(); }
 void LiteUI::setScaleChangedHandler(std::function<void()> fn) {
   p_->setScaleChangedHandler(std::move(fn));
 }
+void LiteUI::setDisplayChangedHandler(std::function<void()> fn) {
+  p_->setDisplayChangedHandler(std::move(fn));
+}
+std::string LiteUI::monitorDeviceName() const {
+  return p_->monitorDeviceName();
+}
+MonitorColor LiteUI::monitorColor() const { return p_->monitorColor(); }
+void LiteUI::setContentColor(ContentColor c) { p_->setContentColor(c); }
 void LiteUI::setFileDropHandler(std::function<void(DropEvent &)> fn) {
   p_->setFileDropHandler(std::move(fn));
 }

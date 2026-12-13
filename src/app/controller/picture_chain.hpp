@@ -136,6 +136,10 @@ public:
       e.display.announcePending = false;
       photo_.announceColorTag();
     }
+    if (!e.display.notice.empty()) { // the display's profile changed: say which one is in use now
+      ui_.setStatus(std::move(e.display.notice), e.display.noticeIsError);
+      e.display.notice.clear();
+    }
     workers_.render.invalidate(); // whatever was in flight is now out of date
 
     // submit() replaces whatever is in flight, so this is safe to call every

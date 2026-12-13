@@ -20,6 +20,7 @@
 inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).margin(tol).epsilon(0.0); }
 
 #include "cases/adjustment_set.inc"
+#include "cases/app_settings.inc"
 #include "cases/adjustments.inc"
 #include "cases/auto_tone.inc"
 #include "cases/canvas_tool.inc"
@@ -94,6 +95,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/geometry_job.inc"  // after geometry
 #include "cases/render_job.inc"    // after render_core
 #include "cases/output_transform.inc"
+#include "cases/display_profile.inc" // after app_settings (its TempDir), icc_fixture, cms
 #include "cases/analysis_space.inc"   // after output_transform
 #include "cases/segment_job.inc"   // after seg_basic
 #include "cases/sync_job.inc"      // after sidecar
