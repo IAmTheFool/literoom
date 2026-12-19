@@ -9,6 +9,8 @@ literoom/
 ├── CMakeLists.txt            Build: the app, ONNX option, install rules, .deb packaging, tests
 ├── CMakePresets.json         msvc-* and gcc-* presets (debug, release, debug/release profile, debug asan)
 ├── LICENSE
+├── THIRD_PARTY_NOTICES.md    Third-party components that ship with Literoom, and where their licenses are
+├── licenses/                 License texts for bundled third-party components (ONNX Runtime)
 ├── README.md                 What it is, how to download, build and run
 │
 ├── .github/workflows/
@@ -24,9 +26,13 @@ literoom/
 │   ├── sidecar-format.md    The saved-edits file
 │   ├── extending.md         How to add a slider or a mask type
 │   ├── testing.md           Unit, golden and LUT-pane tests, sanitizers
+│   ├── licenses.md          License audit of dependencies and AI models; rules for adding one
 │   └── releasing.md         CI and cutting a release
 │
-├── models/                   MobileSAM .onnx files (encoder and decoder) for object selection
+├── tools/
+│   └── fixtures.py           Lists, checks, fetches and generates the test fixtures
+│
+├── models/                   MobileSAM .onnx files (encoder and decoder) for object selection, and their LICENSE.txt
 │
 ├── packaging/
 │   ├── icons/                literoom.ico (Windows) and literoom.png (Linux)
@@ -157,6 +163,8 @@ literoom/
 │   ├── cases/                One .inc per engine header except sidecar_file (58 files with lut_render)
 │   ├── golden_render_test.cpp  Render fingerprints, the refactoring safety net
 │   ├── golden/               Reference fingerprints, one per compiler and config
+│   ├── baseline_24mp_test.cpp  24 MP fingerprints and timings: full render, drag preview, export
+│   ├── fixtures/             Sample TIFF, WebP and RAW files and manifest.json (license, source, hash of each)
 │   ├── lut_pane_test.cpp     The LUTs pane's logic without a window
 │   ├── odr_first_tu.cpp, odr_second_tu.cpp, odr_probe.hpp
 │   │                         The one-definition check: the whole app in two translation units
@@ -164,6 +172,7 @@ literoom/
 │   └── check.hpp             Small assert helper for the standalone programs
 │
 └── third_party/liteui/
+    ├── LICENSE               MIT, like Literoom
     ├── liteui.hpp            LiteUI: window, widgets, canvas, PNG and JPEG decoders
     ├── CMakeLists.txt        Builds liteui::liteui and its Linux dependencies
     └── wayland-protocols/    Vendored Wayland protocol files, committed on purpose

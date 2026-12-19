@@ -1,0 +1,4 @@
+# Downloaded samples are large and are listed in manifest.json instead: `python tools/fixtures.py fetch`
+# brings them back. Remove these two lines if you would rather commit them.
+/downloaded/*
+!/downloaded/.gitkeep

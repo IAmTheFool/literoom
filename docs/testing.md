@@ -24,6 +24,8 @@ The ODR check compiles the whole app twice, so it is the slowest test target; `-
 
 One more CTest entry is not an executable of its own: **`literoom_header_check`** (label `headers`, 900 s timeout). It builds the `header_check` target, which compiles every `src/**/*.hpp` as a translation unit of its own, so a header with a missing `#include` fails here. The target is `EXCLUDE_FROM_ALL` (over a hundred extra compiles), so a normal build never builds it, but a plain `ctest --preset <preset>` runs this entry and therefore builds it. Use `ctest -LE headers` to leave it out and `ctest -L headers --output-on-failure` to run only it.
 
+One more stand-alone program, **`literoom_baseline_24mp`** (CTest entry `literoom_baseline_24mp`, label `baseline`, kind 6 below), runs a synthetic 24-megapixel JPEG through the full render, the drag preview and the export, and records fingerprints and timings. It takes a minute, so `ctest -LE baseline` leaves it out.
+
 The golden render test needs a reference file for your compiler and configuration (three exist: MSVC Debug, MSVC Release and GCC Debug); see [The golden render test](#3-the-golden-render-test).
 
 ## The harnesses: Catch2 and `check.hpp`
@@ -233,6 +235,48 @@ ctest --preset <preset> -R literoom_odr        # or: ctest --preset <preset> -L 
 ```
 
 To guard a new shared object, add a field to `OdrProbe`, fill it in **both** `odr_*_tu.cpp` files and add a `check(...)` line in `odr_first_tu.cpp`. The probe uses the app's own names, so renaming one of them stops the test compiling, which is the cue to update it. Like the golden test it is **never sanitized**, and it has a 60 s timeout. The target is the `LITEROOM_ODR_TEST` block of `CMakeLists.txt`.
+
+### 6. The 24 MP baseline
+
+`tests/baseline_24mp_test.cpp` (`literoom_baseline_24mp`) is the large-picture companion of the golden render test. The golden test fingerprints many small pictures, so it catches a change in *what* the pipeline computes; it never runs the large-picture paths and says nothing about speed. This program builds **one synthetic 6000 x 4000 picture** (integer arithmetic only, so the input is the same everywhere: a sky with a clipped sun, textured ground, hard-edged buildings with window grids, a near-black corner and sensor noise), saves it as a JPEG, and runs it through the real code the editor and the batch export call:
+
+| Stage | What runs | Edit |
+|---|---|---|
+| `input/jpeg_bytes`, `input/decoded` | the JPEG encoder's bytes; `openUpright`'s `Image16` | none |
+| `geometry` | orient, straighten, crop of the original (the geometry worker's chain) | `typical` |
+| `full` | `renderToDisplay` of the whole `source`: what the render worker does after you let go | both |
+| `preview_base`, `preview` | `makePreviewBase`, then `renderToDisplay` of it: what a slider drag renders | both |
+| `export_pixels` | `renderForExport`: the render half of an export, before the encoder | `typical` |
+| `export_file`, `export_2048_file` | `exportPicture` end to end (decode, sidecar, render, JPEG encode, write), at full size and resized to 2048 px | `typical` |
+| `sidecar_text` | the sidecar text the real writer produces for the edit | `typical` |
+
+`neutral` is no edits. `typical` is a finished-photo edit: tone, color, a curve, Mixer, Grading, detail, noise reduction, vignette and grain, a radial and a graduated mask, a 1.2 degree straighten and a crop. Its values are fixed in `typicalEdit`: changing one changes every `typical/*` line.
+
+```
+cmake --build --preset <preset> --target literoom_baseline_record   # once, BEFORE any changes
+ctest --preset <preset> -R literoom_baseline_24mp --output-on-failure   # after every step
+```
+
+Options (run the executable directly): `--quick` (one warm run per stage, for a smoke test), `--size WxH` (each side 2000 to 12000; the default is 6000x4000), `--keep <dir>` (keep the JPEG and the exports to look at), `--strict-timing`, `--tolerance 0.25`.
+
+**Two files per build**, next to the golden files and named the same way (`baseline24_<COMPILER>_<CONFIG>.txt` and `baseline24_<COMPILER>_<CONFIG>_timing.txt`). As with the golden test, record one per compiler and configuration; until one exists the test exits 77 (skipped) **before** doing any work.
+
+- **Fingerprints** (`baseline24_..._<CONFIG>.txt`) are exact and use the golden file's line format, so `tests/golden/golden_compare.py OLD NEW` works on a re-record. A change shows as `MISMATCH`, `NEW` or `MISSING`, exactly as in the golden test. Read the `input/*` lines first: if only they differ, the codec or the generator moved (a new LiteUI, a new libjpeg or WIC), not the pipeline.
+- **Timings** (`..._timing.txt`) are machine-specific and are compared as ratios of the median of the warm runs: the table flags a stage more than 25 % slower (`SLOWER`) but does not fail unless you pass `--strict-timing`. Each line holds the first run with every cache cold, then the median and the minimum of the warm runs. Record and compare on the same machine with nothing else running; the slider-drag stages nudge Exposure on every run so no result is reused. Run to run, the same machine varied by under 10 % in a test run, which is why 25 % is the default.
+
+Invariants (a failure whatever the files say): the screen render of `typical` and its `export_pixels` must be **byte for byte the same picture** (two routes to one result, so a change to one route and not the other is caught at once); a neutral render must give back the decoded picture; a PV1 sidecar must not carry a `process` key; and the exported size must equal the crop's (a crop that no longer fits is dropped by the sidecar loader, which would make the file and the pixels disagree). Peak memory of the whole run is about 830 MB (several 192 MB `Image16` stages are alive at once).
+
+### 7. The fixtures check
+
+`literoom_fixtures` (label `fixtures`) runs `python tools/fixtures.py verify`: it needs only Python's standard
+library, and is not added if CMake cannot find Python. It checks that [tests/fixtures/manifest.json](../tests/fixtures/README.md)
+is well formed, that **every listed file's license is allowed** (MIT for generated files, CC0 or public domain for
+downloaded ones: see [licenses.md](licenses.md)), that every present file's size and SHA-256 match, and that **no
+file sits in `tests/fixtures` without an entry**. A listed download that is not on the machine is reported, not an
+error (`python tools/fixtures.py fetch` brings it back). `python tools/fixtures.py generate --check` goes further:
+it decodes every generated TIFF and WebP and compares the pixels with the masters (exactly for lossless files, at
+least 28 dB outside the noise block for lossy ones). That check needs numpy, tifffile, imagecodecs and Pillow, so it
+is not part of CTest.
 
 ## What each test covers
 

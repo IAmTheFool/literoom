@@ -1,0 +1,14 @@
+# literoom 24 MP baseline timings: name cold_ms median_ms min_ms warm_runs
+# machine-specific: compare only on the machine that recorded them, with nothing else running
+# compiler MSVC, build optimized (NDEBUG), hardware threads 16, picture 6000x4000
+input/decode 121.0 130.8 130.3 2
+neutral/full 111.0 110.5 110.5 3
+neutral/preview_base 15.9 16.1 15.9 2
+neutral/preview 3.5 3.4 3.4 15
+typical/geometry 402.5 402.7 402.7 1
+typical/full 2081.0 1528.6 1527.9 3
+typical/preview_base 12.5 12.5 12.5 2
+typical/preview 85.1 61.7 61.5 15
+typical/export_pixels 2481.9 2523.7 2523.7 1
+typical/export_file 2740.9 2739.9 2739.9 1
+typical/export_2048_file 2736.3 2732.6 2732.6 1

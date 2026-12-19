@@ -36,6 +36,16 @@
 // hand-edited or damaged file can never put the editor in a state its own UI
 // couldn't reach. The undo history is not saved.
 constexpr int kSidecarVersion = 1;
+// The process version: which rendering pipeline a file's edits were made for. The same slider
+// values give a different picture under a different pipeline, so the number is saved beside the
+// edits and a picture is only ever rendered by the pipeline it was made for.
+//   PV1  the display-referred pipeline (0 to 255 levels): the only one there is today, and what
+//        every file written before this key existed means.
+// PV1 is never written: a file with no "process" key IS a PV1 file, so a PV1 file is byte for byte
+// what it was before the key existed. Only a newer pipeline writes the key. A build that does not
+// know a file's process refuses the whole file (see sidecarCheckText) rather than render it wrongly.
+constexpr int kProcessPv1 = 1;
+constexpr int kProcessMax = kProcessPv1; // the newest process this build can render
 // kSidecarExt (".literoom.json") lives in engine/io/virtual_copy.hpp, with the rest of
 // the sidecar naming.
 // The sidecar file's name for a picture: "photo.jpg" -> "photo.jpg.literoom.json".
@@ -833,14 +843,17 @@ inline color::Assign sidecarColorFromRoot(const mj::Json &root)
   return a && a->isString() ? color::assignFromKey(a->asStr()) : color::Assign::None;
 }
 
-// The whole sidecar file: the wrapper (app, version, image, and meta when it is
-// not the default) around `edits`, then "snapshots" when there are any. `w` / `h`
-// are the picture's size. Every writer passes the picture's snapshots, so none
-// of them can drop them (the default is the empty list: the old layout).
+// The whole sidecar file: the wrapper (app, version, "process" when it is not PV1,
+// image, and meta when it is not the default) around `edits`, then "snapshots" when
+// there are any. `w` / `h` are the picture's size. Every writer passes the picture's
+// snapshots, so none of them can drop them (the default is the empty list: the old
+// layout). A rewriter passes the `process` it read from the old file (the default,
+// PV1, writes no key: the old layout).
 inline std::string sidecarFileText(const std::string &imageName, int w, int h,
                                    mj::Json edits, const PhotoMeta &meta,
                                    const SnapshotList &snapshots = {},
-                                   color::Assign assign = color::Assign::None)
+                                   color::Assign assign = color::Assign::None,
+                                   int process = kProcessPv1)
 {
   using mj::Json;
   Json img = Json::object();
@@ -850,6 +863,8 @@ inline std::string sidecarFileText(const std::string &imageName, int w, int h,
   Json root = Json::object();
   root.set("app", Json::str("literoom"));
   root.set("version", Json::num(kSidecarVersion));
+  if (process != kProcessPv1)
+    root.set("process", Json::num(process));
   root.set("image", std::move(img));
   if (!meta.isDefault())
     root.set("meta", photoMetaToJson(meta));
@@ -901,9 +916,13 @@ inline SidecarScan sidecarScan(const std::string &text)
 
 // The checks every reader of a sidecar's text makes first, in one place (the
 // SidecarSession::load, export's exportLoadEdits and sidecarReadForRewrite all
-// use it): the text parses as a JSON object, is not from a newer Literoom, and
-// records a picture size that matches imgW x imgH (when both are > 0). A missing
-// or non-numeric "version" counts as Newer. Pure: reading the file is
+// use it): the text parses as a JSON object, is not from a newer Literoom, is for
+// a process this build can render, and records a picture size that matches
+// imgW x imgH (when both are > 0). A missing or non-numeric "version" counts as
+// Newer. A missing "process" is PV1; a "process" above kProcessMax is Newer too
+// (an older pipeline cannot render it); one that is not a whole number from 1 is
+// Unparsable, with head.parseError saying so, because guessing a pipeline for it
+// would render the wrong picture. Pure: reading the file is
 // readSidecarFile's job (engine/io/sidecar_file.hpp). Whether a failure is lenient (the
 // editor opens clean) or strict (export skips the picture) is the caller's call.
 enum class SidecarCheck
@@ -918,6 +937,7 @@ struct SidecarHead
 {
   mj::Json root;          // the parsed file (set once past Unparsable)
   int width = 0, height = 0; // the picture size the file records (past NoSize)
+  int process = kProcessPv1; // the file's process version (set once past the version check)
   std::string parseError; // Unparsable: the parser's reason, if it gave one
 };
 inline SidecarCheck sidecarCheckText(const std::string &text, int imgW,
@@ -930,6 +950,18 @@ inline SidecarCheck sidecarCheckText(const std::string &text, int imgW,
   const Json *ver = out->root.find("version");
   if (!ver || !ver->isNumber() || ver->asNum(0) > kSidecarVersion)
     return SidecarCheck::Newer;
+  if (const Json *proc = out->root.find("process"))
+  {
+    const double p = proc->isNumber() ? proc->asNum(0) : 0.0;
+    if (!proc->isNumber() || p != std::floor(p) || p < kProcessPv1)
+    {
+      out->parseError = "\"process\" is not a whole number from 1";
+      return SidecarCheck::Unparsable;
+    }
+    if (p > kProcessMax)
+      return SidecarCheck::Newer;
+    out->process = static_cast<int>(p);
+  }
   const Json *img = out->root.find("image");
   const Json *jw = img && img->isObject() ? img->find("width") : nullptr;
   const Json *jh = img && img->isObject() ? img->find("height") : nullptr;
@@ -956,13 +988,15 @@ inline SidecarCheck sidecarCheckText(const std::string &text, int imgW,
 // *err, so a file that might still be recoverable by hand is never overwritten.
 // On success *e holds the file's edits, *meta its rating / flag / label, *snaps
 // its named snapshots (validated like the edits), *assign its "Interpret as"
-// choice, and *W x *H the picture's size. A rewriter must write *meta, *snaps
-// and *assign back, or it would drop them.
+// choice, *process its process version (PV1 for a file with no such key) and
+// *W x *H the picture's size. A rewriter must write *meta, *snaps, *assign and
+// *process back, or it would drop them.
 inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH,
                                   SidecarEdits *e, PhotoMeta *meta,
                                   SnapshotList *snaps, int *W, int *H,
                                   std::string *err,
-                                  color::Assign *assign = nullptr)
+                                  color::Assign *assign = nullptr,
+                                  int *process = nullptr)
 {
   using mj::Json;
   auto fail = [&](const char *why)
@@ -976,6 +1010,8 @@ inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH
   snaps->clear();
   if (assign)
     *assign = color::Assign::None;
+  if (process)
+    *process = kProcessPv1;
   *W = imgW;
   *H = imgH;
   if (oldText.empty())
@@ -1004,6 +1040,8 @@ inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH
   *snaps = sidecarSnapshotsFromJson(root.find("snapshots"), fw, fh);
   if (assign)
     *assign = sidecarColorFromRoot(root);
+  if (process)
+    *process = head.process;
   *W = fw;
   *H = fh;
   return true;
@@ -1027,8 +1065,10 @@ inline bool sidecarSyncLook(const std::string &oldText,
   PhotoMeta meta; // the picture's own rating / flag / label: kept as it is
   SnapshotList snaps; // ...and its own snapshots: each keeps the look it captured
   color::Assign assign = color::Assign::None; // ...and what its file is: not part of a look
+  int process = kProcessPv1; // ...and the pipeline it was made for: a look does not change it
   int W = 0, H = 0;
-  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign))
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign,
+                             &process))
     return false;
 
   e.values = values;
@@ -1038,7 +1078,7 @@ inline bool sidecarSyncLook(const std::string &oldText,
   e.lut = lut; // a look without a LUT clears the picture's LUT, like any other part of it
 
   if (outText)
-    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign, process);
   return true;
 }
 
@@ -1058,14 +1098,16 @@ inline bool sidecarPatchMeta(const std::string &oldText,
   PhotoMeta meta;
   SnapshotList snaps;
   color::Assign assign = color::Assign::None;
+  int process = kProcessPv1;
   int W = 0, H = 0;
-  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign))
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, &assign,
+                             &process))
     return false;
   meta = patch.applyTo(meta);
   if (outMeta)
     *outMeta = meta;
   if (outText)
-    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign, process);
   return true;
 }
 
@@ -1080,10 +1122,12 @@ inline bool sidecarPatchColor(const std::string &oldText,
   SidecarEdits e;
   PhotoMeta meta;
   SnapshotList snaps;
+  int process = kProcessPv1;
   int W = 0, H = 0;
-  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err))
+  if (!sidecarReadForRewrite(oldText, imgW, imgH, &e, &meta, &snaps, &W, &H, err, nullptr,
+                             &process))
     return false;
   if (outText)
-    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign);
+    *outText = sidecarFileText(imageName, W, H, sidecarEditsToJson(e), meta, snaps, assign, process);
   return true;
 }

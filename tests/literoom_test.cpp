@@ -1,4 +1,3 @@
-
 // The single translation unit of the literoom test executable (literoom_test).
 // To add a test file: create cases/<name>.inc and add an #include below.
 //
@@ -85,6 +84,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/scopes.inc"
 #include "cases/seg_basic.inc"
 #include "cases/sidecar.inc"
+#include "cases/sidecar_process.inc"
 #include "cases/thumb_worker.inc"
 #include "cases/tone_table.inc"
 #include "cases/undo_history.inc"
@@ -98,4 +98,4 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/display_profile.inc" // after app_settings (its TempDir), icc_fixture, cms
 #include "cases/analysis_space.inc"   // after output_transform
 #include "cases/segment_job.inc"   // after seg_basic
-#include "cases/sync_job.inc"      // after sidecar
+#include "cases/sync_job.inc"      // after sidecar

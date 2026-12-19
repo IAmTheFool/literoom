@@ -173,6 +173,7 @@ if(LITEROOM_ONNX AND UNIX AND NOT APPLE)
     file(GLOB _ort_libs "${_ort_lib_dir}/libonnxruntime*.so*")
     install(FILES ${_ort_libs} DESTINATION ${LITEROOM_PRIVATE_DIR})
     install(DIRECTORY models/ DESTINATION share/literoom/models FILES_MATCHING PATTERN "*.onnx")
+    install(FILES models/LICENSE.txt DESTINATION share/literoom/models) # the models' Apache-2.0 text
 
     # The app looks for models in <exe folder>/models or $LITEROOM_MODELS; the
     # launcher sets the variable unless the user already did.
@@ -188,6 +189,13 @@ if(LITEROOM_ONNX AND UNIX AND NOT APPLE)
     install(PROGRAMS "${_launcher}" RENAME literoom DESTINATION ${CMAKE_INSTALL_BINDIR})
 else()
     install(TARGETS literoom RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+# License notices (Linux): Literoom's own, the third-party notices page and the license texts it points
+# to. Windows gets the same files from literoom.iss. See docs/licenses.md.
+if(UNIX AND NOT APPLE)
+    install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/doc/literoom)
+    install(DIRECTORY licenses/ DESTINATION share/doc/literoom/licenses)
 endif()
 
 # Linux desktop integration: the menu entry and its icon. The icon name in
@@ -413,6 +421,41 @@ if(LITEROOM_TESTS)
         COMMAND literoom_golden_render_test --record ${GOLDEN_FILE}
         DEPENDS literoom_golden_render_test
         COMMENT "golden: recording render_${CMAKE_CXX_COMPILER_ID}_<config>.txt")
+
+    # ---- 24 MP baseline: fingerprints + timings of a large synthetic JPEG ----
+    # Own executable like the golden test. Fingerprints are exact (and per compiler + config); timings are
+    # machine-specific and only warn (add --strict-timing to make them fail).
+    #   cmake --build --preset <p> --target literoom_baseline_record
+    #   ctest --preset <p> -R literoom_baseline_24mp                   (after every step; skipped until recorded)
+    # Slow (a minute or more), so it carries the `baseline` label: leave it out with  ctest -LE baseline
+    set(BASELINE_FILE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/baseline24_${CMAKE_CXX_COMPILER_ID}_$<CONFIG>.txt)
+
+    add_executable(literoom_baseline_24mp tests/baseline_24mp_test.cpp)
+    target_include_directories(literoom_baseline_24mp PRIVATE ${LITEROOM_SRC} tests)
+    target_compile_features(literoom_baseline_24mp PRIVATE cxx_std_23)
+    target_link_libraries(literoom_baseline_24mp PRIVATE liteui::liteui Threads::Threads)
+    if(MSVC)
+        target_compile_options(literoom_baseline_24mp PRIVATE /utf-8 /bigobj)
+    endif()
+
+    add_test(NAME literoom_baseline_24mp COMMAND literoom_baseline_24mp ${BASELINE_FILE})
+    set_tests_properties(literoom_baseline_24mp PROPERTIES
+        LABELS baseline TIMEOUT 1800 SKIP_RETURN_CODE 77)
+
+    add_custom_target(literoom_baseline_record
+        COMMAND literoom_baseline_24mp --record ${BASELINE_FILE}
+        DEPENDS literoom_baseline_24mp
+        COMMENT "baseline: recording baseline24_${CMAKE_CXX_COMPILER_ID}_<config>.txt")
+
+    # ---- fixtures: the manifest, every file's license and hash, and "nothing unlisted" (tools/fixtures.py) ----
+    # Needs only Python's standard library. Without Python the test is simply not added.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+        add_test(NAME literoom_fixtures
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fixtures.py verify)
+        set_tests_properties(literoom_fixtures PROPERTIES LABELS fixtures)
+    endif()
 
     # ---- lut_pane: the LUTs pane's logic without a window (not Catch2) ----
     # Own executable (compiles src/main.cpp itself, own main() on check.hpp).
