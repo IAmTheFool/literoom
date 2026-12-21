@@ -46,7 +46,7 @@ TEST_CASE("dialogs: Open Folder on a folder with no pictures says so", "[dialogs
   r.app.controller.library.openFolder();
   CHECK_FALSE(r.app.controller.library.hasPictures());
   CHECK(r.app.state.ui.statusIsError);
-  CHECK(r.app.state.ui.statusMsg.find("No JPEG or PNG pictures in") == 0);
+  CHECK(r.app.state.ui.statusMsg.find("No " + image_formats::readableFormatsText() + " pictures in") == 0);
 
   fs::remove_all(dir, ec);
 }
@@ -60,7 +60,7 @@ TEST_CASE("dialogs: Open with only non-pictures picked says so", "[dialogs]")
   CHECK(r.dlg->titles[0] == "Open Images");
   CHECK_FALSE(r.app.controller.library.hasPictures());
   CHECK(r.app.state.ui.statusIsError);
-  CHECK(r.app.state.ui.statusMsg == "No JPEG or PNG pictures selected");
+  CHECK(r.app.state.ui.statusMsg == "No " + image_formats::readableFormatsText() + " pictures selected");
 }
 
 TEST_CASE("dialogs: a batch export with nothing picked does not open a dialog", "[dialogs]")

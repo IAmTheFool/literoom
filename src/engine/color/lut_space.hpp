@@ -1,13 +1,13 @@
 // lut_space.hpp - The color space a LUT is applied in.
 //
 // A 3D LUT (.cube) is written for an sRGB / Rec.709 picture: its table expects sRGB-encoded numbers
-// (lut3d.hpp). The editor works in the picture's OWN space (decision D1), so for a Display P3, Adobe RGB
+// (lut3d.hpp). The editor works in the picture's OWN space, so for a Display P3, Adobe RGB
 // or ProPhoto picture the LUT would be fed numbers it was never made for. LutSpace holds the two
 // conversions that fix it; the LUT stage uses them (applyLutPixel, lut3d.hpp):
 //
 //   file space --toSrgb--> sRGB --LUT--> sRGB --fromSrgb--> file space
 //
-// Both are the ordinary cms::Transform (per-channel clip at 0..255, decision D4). An sRGB picture, or one
+// Both are the ordinary cms::Transform (per-channel clip at 0..255. An sRGB picture, or one
 // that converts to sRGB without changing a level, has NO LutSpace (any() is false) and the LUT runs on the
 // picture's numbers exactly as before, bit for bit.
 //

@@ -1,22 +1,24 @@
 // image_source.hpp - The ONE place that knows how a picture file is opened for editing, exporting
 // and the filmstrip. Before this header three workers each decided for themselves ("is it a 16-bit
 // PNG? then decodeImage16 + orient, else decodeFile + orient"): the editor's decode job, the batch
-// export and the sidecar-size read. A new kind of source (TIFF, later RAW) is now one more branch
-// here, not three edits that have to agree.
+// export and the sidecar-size read. A new kind of source is one more branch here, not three edits that
+// have to agree. TIFF and WebP (engine/io/codec_tiff.hpp, codec_webp.hpp) are such branches; RAW will be the next.
 //
 //   pngIsTruncated   a PNG that ends before its IEND chunk (a failed copy or download)
-//   depthOf          Narrow (8 bits per channel: JPEG, 8-bit PNG, ...) or Wide (more than 8 bits). Decided
-//                    from the file's header, not its extension. Today only a 16-bit PNG is Wide. Informational:
+//   depthOf          Narrow (8 bits per channel: JPEG, 8-bit PNG, WebP, ...) or Wide (more than 8 bits). Decided
+//                    from the file's header, not its extension. A 16-bit PNG or TIFF is Wide. Informational:
 //                    the editor and the export no longer branch on it (there is ONE picture type, Image16).
 //   openUpright      the picture turned upright, always as an Image16: a Wide file at its full precision, a
 //                    Narrow file widened exactly (v * 257, so narrowing it again gives the file's bytes back)
 //   uprightSize      the upright size, for a caller that needs only that (the sidecar sync): a header read
 //   decodeForThumb   a picture to make a thumbnail from: 8-bit and NOT turned (the caller turns it)
 //
-// Everything here sits on liteui_image::probeFile (the header: format, size, bit depth, truncation) and
+// PNG and JPEG sit on liteui_image::probeFile (the header: format, size, bit depth, truncation) and
 // decodeFileInto / decodeFile (the pixels, written straight into the picture's own memory). liteui decides the format from the file's CONTENT, refuses a
-// truncated PNG or one with a bad chunk CRC on every platform, and keeps 16 bits. What stays here is Literoom's
-// own wording of a truncated file (kTruncatedMessage), the Narrow / Wide decision and the turning.
+// truncated PNG or one with a bad chunk CRC on every platform, and keeps 16 bits. TIFF and WebP are recognized
+// from their first bytes too (image_formats.hpp), never from the extension, and go to their own codecs.
+// What stays here is Literoom's own wording of a truncated file (kTruncatedMessage), the Narrow / Wide
+// decision and the turning.
 //
 // Orientation is passed in (`exifOrientationOf(path)` for now) so this header does not depend on
 // image_meta.hpp and the filmstrip worker keeps injecting its own. A translation unit that includes
@@ -38,7 +40,10 @@
 #include "engine/core/image16.hpp"
 #include "engine/core/image16_convert.hpp" // narrowImage
 #include "engine/core/raster_ops.hpp"      // orientImage
+#include "engine/io/codec_tiff.hpp"         // TIFF
+#include "engine/io/codec_webp.hpp"         // WebP
 #include "engine/io/image_codec16.hpp"     // decodeImage16 (and the encoders the callers use)
+#include "engine/io/image_formats.hpp"     // sniffFile
 
 namespace image_source
 {
@@ -74,11 +79,20 @@ namespace image_source
       return f && std::memcmp(head, kSignature, 8) == 0;
     }
 
+    // What the header of a TIFF or WebP says (liteui's ImageInfo only knows PNG and JPEG).
+    struct ExtInfo
+    {
+      image_formats::Container kind = image_formats::Container::Unknown;
+      uint32_t width = 0, height = 0;
+      int bitDepth = 8;
+    };
+
     struct Probe
     {
-      std::optional<liteui_image::ImageInfo> info; // set when the header could be read (even if truncated)
+      std::optional<liteui_image::ImageInfo> info; // PNG / JPEG: set when the header could be read (even if truncated)
+      std::optional<ExtInfo> ext;                  // TIFF / WebP: set when the header could be read
       bool truncated = false;                      // a PNG that ends early
-      std::string error;                           // set when !info or truncated
+      std::string error;                           // set when neither info nor ext, or truncated
     };
 
     // The header of `path`, with a PNG that ends early reported the same way however it ends.
@@ -86,6 +100,31 @@ namespace image_source
     {
       Probe r;
       std::string err;
+      const image_formats::Container kind = image_formats::sniffFile(path);
+      if (kind == image_formats::Container::Tiff || kind == image_formats::Container::WebP)
+      {
+        ExtInfo e;
+        e.kind = kind;
+        if (kind == image_formats::Container::Tiff)
+        {
+          if (const auto t = tiff_codec::probe(path, &err))
+          {
+            e.width = t->width;
+            e.height = t->height;
+            e.bitDepth = t->bitDepth;
+            r.ext = e;
+          }
+        }
+        else if (const auto w = webp_codec::probe(path, &err))
+        {
+          e.width = w->width;
+          e.height = w->height;
+          r.ext = e;
+        }
+        if (!r.ext)
+          r.error = err;
+        return r;
+      }
       r.info = liteui_image::probeFile(path, &err);
       if (!r.info)
       {
@@ -120,14 +159,46 @@ namespace image_source
   // header does.
   inline Depth depthOf(const std::string &realPath)
   {
-    const auto info = liteui_image::probeFile(realPath);
-    return info && detail::isWide(*info) ? Depth::Wide : Depth::Narrow;
+    const detail::Probe p = detail::probe(realPath);
+    if (p.ext)
+      return p.ext->bitDepth > 8 ? Depth::Wide : Depth::Narrow;
+    return p.info && detail::isWide(*p.info) ? Depth::Wide : Depth::Narrow;
   }
 
   struct Opened
   {
     std::shared_ptr<Image16> image; // upright, 16 bits per channel; never null in a returned Opened
   };
+
+  namespace detail
+  {
+    // A decoded TIFF or WebP: 8-bit (narrow) or 16-bit (wide), exactly one set.
+    struct ExtPixels
+    {
+      std::optional<CanvasImage> narrow;
+      std::optional<Image16> wide;
+    };
+
+    inline std::optional<ExtPixels> decodeExt(const std::string &path, image_formats::Container kind,
+                                              std::string *errorOut)
+    {
+      ExtPixels px;
+      if (kind == image_formats::Container::Tiff)
+      {
+        std::optional<tiff_codec::Decoded> d = tiff_codec::decode(path, errorOut);
+        if (!d)
+          return std::nullopt;
+        px.narrow = std::move(d->narrow);
+        px.wide = std::move(d->wide);
+        return px;
+      }
+      std::optional<webp_codec::Decoded> d = webp_codec::decode(path, errorOut);
+      if (!d)
+        return std::nullopt;
+      px.narrow = std::move(d->image);
+      return px;
+    }
+  } // namespace detail
 
   // Opens `realPath` (a virtual copy's picture file, not the copy's own path) and turns it upright by
   // `orient`. EVERY picture comes back as an Image16, so the editor and the export hold one kind of
@@ -140,7 +211,7 @@ namespace image_source
                                            std::string *errorOut = nullptr)
   {
     const detail::Probe p = detail::probe(realPath);
-    if (!p.info || p.truncated)
+    if ((!p.info && !p.ext) || p.truncated)
     {
       if (errorOut)
         *errorOut = p.error;
@@ -148,6 +219,25 @@ namespace image_source
     }
     std::string error;
     Opened o;
+    if (p.ext)
+    {
+      std::optional<detail::ExtPixels> px = detail::decodeExt(realPath, p.ext->kind, &error);
+      if (!px)
+      {
+        if (errorOut)
+          *errorOut = error;
+        return std::nullopt;
+      }
+      if (px->wide) // 16 bits: kept as they are
+        o.image = orientImage(std::make_shared<Image16>(std::move(*px->wide)), orient);
+      else // 8 bits: turned while 8-bit (half the memory), then widened exactly
+      {
+        const std::shared_ptr<CanvasImage> turned =
+            orientImage(std::make_shared<CanvasImage>(std::move(*px->narrow)), orient);
+        o.image = std::make_shared<Image16>(widenImage(*turned));
+      }
+      return o;
+    }
     if (detail::isWide(*p.info))
     {
       // Decoded straight into the Image16's own samples: the picture exists once while it is read.
@@ -188,7 +278,18 @@ namespace image_source
       return false;
     }
     constexpr uint32_t kMax = static_cast<uint32_t>(std::numeric_limits<int>::max());
-    if (p.info && p.info->width <= kMax && p.info->height <= kMax)
+    if (p.ext)
+    {
+      if (p.ext->width > kMax || p.ext->height > kMax)
+      {
+        if (errorOut)
+          *errorOut = "image is too large";
+        return false;
+      }
+      *w = static_cast<int>(p.ext->width);
+      *h = static_cast<int>(p.ext->height);
+    }
+    else if (p.info && p.info->width <= kMax && p.info->height <= kMax)
     {
       *w = static_cast<int>(p.info->width);
       *h = static_cast<int>(p.info->height);
@@ -222,6 +323,20 @@ namespace image_source
       if (errorOut)
         *errorOut = p.error;
       return std::nullopt;
+    }
+    if (p.ext)
+    {
+      std::string error;
+      std::optional<detail::ExtPixels> px = detail::decodeExt(realPath, p.ext->kind, &error);
+      if (!px)
+      {
+        if (errorOut)
+          *errorOut = error;
+        return std::nullopt;
+      }
+      if (px->wide)
+        return narrowImage(*px->wide);
+      return std::move(px->narrow);
     }
     return liteui_image::decodeFile(realPath, errorOut);
   }

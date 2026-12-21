@@ -74,7 +74,7 @@ namespace export_render_detail
 
 // Renders an original (orient -> straighten -> crop -> render). False = superseded (nothing in `out`).
 // `ot` converts the result to the export's color space (default: no conversion). Its dither flag is not set
-// by any export: dither is the screen's opt-in (decision D5).
+// by any export: dither is the screen's opt-in.
 inline bool renderForExport(std::shared_ptr<Image16> original, const ExportGeometry &g,
                             const RenderParams &rp, bool want16,
                             const std::atomic<uint64_t> *latest, uint64_t gen, ExportPixels *out,

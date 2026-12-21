@@ -7,16 +7,20 @@
 //                         shutter, ...) for the Info panel.
 // Glue between file_utils.hpp (reading a file's first bytes), exif.hpp (the
 // byte-level work), virtual_copy.hpp (photoInfoOf accepts a copy's path) and
-// geometry.hpp (Orient). No liteui and no editor state, so
-// all three functions can be tested with synthetic JPEG files in a temp folder.
+// geometry.hpp (Orient). No editor state and no platform code (the codec headers
+// pull in only liteui.hpp's declarations), so all three functions can be tested
+// with synthetic files in a temp folder.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
+#include "engine/io/codec_tiff.hpp" // orientationOf (declarations of liteui.hpp only)
+#include "engine/io/codec_webp.hpp"
 #include "engine/io/exif.hpp"
 #include "engine/io/file_utils.hpp"
+#include "engine/io/image_formats.hpp"
 #include "engine/io/virtual_copy.hpp"
 #include "engine/core/geometry.hpp"
 
@@ -28,22 +32,42 @@ constexpr size_t kMetaPrefixBytes = 8u << 20;
 // same window exifOrientationOf uses).
 constexpr size_t kInfoPrefixBytes = 256u << 10;
 
-// The rotation a camera recorded in a JPEG's EXIF data, as the Orient that
-// makes the picture upright (identity for anything else). The decoders hand
-// back the stored pixels, so a portrait shot would otherwise open on its
-// side. It is applied once, as the file is opened: the "original" the editor
-// (and its saved edits and masks) work on is the upright picture.
+// The rotation a camera recorded in a picture's metadata, as the Orient that
+// makes the picture upright (identity for a PNG, and for anything that says nothing).
+// The decoders hand back the stored pixels, so a portrait shot would otherwise
+// open on its side. It is applied once, as the file is opened: the "original"
+// the editor (and its saved edits and masks) work on is the upright picture.
+//   JPEG  the EXIF block (by the .jpg / .jpeg extension, as it always was)
+//   TIFF  the Orientation tag of the first image (by content)
+//   WebP  the EXIF chunk of the RIFF container (by content)
 inline Orient exifOrientationOf(const std::string &path)
 {
   Orient o;
-  if (!isJpegPath(path))
-    return o;
-  std::vector<uint8_t> head;
-  exif::JpegMeta meta;
-  if (!readFilePrefix(path, 256u << 10, &head) ||
-      !exif::readJpegMeta(head.data(), head.size(), &meta))
-    return o;
-  const exif::Transform t = exif::orientationToTransform(meta.orientation);
+  int code = 1;
+  if (isJpegPath(path))
+  {
+    std::vector<uint8_t> head;
+    exif::JpegMeta meta;
+    if (!readFilePrefix(path, 256u << 10, &head) ||
+        !exif::readJpegMeta(head.data(), head.size(), &meta))
+      return o;
+    code = meta.orientation;
+  }
+  else
+  {
+    switch (image_formats::sniffFile(path))
+    {
+    case image_formats::Container::Tiff:
+      code = tiff_codec::orientationOf(path);
+      break;
+    case image_formats::Container::WebP:
+      code = webp_codec::orientationOf(path);
+      break;
+    default:
+      return o;
+    }
+  }
+  const exif::Transform t = exif::orientationToTransform(code);
   o.rot = t.rot;
   o.flip = t.flip;
   return o;

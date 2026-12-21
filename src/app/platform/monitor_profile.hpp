@@ -14,7 +14,7 @@
 //      adapter and source ids (for the profile) and its target (for the color mode).
 //   2. Advanced Color state of the target (DisplayConfigGetDeviceInfo, GET_ADVANCED_COLOR_INFO): when enabled
 //      the system converts windows to the monitor itself and its ICC APIs report sRGB, so `managedByOs` is set
-//      and decision D9 makes Literoom use sRGB. Not answering is "not managed": systems that cannot answer have
+//      and decision makes Literoom use sRGB. Not answering is "not managed": systems that cannot answer have
 //      no such mode.
 //   3. The default profile: ColorProfileGetDisplayDefault (Windows 10 build 20348 and later), else
 //      WcsGetDefaultColorProfile with the monitor's device key. NOT GetICMProfile, which does not return the

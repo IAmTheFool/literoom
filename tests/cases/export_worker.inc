@@ -124,7 +124,7 @@ static std::optional<CanvasImage> readBack(const std::string &p)
 static ExportSettings pngSettings(const TempDir &out)
 {
   ExportSettings s;
-  s.jpeg = false;
+  s.format = ExportFormat::Png;
   s.folder = out.root();
   return s;
 }
@@ -265,7 +265,7 @@ TEST_CASE("export_worker: resizeAndJpeg", "[export_worker][threaded]")
   CHECK((o.ok && o.width == 200 && o.height == 100));
   // JPEG, with metadata options on a PNG source (nothing to carry: still fine).
   ExportSettings j;
-  j.jpeg = true;
+  j.format = ExportFormat::Jpeg;
   j.quality = 80;
   j.keepMetadata = true;
   j.removeGps = true;
@@ -693,8 +693,7 @@ TEST_CASE("export_worker: outOfMemoryAdvice", "[export_worker][threaded]")
   for (const Case &c : cases)
   {
     ExportSettings s = pngSettings(out);
-    s.jpeg = c.jpeg;
-    s.png16 = c.png16;
+    s.format = c.jpeg ? ExportFormat::Jpeg : (c.png16 ? ExportFormat::Png16 : ExportFormat::Png);
     s.resize = c.resize;
     CHECK(w.start({"x"}, s));
     CHECK(waitIdle(w));

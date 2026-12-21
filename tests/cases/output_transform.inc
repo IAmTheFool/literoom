@@ -1,6 +1,6 @@
 // cases/output_transform.inc - included from literoom_test.cpp.
 // the OutputTransform argument of renderToDisplay / renderToImage16 (render/output_transform.hpp), the
-// Before view's displayCopy, and the dither (decision D5).
+// Before view's displayCopy, and the dither.
 //
 // What is pinned:
 //   * no transform, an identity transform and a default OutputTransform all give the render of before

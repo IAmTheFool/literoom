@@ -23,14 +23,14 @@
 //                                              a profile; the export writes the profile it stands for.
 //   A target space                             converts the picture from what it IS (the choice, else the
 //                                              file's profile, else sRGB) to the target (relative
-//                                              colorimetric, per-channel clip: decision D4) and embeds the
+//                                              colorimetric, per-channel clip: and embeds the
 //                                              target. One exception: when the picture already is the target
 //                                              and its own embedded profile says so (an ICC profile that
 //                                              classifies as the target, or a PNG sRGB chunk), that profile
 //                                              is carried as it is rather than swapped for ours.
 //
 // A file whose profile can't be read (lookup tables only, CMYK, damaged) is taken as sRGB for a conversion
-// (decision D2), and says so (`sourceUnreadable`); with Keep source it is carried as it always was.
+// and says so (`sourceUnreadable`); with Keep source it is carried as it always was.
 #pragma once
 
 #include <memory> // std::shared_ptr

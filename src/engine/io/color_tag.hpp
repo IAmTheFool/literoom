@@ -42,9 +42,12 @@
 #include <vector>
 
 #include "engine/color/color_space.hpp"
+#include "engine/io/codec_tiff.hpp" // iccProfileOf (a TIFF's profile)
 #include "engine/io/exif.hpp"
 #include "engine/io/file_utils.hpp" // fsPath, readFilePrefix, isJpegPath
 #include "engine/io/icc.hpp"
+#include "engine/io/image_formats.hpp" // sniffBytes
+#include "engine/io/webp_riff.hpp"     // a WebP's ICCP chunk
 #include "engine/io/icc_write.hpp" // synthesize: the profiles an export writes
 #include "engine/io/inflate.hpp"
 #include "liteui.hpp"        // liteui_image::crc32
@@ -537,8 +540,24 @@ namespace color_tag
     return p;
   }
 
-  // What the file at `path` says about its color (a PNG by its signature, a JPEG by its extension and
-  // contents; anything else is untagged). False if the file can't be read.
+  // What a TIFF or WebP says: the ICC profile it embeds (a TIFF's ICCProfile tag, a WebP's ICCP chunk), else
+  // nothing (neither format has an sRGB flag or EXIF color hints worth reading here: untagged means sRGB).
+  // The profile is read from the container, not from `head`: a TIFF's tags can sit at the end of the file.
+  inline color::ColorProfile profileOfTiffOrWebp(const std::string &path, image_formats::Container kind)
+  {
+    color::ColorProfile p;
+    std::vector<uint8_t> bytes = kind == image_formats::Container::Tiff ? tiff_codec::iccProfileOf(path)
+                                                                        : webp_riff::iccProfileOf(path);
+    if (bytes.empty() || bytes.size() > kMaxIccBytes)
+      return p;
+    p = profileOfIcc(std::move(bytes), "");
+    if (p.name.empty())
+      p.name = "ICC profile"; // the same fallback profileOfJpeg uses
+    return p;
+  }
+
+  // What the file at `path` says about its color (a PNG by its signature, a TIFF or WebP by theirs, a JPEG by
+  // its extension and contents; anything else is untagged). False if the file can't be read.
   inline bool profileOfFile(const std::string &path, color::ColorProfile *out, size_t prefixBytes = kInfoPrefixBytes)
   {
     *out = color::ColorProfile{};
@@ -553,7 +572,13 @@ namespace color_tag
       return true;
     }
     if (isJpegPath(path))
+    {
       *out = profileOfJpeg(head.data(), head.size());
+      return true;
+    }
+    const image_formats::Container kind = image_formats::sniffBytes(head.data(), head.size());
+    if (kind == image_formats::Container::Tiff || kind == image_formats::Container::WebP)
+      *out = profileOfTiffOrWebp(path, kind);
     return true;
   }
 
@@ -672,6 +697,14 @@ namespace color_tag
         *profile = p;
       return describeProfileOf(p);
     }
+    const image_formats::Container kind = image_formats::sniffBytes(head.data(), head.size());
+    if (kind == image_formats::Container::Tiff || kind == image_formats::Container::WebP)
+    {
+      const color::ColorProfile p = profileOfTiffOrWebp(path, kind);
+      if (profile)
+        *profile = p;
+      return describeProfileOf(p);
+    }
     return t;
   }
 
@@ -777,6 +810,19 @@ namespace color_tag
       return bytes;
     }
     return {};
+  }
+
+  // The ICC profile a TIFF or WebP export should carry for a source whose tags are `p` (what profileOfFile
+  // read), whatever the source's own format is: the same rule as profileBytesForJpeg (an embedded profile as
+  // it is; a PNG's gAMA / cHRM that are not sRGB as a synthesized one), plus a JPEG with no profile that
+  // says Adobe RGB through its EXIF hints (a profile is synthesized, because an untagged TIFF or WebP would
+  // be read as sRGB). Empty for an untagged or sRGB source.
+  inline std::vector<uint8_t> profileBytesForContainer(const color::ColorProfile &p)
+  {
+    std::vector<uint8_t> bytes = profileBytesForJpeg(p);
+    if (bytes.empty() && p.origin == color::Origin::ExifAdobeRgb)
+      bytes = icc_write::synthesize(color::Known::AdobeRgb);
+    return bytes;
   }
 
   // Takes the color chunks the PNG encoder wrote on its own out of a file it just wrote.

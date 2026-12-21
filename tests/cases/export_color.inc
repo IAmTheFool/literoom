@@ -196,8 +196,7 @@ static std::optional<CanvasImage> readBack(const std::string &p)
 static ExportSettings settingsFor(const TempDir &out, bool jpeg, bool png16, color::ExportSpace space)
 {
   ExportSettings s;
-  s.jpeg = jpeg;
-  s.png16 = png16;
+  s.format = jpeg ? ExportFormat::Jpeg : (png16 ? ExportFormat::Png16 : ExportFormat::Png);
   s.space = space;
   s.folder = out.root();
   return s;
@@ -588,7 +587,7 @@ TEST_CASE("export_color: unreadableProfileIsTakenAsSrgb", "[export_color]")
 {
   TempDir in, out;
   const CanvasImage original = makeImage(24, 16);
-  const Bytes lut = icc_fixture::lutOnly(); // lookup tables only: its colors can't be read (decision D2)
+  const Bytes lut = icc_fixture::lutOnly(); // lookup tables only: its colors can't be read
   const std::string src = pngWithProfile(in, "lut.png", 24, 16, "LUT profile", lut);
   REQUIRE(!profileOf(src).supported);
   {

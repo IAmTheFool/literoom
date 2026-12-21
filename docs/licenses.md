@@ -74,8 +74,8 @@ Decided on 2026-12-18: **everything Literoom's author writes is MIT**, LiteUI in
 | Dependency | License | Verdict |
 |---|---|---|
 | LibRaw | LGPL-2.1 **or** CDDL-1.0 (your choice) | Conditions |
-| libtiff | libtiff license (BSD-style) | Clear |
-| libwebp | BSD-3-Clause + patent grant | Clear |
+| libtiff | libtiff license (BSD-style) | Clear. Used (always built in), notice in `licenses/libtiff-LICENSE.txt` |
+| libwebp | BSD-3-Clause + patent grant | Clear. Used (with libwebpmux, always built in), notice in `licenses/libwebp-LICENSE.txt` |
 | lensfun (library) | LGPL-3.0 | Conditions |
 | lensfun lens database | CC BY-SA 3.0 | Conditions |
 | SQLite | Public domain | Clear |

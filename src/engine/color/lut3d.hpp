@@ -321,7 +321,7 @@ inline void applyLutPixel(const LutPass &p, float &r, float &g, float &b)
 // The same for a picture that is NOT sRGB (`space.any()`): the LUT is made for sRGB, so it sees the pixel
 // converted to sRGB, and what it CHANGED is carried back to the picture's own space:
 //
-//   P     = toSrgb(pixel)                      (clipped to sRGB's gamut, decision D4)
+//   P     = toSrgb(pixel)                      (clipped to sRGB's gamut)
 //   L     = lerp(P, lut(P), amount)
 //   pixel += fromSrgb(L) - fromSrgb(P)
 //

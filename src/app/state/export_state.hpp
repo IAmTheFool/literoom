@@ -3,12 +3,15 @@
 #pragma once
 
 #include "engine/color/export_space.hpp" // color::ExportSpace
+#include "engine/io/image_formats.hpp"   // ExportFormat
 
 struct ExportState {
-  bool jpeg = true;      // the format the Export dialog offers first
-  bool png16 = false;    // PNG export writes 16 bits per channel (the pane's
-                         // "PNG  16-bit"); never set together with `jpeg`
+  // The format the Export dialog offers first (the pane's buttons): PNG 8 / 16
+  // bit, JPEG, TIFF 8 / 16 bit or WebP.
+  ExportFormat format = ExportFormat::Jpeg;
   int jpegQuality = 92;  // 1..100
+  int webpQuality = 85;  // 1..100 (lossy: picture quality; lossless: effort)
+  bool webpLossless = false; // WebP: exact pixels, bigger files
   bool keepMetadata = true; // carry the photo's EXIF + ICC profile into a JPEG
   bool removeGps = false;   // ...but without the GPS location (JPEG only;
                             // needs keepMetadata)

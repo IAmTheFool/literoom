@@ -537,7 +537,7 @@ namespace baseline
     {
       const fs::path outFile = outDir / (std::string(k.name) + ".jpg");
       ExportSettings s;
-      s.jpeg = true;
+      s.format = ExportFormat::Jpeg;
       s.quality = 92;
       s.resize = k.resize;
       s.longEdge = 2048;

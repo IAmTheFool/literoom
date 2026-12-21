@@ -270,7 +270,7 @@ public:
   // canvas painters read them.
   void computeHistogram() {
     UiState::Analysis &a = state_.ui.analysis;
-    // The picture in its own color space (decision D9), not the converted one that is on screen: the
+    // The picture in its own color space, not the converted one that is on screen: the
     // same numbers Auto Tone and the sliders work on. For an sRGB picture the two are the same image.
     const CanvasImage *img = showPreview(state_, workers_) ? state_.editor.chain.analysisPreview()
                                            : state_.editor.chain.analysisImage();

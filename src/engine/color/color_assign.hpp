@@ -2,8 +2,7 @@
 //
 // Photoshop calls this Assign Profile: the pixel numbers stay exactly as they
 // are, and only what they MEAN changes. It is for a file that says nothing, or
-// says the wrong thing, about its own color space (decision D6 in
-// docs/color-management.md). Saved in the sidecar of the picture itself, never in
+// says the wrong thing, about its own color space. Saved in the sidecar of the picture itself, never in
 // a virtual copy's, because it describes the file and not one set of edits.
 //
 // Pure values and functions. Nothing here converts a pixel.
@@ -62,7 +61,7 @@ namespace color
   // What the editor should take the pixels to be: the one answer display and export use.
   //   a choice           that space (no ICC bytes: the file's profile no longer applies)
   //   a readable file    what the file says
-  //   an unreadable one  sRGB (decision D2); origin and name stay, so the UI can say why
+  //   an unreadable one  sRGB; origin and name stay, so the UI can say why
   inline ColorProfile effectiveProfile(const ColorProfile &file, Assign a)
   {
     if (a != Assign::None)

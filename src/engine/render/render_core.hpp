@@ -184,12 +184,12 @@ inline void applyMaskToBlock(const MaskPass &mp, const MaskComposite &ev,
 //
 // `ot`: the output steps (color conversion, dither; see output_transform.hpp),
 // run on each block just before it is rounded. A default OutputTransform does
-// nothing, and the code path is then exactly the one without it (decision D3).
+// nothing, and the code path is then exactly the one without it.
 //
 // `analysisOut` (8-bit results only): when the output conversion changes pixels, the
 // block is also stored, rounded, just BEFORE the conversion and the dither, into a
 // second picture of the same size: the picture in its own (file) space, which is what the
-// histogram, scopes, clipping overlay and RGB readout measure (decision D9). It is left
+// histogram, scopes, clipping overlay and RGB readout measure. It is left
 // null when nothing converts, because then the result itself is that picture.
 template <class SrcImg, class OutImg>
 inline std::shared_ptr<OutImg>

@@ -2,7 +2,7 @@
 // Pure math on float levels, no file formats, no UI, no global state.
 //
 //   build(from, to)   makes a Transform: decode each channel with `from`'s curve, one 3x3 (from's
-//                     linear RGB -> XYZ D50 -> to's linear RGB), clip to 0..1 (decision D4: per-channel
+//                     linear RGB -> XYZ D50 -> to's linear RGB), clip to 0..1 (per-channel
 //                     clip, relative colorimetric), encode each channel with the inverse of `to`'s curve.
 //   Transform::apply  runs it on interleaved RGBA float levels (0..255, the pipeline's own numbers) in
 //                     place. Alpha is untouched; the result is always inside 0..255 (NaN -> 0).
@@ -18,7 +18,7 @@
 // Per channel that is two lerps and three square roots.
 //
 // Identity: the Transform says `identity` and apply() does nothing at all, so the render stays bit-exact
-// with today's (decision D3), when
+// with today's, when
 //   * both spaces classify as the same well-known space (color::classify: an sRGB profile, whatever
 //     rounding its maker used, to an sRGB target). The colorants of real sRGB profiles are printed to 4
 //     digits; the 1e-4 that leaves in the matrix's off-diagonal is up to half a level on a saturated

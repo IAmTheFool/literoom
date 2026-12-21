@@ -47,7 +47,7 @@ inline color::ColorProfile currentProfileOf(EditorState &e) {
 }
 
 // The open picture's conversion to the display. Never null; an identity for an sRGB picture on an sRGB
-// display (nothing changes for it, decision D3), and an identity with ok = false if the target can't be
+// display (nothing changes for it), and an identity with ok = false if the target can't be
 // converted to.
 inline std::shared_ptr<const cms::Transform> displayTransformOf(EditorState &e) {
   DisplayColorState &d = e.display;

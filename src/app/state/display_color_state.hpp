@@ -38,7 +38,7 @@ struct DisplayColorState {
   // (PictureChain::refreshImage).
   std::string notice;
   bool noticeIsError = false;
-  // Decision D5: off unless the user turns it on. Applies to the screen only.
+  // off unless the user turns it on. Applies to the screen only.
   bool dither = false;
 
   // Set by "Interpret as": the strip's thumbnail of the open picture is re-made when it is left

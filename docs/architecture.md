@@ -422,8 +422,9 @@ There are two ways in, built differently on purpose, but both are jobs for the e
 
 Rules both paths share:
 
+- **Format** is one enum, `ExportFormat` (`io/image_formats.hpp`): PNG, PNG 16-bit, JPEG, TIFF, TIFF 16-bit, WebP. See [Formats](#formats).
 - **JPEG** goes through one shared function, `saveJpegFile` (defined in `workers/export_worker.hpp`), that both paths reach through `exportRendered`. It encodes to memory, so the source photo's metadata can be spliced in before the file is written (`embedSourceMetadata`) and then written atomically. The **ICC profile always** comes along (the editor converts no pixels, so a Display P3 picture exported without its profile would look dull everywhere); the **EXIF block** only when Keep Metadata is on. The EXIF splice resets the orientation (the pixels are already upright), erases the embedded thumbnail and fixes the size fields. GPS is carried over unless Remove GPS is on, which only counts when Keep Metadata is on. XMP and IPTC (captions, copyright, develop settings kept in XMP) are **not** carried over, and neither is any EXIF into a PNG (a PNG gets the source's color tags instead, see [Color-space tags](#color-space-tags)). A JPEG side is limited to 65,500 px (`liteui_image::kJpegMaxSide`, tested with `jpegSizeOk`; the limit is checked on the *final* size, so turn on Resize or export PNG for larger).
-- **Names.** The batch writes `<stem>-edit.jpg` or `.png` into the chosen folder; the single export suggests the same name in its save dialog, writes exactly the file the user picked (`ExportSettings::targetFile`), and that file name decides the format. A virtual copy is exported from the real file behind it (`vcImageOf`) and its stem gets `-copy<n>`.
+- **Names.** The batch writes `<stem>-edit.jpg`, `.png`, `.tif` or `.webp` into the chosen folder; the single export suggests the same name in its save dialog, writes exactly the file the user picked (`ExportSettings::targetFile`), and that file name decides the format. A virtual copy is exported from the real file behind it (`vcImageOf`) and its stem gets `-copy<n>`.
 
 Rules that make the batch stricter than the editor:
 
@@ -433,6 +434,22 @@ Rules that make the batch stricter than the editor:
 - Cancelling drops what is queued and abandons the picture in flight. A picture that reached the encoder is finished; one already written stays written.
 
 The per-function details are in [headers.md](headers.md#export_renderhpp) and [headers.md](headers.md#export_workerhpp); the worker rules are in [threading.md](threading.md#the-export-worker-is-a-cancellable-fifo-of-whole-pipelines).
+
+## Formats
+
+PNG and JPEG are read and written by liteui. TIFF (libtiff, with zlib for Deflate) and WebP (libwebp with libwebpmux) are built into every build; there is no switch. `cmake/LiteroomCodecs.cmake` downloads and builds them, the way Catch2 is fetched, on every platform: the same source and the same pinned versions (zlib v1.3.1, libtiff v4.7.2, libwebp v1.5.0) on Windows and Linux, built static with their tools, tests and unused codecs off, and with the project's static MSVC runtime. Nothing has to be installed first, nothing extra goes in an installer or a `.deb` (the libraries are inside the program), and the first configure just takes a little longer. The repositories and tags are cache variables (`LITEROOM_LIBTIFF_GIT_URL`, `LITEROOM_LIBTIFF_GIT_TAG`, ...) for a mirror, and `-DFETCHCONTENT_SOURCE_DIR_LITEROOM_LIBTIFF=<folder>` (likewise `_LITEROOM_ZLIB`, `_LITEROOM_LIBWEBP`) builds from a local copy, offline.
+
+**One place decides.** `io/image_formats.hpp` recognizes a file by its first bytes, never by its name (a `.jpg` that is really a TIFF opens as a TIFF), and says which names the filmstrip, File > Open and the folder scan take (`io/readable_ext.hpp` holds `isReadableExt`, so `file_utils.hpp` can use it).
+
+**Reading** is a branch of `image_source.hpp`, like a 16-bit PNG was: `codec_tiff.hpp` and `codec_webp.hpp` return the picture, its orientation and its ICC profile, and `openUpright` turns it and widens it into the one `Image16` the editor works on. An 8-bit result is turned while it is still 8-bit (half the memory), a 16-bit TIFF keeps all its bits.
+
+- **TIFF.** 8 and 16 bits per sample, gray or RGB, with or without alpha, strips or tiles, interleaved or planar, any compression libtiff has, either byte order, BigTIFF. Associated (premultiplied) alpha becomes straight alpha. An extra channel of "unspecified" type is ignored, not read as transparency. Palette, CMYK, YCbCr and 1 to 4 bit files go through libtiff's RGBA reader at 8 bits. Floating point and 32-bit files are refused with a message (they need the linear pipeline of a later). Only the first page is read. A file that is cut off is refused, never shown with blank rows.
+- **WebP.** Lossy, lossless and lossy-with-alpha, as 8-bit RGBA. Animated files are refused. Orientation and the ICC profile are read from the RIFF container (`io/webp_riff.hpp`, no libwebp) so the filmstrip and Info pane stay cheap.
+- **Orientation** of a TIFF (its Orientation tag) and of a WebP (its EXIF chunk) is applied by `exifOrientationOf`, once, as the file is opened, exactly as for a JPEG. The **color profile** of both is read by `color_tag::profileOfFile`, so the Info pane, "Keep source" and the Interpret-as logic treat them like a tagged PNG or JPEG.
+
+**Writing.** `exportRendered` branches on `ExportFormat`. A TIFF is Deflate-compressed with the horizontal predictor, written upright (`Orientation = 1`), as plain RGB when every pixel is opaque (photo programs expect that) and as RGBA with straight alpha otherwise; a picture near 4 GiB raw is written as BigTIFF. A WebP is lossy (Quality) or lossless (exact pixels, alpha colors kept), without an alpha plane when the picture is opaque; its sides are at most 16383 px and the export says so in words. Both are encoded into memory and written atomically, like the JPEG. **The color profile is carried into both**: a synthesized one for a chosen export space, else the source's own bytes (`color_tag::profileBytesForContainer`), so a Display P3 picture is not exported as a dull sRGB one. **EXIF is not carried** into TIFF or WebP yet (only into JPEG); the Export pane says so.
+
+The fixtures that pin all of this are the files in `tests/fixtures/generated`, compared with the master picture itself (`tests/fixture_master.hpp`): see [testing.md](testing.md).
 
 ## Color-space tags
 

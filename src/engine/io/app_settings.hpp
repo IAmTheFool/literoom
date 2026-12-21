@@ -7,8 +7,8 @@
 //
 //   { "version": 1, "display": { "source": "srgb" | "auto" | "file", "profile": "<path of an .icc file>" } }
 //
-// Reading is forgiving, like the sidecar: a missing file or key is the default, which is Automatic (decision
-// D12: the system's own report of the monitor, used only when it is safe to, see display_profile.hpp). An
+// Reading is forgiving, like the sidecar: a missing file or key is the default, which is Automatic
+// the system's own report of the monitor, used only when it is safe to, see display_profile.hpp. An
 // unknown source name is sRGB (only what we wrote is believed, and sRGB is always safe). A "file" source with no
 // path is the default. Only a file that exists and cannot be read or parsed is reported. Writing is atomic
 // (file_utils.hpp). Pure: no UI, no threads.

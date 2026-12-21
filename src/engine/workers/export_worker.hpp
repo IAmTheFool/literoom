@@ -52,7 +52,10 @@
 #include "engine/edit/adjustment_set.hpp"
 #include "engine/io/color_tag.hpp"
 #include "engine/io/file_utils.hpp"
+#include "engine/io/codec_tiff.hpp"
+#include "engine/io/codec_webp.hpp"
 #include "engine/io/image_codec16.hpp"
+#include "engine/io/image_formats.hpp" // ExportFormat
 #include "engine/io/image_meta.hpp"
 #include "engine/io/image_source.hpp"
 #include "engine/io/lut_library.hpp"
@@ -121,10 +124,12 @@ inline bool saveJpegFile(const std::string &path, const CanvasImage &img,
 
 // What one batch writes. A copy of the Export pane's settings plus the folder.
 struct ExportSettings {
-  bool jpeg = true;
-  bool png16 = false; // PNG only (ignored for JPEG): write 16 bits per channel
-                      // instead of 8
-  int quality = 92;
+  // PNG (8 / 16 bit), JPEG, TIFF (8 / 16 bit) or WebP; see image_formats.hpp.
+  ExportFormat format = ExportFormat::Jpeg;
+  int quality = 92; // JPEG quality, or the WebP quality (lossy) / effort (lossless)
+  bool webpLossless = false; // WebP only
+  // EXIF carrying (keepMetadata / removeGps) is JPEG only; the color profile is
+  // carried into every format.
   bool keepMetadata = true;
   bool removeGps = false;
   bool resize = false;
@@ -310,7 +315,8 @@ exportRendered(const std::string &path, ExportInMemory mem,
   if (!mem.original)
     return fail("no picture to export");
   const std::string real = vcImageOf(path);
-  const bool want16 = !s.jpeg && s.png16;
+  const ExportFormat fmt = s.format;
+  const bool want16 = image_formats::exportIs16(fmt);
 
   // What the picture is, and what this export makes of it.
   // A file that is gone or unreadable is untagged, which is today's behavior.
@@ -337,9 +343,14 @@ exportRendered(const std::string &path, ExportInMemory mem,
   o.fullHeight = px.height();
   const Dims size =
       fitLongEdge(px.width(), px.height(), s.resize ? s.longEdge : 0);
-  if (s.jpeg && !liteui_image::jpegSizeOk(static_cast<uint32_t>(size.w),
-                                          static_cast<uint32_t>(size.h)))
-    return fail("too large for JPEG (turn on Resize, or export as PNG)");
+  if (fmt == ExportFormat::Jpeg &&
+      !liteui_image::jpegSizeOk(static_cast<uint32_t>(size.w),
+                                static_cast<uint32_t>(size.h)))
+    return fail("too large for JPEG (turn on Resize, or export as PNG or TIFF)");
+  if (fmt == ExportFormat::WebP &&
+      !webp_codec::sizeOk(static_cast<uint32_t>(size.w),
+                          static_cast<uint32_t>(size.h)))
+    return fail("too large for WebP (at most 16383 pixels per side; turn on Resize)");
   px.resizeToLongEdge(s.resize
                           ? s.longEdge
                           : 0); // < 1 or already small enough: nothing changes
@@ -350,13 +361,14 @@ exportRendered(const std::string &path, ExportInMemory mem,
       !s.targetFile.empty()
           ? s.targetFile // the single export: the user already chose the name
           : exportTargetPath(s.folder, exportStemOf(path),
-                             s.jpeg ? "jpg" : "png", s.overwrite, used);
+                             image_formats::exportExtension(fmt), s.overwrite, used);
   if (target.empty())
     return fail("no free file name in the folder");
   std::string err;
   bool wrote = false;
   std::vector<uint8_t> jpegIcc; // the profile a JPEG gets in place of its source's, if any
-  if (s.jpeg) {
+  std::vector<uint8_t> containerIcc; // the profile a TIFF / WebP is written with, if any
+  if (fmt == ExportFormat::Jpeg) {
     if (plan.embed != color::Known::Other)
       jpegIcc = icc_write::synthesize(plan.embed);
     else if (plan.carrySource && !isJpegPath(real))
@@ -364,6 +376,25 @@ exportRendered(const std::string &path, ExportInMemory mem,
     wrote = saveJpegFile(target, *px.img8, s.quality, s.keepMetadata,
                          s.removeGps && s.keepMetadata, real, &err,
                          jpegIcc.empty() ? nullptr : &jpegIcc);
+  } else if (image_formats::isTiffFormat(fmt) || image_formats::isWebpFormat(fmt)) {
+    // TIFF and WebP carry the color profile inside the file (there are no PNG chunks to splice in
+    // afterwards): a space of our choosing is synthesized, else the source's own profile travels.
+    if (plan.embed != color::Known::Other)
+      containerIcc = icc_write::synthesize(plan.embed);
+    else if (plan.carrySource)
+      containerIcc = color_tag::profileBytesForContainer(fileProfile);
+    if (fmt == ExportFormat::Tiff16)
+      wrote = tiff_codec::encode(target, *px.img16, containerIcc, &err);
+    else if (fmt == ExportFormat::Tiff8)
+      wrote = tiff_codec::encode(target, *px.img8, containerIcc, &err);
+    else {
+      webp_codec::EncodeOptions wo;
+      wo.lossless = s.webpLossless;
+      // Lossless: the quality is how hard the encoder works, which the pane does not offer (60 is
+      // a good size for the time: a 24 MP picture takes about 5 s, 100 would take minutes).
+      wo.quality = s.webpLossless ? 60 : s.quality;
+      wrote = webp_codec::encode(target, *px.img8, wo, containerIcc, &err);
+    }
   } else {
     // 8 or 16 bits per channel: the buffer's format says which.
     const std::optional<ImageBuffer> buf =
@@ -375,7 +406,19 @@ exportRendered(const std::string &path, ExportInMemory mem,
   }
   if (!wrote)
     return fail(err.empty() ? "couldn't write " + baseName(target) : err);
-  if (!s.jpeg) {
+  if (image_formats::isTiffFormat(fmt) || image_formats::isWebpFormat(fmt)) {
+    // The profile went in with the file (above). The status line says what it is.
+    if (plan.embed != color::Known::Other) {
+      if (!containerIcc.empty())
+        o.note = exportColorNote(plan);
+    } else if (plan.carrySource) {
+      if (!containerIcc.empty())
+        o.note = " [" + color_tag::colorTagOf(real).text + " kept]";
+      else if (!color_tag::colorTagOf(real).srgb)
+        o.note = std::string(" (color profile not carried into ") +
+                 (image_formats::isTiffFormat(fmt) ? "TIFF)" : "WebP)");
+    }
+  } else if (fmt != ExportFormat::Jpeg) {
     // The encoder's own color chunks go first (Windows' WIC writes some), so the tags below are the
     // only ones the file carries; nothing is ever invented.
     color_tag::dropEncoderColor(target);
@@ -631,7 +674,7 @@ private:
       o.error = "ran out of memory";
       if (!s.resize)
         o.error += " (try turning on Resize";
-      if (!s.jpeg && s.png16)
+      if (image_formats::exportIs16(s.format))
         o.error += s.resize ? " (try exporting as 8-bit)"
                             : ", or export as 8-bit)";
       else if (!s.resize)

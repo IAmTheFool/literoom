@@ -42,18 +42,22 @@ inline View buildExportPane(App &app) {
   exportHint.style.width = Size::full();
   exportPane.addChild(std::move(exportHint));
 
-  exportPane.addChild(sidebarButton(
-      "PNG  (lossless)",
-      [&app] { app.controller.exporter.setFormat(ExportController::Format::Png); },
-      [&app] { return !app.state.exportCfg.jpeg && !app.state.exportCfg.png16; }));
-  exportPane.addChild(sidebarButton(
-      "PNG  16-bit",
-      [&app] { app.controller.exporter.setFormat(ExportController::Format::Png16); },
-      [&app] { return !app.state.exportCfg.jpeg && app.state.exportCfg.png16; }));
-  exportPane.addChild(sidebarButton(
-      "JPEG",
-      [&app] { app.controller.exporter.setFormat(ExportController::Format::Jpeg); },
-      [&app] { return app.state.exportCfg.jpeg; }));
+  // One button per export format.
+  struct FormatButton {
+    ExportFormat format;
+    const char *label;
+  };
+  for (const FormatButton &b : {FormatButton{ExportFormat::Png, "PNG  (lossless)"},
+                                FormatButton{ExportFormat::Png16, "PNG  16-bit"},
+                                FormatButton{ExportFormat::Jpeg, "JPEG"},
+                                FormatButton{ExportFormat::Tiff8, "TIFF"},
+                                FormatButton{ExportFormat::Tiff16, "TIFF  16-bit"},
+                                FormatButton{ExportFormat::WebP, "WebP"}}) {
+    const ExportFormat f = b.format;
+    exportPane.addChild(sidebarButton(
+        b.label, [&app, f] { app.controller.exporter.setFormat(f); },
+        [&app, f] { return app.controller.exporter.format() == f; }));
+  }
 
   Text png16Hint;
   png16Hint.label = std::function<std::string()>([]() -> std::string {
@@ -64,32 +68,83 @@ inline View buildExportPane(App &app) {
   png16Hint.color = kColorTextMuted;
   png16Hint.style.margin = EdgeInsets{4, 0, 0, 0};
   png16Hint.style.display = std::function<Display()>([&app] {
-    return !app.state.exportCfg.jpeg && app.state.exportCfg.png16 ? Display::Flex
-                                                          : Display::None;
+    return image_formats::exportIs16(app.controller.exporter.format()) ? Display::Flex
+                                                                       : Display::None;
   });
   exportPane.addChild(std::move(png16Hint));
 
-  View jpegOptions;
-  jpegOptions.style.width = Size::full();
-  jpegOptions.style.direction = FlexDirection::Column;
-  jpegOptions.style.gap = 6.0f;
-  jpegOptions.style.margin = EdgeInsets{6, 0, 0, 0};
-  jpegOptions.style.display = std::function<Display()>(
-      [&app] { return app.state.exportCfg.jpeg ? Display::Flex : Display::None; });
+  // TIFF and WebP: what travels with the picture.
+  Text containerHint;
+  containerHint.label = std::function<std::string()>([]() -> std::string {
+    return "The color profile is written into the file. EXIF (camera data, "
+           "location) is not carried into TIFF and WebP yet; use JPEG for that.";
+  });
+  containerHint.fontSize = 11.0f;
+  containerHint.color = kColorTextMuted;
+  containerHint.style.margin = EdgeInsets{4, 0, 0, 0};
+  containerHint.style.display = std::function<Display()>([&app] {
+    const ExportFormat f = app.controller.exporter.format();
+    return image_formats::isTiffFormat(f) || image_formats::isWebpFormat(f)
+               ? Display::Flex
+               : Display::None;
+  });
+  exportPane.addChild(std::move(containerHint));
 
+  // WebP: lossless or lossy.
+  View webpOptions;
+  webpOptions.style.width = Size::full();
+  webpOptions.style.direction = FlexDirection::Column;
+  webpOptions.style.gap = 6.0f;
+  webpOptions.style.margin = EdgeInsets{6, 0, 0, 0};
+  webpOptions.style.display = std::function<Display()>([&app] {
+    return app.controller.exporter.format() == ExportFormat::WebP ? Display::Flex
+                                                                  : Display::None;
+  });
+  webpOptions.addChild(sidebarButton(
+      "Lossless (exact pixels, bigger file)",
+      [&app] {
+        app.controller.exporter.setWebpLossless(!app.state.exportCfg.webpLossless);
+      },
+      [&app] { return app.state.exportCfg.webpLossless; }));
+  exportPane.addChild(std::move(webpOptions));
+
+  // The Quality slider: JPEG, and lossy WebP.
+  View qualityOptions;
+  qualityOptions.style.width = Size::full();
+  qualityOptions.style.direction = FlexDirection::Column;
+  qualityOptions.style.gap = 6.0f;
+  qualityOptions.style.margin = EdgeInsets{6, 0, 0, 0};
+  qualityOptions.style.display = std::function<Display()>([&app] {
+    const ExportFormat f = app.controller.exporter.format();
+    const bool lossy = f == ExportFormat::Jpeg ||
+                       (f == ExportFormat::WebP && !app.state.exportCfg.webpLossless);
+    return lossy ? Display::Flex : Display::None;
+  });
   SliderSpec qualitySlider;
   qualitySlider.name = "Quality";
   qualitySlider.lo = 1.0f;
   qualitySlider.hi = 100.0f;
   qualitySlider.get = [&app] {
-    return static_cast<float>(app.state.exportCfg.jpegQuality);
+    return static_cast<float>(app.controller.exporter.quality());
   };
-  qualitySlider.set = [&app](float v) { app.controller.exporter.setJpegQuality(v); };
+  qualitySlider.set = [&app](float v) { app.controller.exporter.setQuality(v); };
   qualitySlider.format = [](float v) {
     return std::to_string(static_cast<int>(std::lround(v)));
   };
   qualitySlider.affectsPixels = false; // a setting, not an edit: no re-render
-  jpegOptions.addChild(buildSliderRow(app, qualitySlider));
+  qualityOptions.addChild(buildSliderRow(app, qualitySlider));
+  exportPane.addChild(std::move(qualityOptions));
+
+  // JPEG only: the EXIF block.
+  View jpegOptions;
+  jpegOptions.style.width = Size::full();
+  jpegOptions.style.direction = FlexDirection::Column;
+  jpegOptions.style.gap = 6.0f;
+  jpegOptions.style.margin = EdgeInsets{6, 0, 0, 0};
+  jpegOptions.style.display = std::function<Display()>([&app] {
+    return app.controller.exporter.format() == ExportFormat::Jpeg ? Display::Flex
+                                                                  : Display::None;
+  });
 
   jpegOptions.addChild(sidebarButton(
       "Keep EXIF & color profile",
@@ -103,7 +158,7 @@ inline View buildExportPane(App &app) {
       false, [&app] { return app.state.exportCfg.keepMetadata; }));
   exportPane.addChild(std::move(jpegOptions));
 
-  // Color space applies to both formats too. Keep source is today's behavior (nothing
+  // Color space applies to every format. Keep source is today's behavior (nothing
   // converted, the source's own profile travels with the picture); a space converts the
   // colors into it and embeds its profile.
   View colorOptions;
@@ -137,7 +192,7 @@ inline View buildExportPane(App &app) {
   colorOptions.addChild(std::move(colorHint));
   exportPane.addChild(std::move(colorOptions));
 
-  // Resize applies to both formats, so it sits outside the JPEG-only options.
+  // Resize applies to every format, so it sits outside the JPEG-only options.
   View resizeOptions;
   resizeOptions.style.width = Size::full();
   resizeOptions.style.direction = FlexDirection::Column;

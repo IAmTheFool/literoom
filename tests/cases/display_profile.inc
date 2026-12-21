@@ -1,7 +1,7 @@
 // cases/display_profile.inc - included from literoom_test.cpp: no main(), no check.hpp, no
 // #define LITEUI_IMPLEMENTATION. Helpers and TEST_CASEs live in namespace display_profile_cases.
 //
-// engine/io/display_profile.hpp: an ICC profile as the monitor's color space (decision D10: matrix / TRC RGB only),
+// engine/io/display_profile.hpp: an ICC profile as the monitor's color space (matrix / TRC RGB only),
 // and the rule that decides which space the screen is shown in (D9: never convert to the monitor if the system
 // already does). The profiles come from tests/icc_fixture.hpp, which does not share code with the reader.
 

@@ -2,7 +2,7 @@
 // the conversion from the picture's color space to the display's, and the
 // optional dither before the 8-bit rounding.
 //
-//   OutputTransform   the argument renderToDisplay / renderToImage16 take (decision D3: an argument,
+//   OutputTransform   the argument renderToDisplay / renderToImage16 take (an argument,
 //                     never global state). Default-constructed it does nothing at all, so the render is
 //                     today's exact code path: the golden render test runs this way.
 //   applyOutput       the two steps on one block of float levels, just before levelsToSamples.

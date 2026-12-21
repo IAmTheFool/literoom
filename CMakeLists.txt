@@ -42,6 +42,12 @@ endif()
 add_subdirectory(third_party/liteui)     # provides liteui::liteui
 find_package(Threads REQUIRED)           # engine/workers/*.hpp use std::jthread
 
+# ---- Picture formats (engine/io/codec_tiff.hpp, codec_webp.hpp) ----
+# Every build reads and writes TIFF and WebP. Nothing has to be installed first: cmake/LiteroomCodecs.cmake
+# downloads and builds libtiff (with zlib) and libwebp like Catch2, on every platform, and defines the
+# interface target literoom_codecs that every target below links.
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomCodecs.cmake)
+
 # ------------------------------------------------------------------------
 # Application
 # ------------------------------------------------------------------------
@@ -55,7 +61,7 @@ file(GLOB_RECURSE LITEROOM_HEADERS CONFIGURE_DEPENDS ${LITEROOM_SRC}/*.hpp)
 
 add_executable(literoom ${LITEROOM_SRC}/main.cpp ${LITEROOM_HEADERS})
 target_include_directories(literoom PRIVATE ${LITEROOM_SRC})
-target_link_libraries(literoom PRIVATE liteui::liteui Threads::Threads)
+target_link_libraries(literoom PRIVATE liteui::liteui Threads::Threads literoom_codecs)
 
 # Windows: embed the icon (Explorer, taskbar, Alt-Tab) via the resource file.
 # OBJECT_DEPENDS makes a changed .ico trigger a rebuild of the resource.
@@ -244,7 +250,7 @@ endforeach()
 add_library(header_check OBJECT EXCLUDE_FROM_ALL ${_hc_srcs})
 target_include_directories(header_check PRIVATE ${LITEROOM_SRC})
 target_compile_features(header_check PRIVATE cxx_std_23)
-target_link_libraries(header_check PRIVATE liteui::liteui Threads::Threads)
+target_link_libraries(header_check PRIVATE liteui::liteui Threads::Threads literoom_codecs)
 if(MSVC)
     target_compile_options(header_check PRIVATE /utf-8 /bigobj)
 endif()
@@ -342,7 +348,10 @@ if(LITEROOM_TESTS)
                                                      ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_features(literoom_test PRIVATE cxx_std_23)
     # literoom_test.cpp defines LITEUI_IMPLEMENTATION once for all cases.
-    target_link_libraries(literoom_test PRIVATE Catch2::Catch2WithMain liteui::liteui Threads::Threads)
+    target_link_libraries(literoom_test PRIVATE Catch2::Catch2WithMain liteui::liteui Threads::Threads literoom_codecs)
+    # The fixtures the TIFF / WebP cases decode (tests/fixtures/README.md).
+    target_compile_definitions(literoom_test PRIVATE
+        LITEROOM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/generated")
     if(MSVC)
         target_compile_options(literoom_test PRIVATE /utf-8 /bigobj)
     endif()
@@ -378,7 +387,7 @@ if(LITEROOM_TESTS)
     target_include_directories(literoom_controller_test PRIVATE ${LITEROOM_SRC}
                                                                 ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_features(literoom_controller_test PRIVATE cxx_std_23)
-    target_link_libraries(literoom_controller_test PRIVATE Catch2::Catch2WithMain liteui::liteui Threads::Threads)
+    target_link_libraries(literoom_controller_test PRIVATE Catch2::Catch2WithMain liteui::liteui Threads::Threads literoom_codecs)
     if(MSVC)
         target_compile_options(literoom_controller_test PRIVATE /utf-8 /bigobj)
     endif()
@@ -408,7 +417,7 @@ if(LITEROOM_TESTS)
     add_executable(literoom_golden_render_test tests/golden_render_test.cpp)
     target_include_directories(literoom_golden_render_test PRIVATE ${LITEROOM_SRC})
     target_compile_features(literoom_golden_render_test PRIVATE cxx_std_23)
-    target_link_libraries(literoom_golden_render_test PRIVATE liteui::liteui Threads::Threads)
+    target_link_libraries(literoom_golden_render_test PRIVATE liteui::liteui Threads::Threads literoom_codecs)
     if(MSVC)
         target_compile_options(literoom_golden_render_test PRIVATE /utf-8 /bigobj)
     endif()
@@ -434,7 +443,7 @@ if(LITEROOM_TESTS)
     add_executable(literoom_baseline_24mp tests/baseline_24mp_test.cpp)
     target_include_directories(literoom_baseline_24mp PRIVATE ${LITEROOM_SRC} tests)
     target_compile_features(literoom_baseline_24mp PRIVATE cxx_std_23)
-    target_link_libraries(literoom_baseline_24mp PRIVATE liteui::liteui Threads::Threads)
+    target_link_libraries(literoom_baseline_24mp PRIVATE liteui::liteui Threads::Threads literoom_codecs)
     if(MSVC)
         target_compile_options(literoom_baseline_24mp PRIVATE /utf-8 /bigobj)
     endif()
@@ -463,7 +472,7 @@ if(LITEROOM_TESTS)
     target_include_directories(literoom_lut_pane_test PRIVATE ${LITEROOM_SRC}
                                                               ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     target_compile_features(literoom_lut_pane_test PRIVATE cxx_std_23)
-    target_link_libraries(literoom_lut_pane_test PRIVATE liteui::liteui Threads::Threads)
+    target_link_libraries(literoom_lut_pane_test PRIVATE liteui::liteui Threads::Threads literoom_codecs)
     if(MSVC)
         target_compile_options(literoom_lut_pane_test PRIVATE /utf-8 /bigobj)
     endif()
@@ -494,7 +503,7 @@ if(LITEROOM_TESTS)
         target_include_directories(literoom_odr_test PRIVATE ${LITEROOM_SRC}
                                                              ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_compile_features(literoom_odr_test PRIVATE cxx_std_23)
-        target_link_libraries(literoom_odr_test PRIVATE liteui::liteui Threads::Threads)
+        target_link_libraries(literoom_odr_test PRIVATE liteui::liteui Threads::Threads literoom_codecs)
         if(MSVC)
             target_compile_options(literoom_odr_test PRIVATE /utf-8 /bigobj)
         endif()

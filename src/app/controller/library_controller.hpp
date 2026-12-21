@@ -25,6 +25,7 @@
 #include "app/state/state.hpp" // State
 #include "app/services/sync_busy.hpp"   // syncBusy
 #include "app/services/workers.hpp"     // Workers (.thumb, .decode)
+#include "engine/io/image_formats.hpp" // openDialogPattern, isReadablePath
 #include "engine/io/file_utils.hpp"   // baseName, fsPath, u8ToString, filmLower,
                                // fileExtLower, naturalLess
 #include "engine/io/photo_meta.hpp"   // PhotoMeta, PhotoFlag, MetaFilter
@@ -236,7 +237,7 @@ public:
     if (!dir)
       return; // user cancelled
     if (!adoptFolder(*dir)) {
-      ui_.setStatus("No JPEG or PNG pictures in " + baseName(*dir), true);
+      ui_.setStatus("No " + image_formats::readableFormatsText() + " pictures in " + baseName(*dir), true);
       return;
     }
     queueThumbs();
@@ -250,7 +251,7 @@ public:
       return;
     auto paths = dialogs_.openFiles(
         "Open Images",
-        {{"Images", "*.png;*.jpg;*.jpeg"}, {"All Files", "*.*"}});
+        {{"Images", image_formats::openDialogPattern()}, {"All Files", "*.*"}});
     if (paths.empty())
       return; // user cancelled
 
@@ -258,13 +259,11 @@ public:
       // The dialog also offers "All Files": keep only pictures we can show.
       paths.erase(std::remove_if(paths.begin(), paths.end(),
                                  [](const std::string &p) {
-                                   const std::string e = fileExtLower(p);
-                                   return e != "jpg" && e != "jpeg" &&
-                                          e != "png";
+                                   return !image_formats::isReadablePath(p);
                                  }),
                   paths.end());
       if (paths.empty()) {
-        ui_.setStatus("No JPEG or PNG pictures selected", true);
+        ui_.setStatus("No " + image_formats::readableFormatsText() + " pictures selected", true);
         return;
       }
       std::sort(paths.begin(), paths.end(),

@@ -57,7 +57,7 @@ struct ChainState {
   // `image` in the picture's own color space, before the conversion to the display. Only set when
   // that conversion changes pixels (a Display P3 picture on an sRGB screen); otherwise null, and
   // `image` is itself the picture in its own space. The histogram, scopes, clipping overlay and the
-  // RGB readout measure THIS (decision D9: analysis in the editing space, like Auto Tone and the
+  // RGB readout measure THIS (analysis in the editing space, like Auto Tone and the
   // sliders). Read it through analysisImage(), which also guards against a stale copy.
   std::shared_ptr<CanvasImage> analysis;
   std::weak_ptr<CanvasImage> analysisOf; // the `image` it was made with

@@ -21,6 +21,7 @@
 #include "engine/io/color_tag.hpp"        // color_tag::colorTagOf, carryColorToPng,
                                    // dropEncoderColor
 #include "engine/io/file_utils.hpp"       // baseName, fileExtLower, isJpegPath
+#include "engine/io/image_formats.hpp"   // ExportFormat, exportFormatForPath
 #include "app/constants/layout.hpp"           // kExportLongEdgeMin / Max / Step
 #include "engine/workers/export_worker.hpp" // ExportSettings, ExportOutcome,
                                      // exportStemOf, saveJpegFile
@@ -36,19 +37,20 @@ public:
         dialogs_(dialogs) {}
 
   // ---------------- Format ----------------
-  // The pane's three buttons. State keeps this as two bools (`jpeg`, `png16`)
-  // that must never both be true; the enum hides that rule from the UI.
-  enum class Format { Png, Png16, Jpeg };
+  // The pane's buttons: PNG (8 / 16 bit), JPEG, TIFF (8 / 16 bit), WebP. The
+  // enum is image_formats.hpp's ExportFormat.
+  using Format = ExportFormat;
 
-  Format format() const {
-    const ExportState &c = state_.exportCfg;
-    return c.jpeg ? Format::Jpeg : (c.png16 ? Format::Png16 : Format::Png);
-  }
+  Format format() const { return state_.exportCfg.format; }
 
-  void setFormat(Format f) {
-    state_.exportCfg.jpeg = (f == Format::Jpeg);
-    state_.exportCfg.png16 = (f == Format::Png16);
+  void setFormat(Format f) { state_.exportCfg.format = f; }
+
+  // The Quality slider of the current format (JPEG or WebP lossy).
+  int quality() const {
+    return state_.exportCfg.format == Format::WebP ? state_.exportCfg.webpQuality
+                                                   : state_.exportCfg.jpegQuality;
   }
+  void setWebpLossless(bool on) { state_.exportCfg.webpLossless = on; }
 
   // ---------------- Settings ----------------
   // These are settings, not edits: no undo step, no re-render, the picture is
@@ -59,6 +61,18 @@ public:
     state_.exportCfg.jpegQuality =
         std::clamp(static_cast<int>(std::lround(v)), kJpegQualityMin,
                    kJpegQualityMax);
+  }
+  void setWebpQuality(float v) {
+    state_.exportCfg.webpQuality =
+        std::clamp(static_cast<int>(std::lround(v)), kJpegQualityMin,
+                   kJpegQualityMax);
+  }
+  // The Quality slider: the one of the chosen format.
+  void setQuality(float v) {
+    if (state_.exportCfg.format == Format::WebP)
+      setWebpQuality(v);
+    else
+      setJpegQuality(v);
   }
 
   void toggleKeepMetadata() {
@@ -126,7 +140,7 @@ public:
   struct Run {
     bool active = false;
     bool single = false; // the open picture's export (one picture, one file)
-    bool png16 = false;  // single only: written as 16-bit PNG
+    bool is16 = false;   // single only: written at 16 bits per channel (PNG or TIFF)
     size_t total = 0, ok = 0, bad = 0, cancelled = 0, shown = 0;
     std::string firstErr, folder;
     color::ExportSpace space = color::ExportSpace::KeepSource; // batch: what was asked for
@@ -257,29 +271,41 @@ public:
     // uses.)
     const std::string stem = exportStemOf(e.imagePath);
 
-    const bool wantJpeg = state_.exportCfg.jpeg;
-    auto path =
-        wantJpeg
-            ? dialogs_.saveFile(
-                  "Export as JPEG", stem + "-edit.jpg",
-                  {{"JPEG Image", "*.jpg;*.jpeg"}, {"PNG Image", "*.png"}},
-                  "jpg")
-            : dialogs_.saveFile(
-                  state_.exportCfg.png16 ? "Export as PNG (16-bit)"
-                                        : "Export as PNG",
-                  stem + "-edit.png",
-                  {{"PNG Image", "*.png"}, {"JPEG Image", "*.jpg;*.jpeg"}},
-                  "png");
+    // The dialog offers the pane's format first, then the others.
+    const ExportFormat paneFormat = state_.exportCfg.format;
+    std::vector<FileFilter> filters;
+    auto addFilter = [&](ExportFormat f) {
+      const char *name = image_formats::isJpegFormat(f)   ? "JPEG Image"
+                         : image_formats::isPngFormat(f)  ? "PNG Image"
+                         : image_formats::isTiffFormat(f) ? "TIFF Image"
+                                                          : "WebP Image";
+      const std::string pattern = image_formats::isJpegFormat(f)   ? "*.jpg;*.jpeg"
+                                  : image_formats::isPngFormat(f)  ? "*.png"
+                                  : image_formats::isTiffFormat(f) ? "*.tif;*.tiff"
+                                                                   : "*.webp";
+      for (const FileFilter &have : filters)
+        if (have.pattern == pattern)
+          return;
+      filters.push_back({name, pattern});
+    };
+    addFilter(paneFormat);
+    for (ExportFormat f : {ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Tiff8, ExportFormat::WebP})
+      addFilter(f);
+    auto path = dialogs_.saveFile(
+        std::string("Export as ") + image_formats::exportName(paneFormat),
+        stem + "-edit." + image_formats::exportExtension(paneFormat), filters,
+        image_formats::exportExtension(paneFormat));
     if (!path)
       return; // user cancelled
 
+    // The file name decides the format; no usable extension: use the pane's
+    // format and name the file for it.
     std::string out = *path;
-    bool jpeg = isJpegPath(out);
-    if (!jpeg && fileExtLower(out) != "png") { // no usable extension: use the
-                                               // pane's format and name the
-                                               // file for it
-      jpeg = wantJpeg;
-      out += jpeg ? ".jpg" : ".png";
+    bool known = false;
+    ExportFormat chosen = image_formats::exportFormatForPath(out, paneFormat, &known);
+    if (!known) {
+      chosen = paneFormat;
+      out += std::string(".") + image_formats::exportExtension(chosen);
     }
 
     // The dialog took time: the picture may have been closed meanwhile.
@@ -288,10 +314,12 @@ public:
       return;
     }
 
-    // The file name decides the format; 16 bits only means something for PNG.
+    // The file name decides the format (the pane's choice only decides the bit
+    // depth inside a family: a .tif is 16-bit when the pane says TIFF 16-bit).
     ExportSettings s = makeSettings(std::string());
-    s.jpeg = jpeg;
-    s.png16 = !jpeg && state_.exportCfg.png16;
+    s.format = chosen;
+    s.quality = chosen == ExportFormat::WebP ? state_.exportCfg.webpQuality
+                                             : state_.exportCfg.jpegQuality;
     s.targetFile = out;
     // The LUT's table comes from the resolve worker, never from the file here. If the
     // picture uses a LUT that is still loading, exporting now would leave its look out
@@ -307,7 +335,7 @@ public:
                                   e.adjust.expand(), e.adjust.crop()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
     mem.assign = e.photo.assign; // the live choice: it may not be on disk yet
-    const bool png16 = s.png16;
+    const bool is16 = image_formats::exportIs16(s.format);
     if (!workers_.exporter.startPicture(e.imagePath, std::move(mem),
                                         std::move(s))) {
       ui_.setStatus("Export failed: couldn't start it", true);
@@ -316,7 +344,7 @@ public:
     run_ = Run{};
     run_.active = true;
     run_.single = true;
-    run_.png16 = png16;
+    run_.is16 = is16;
     run_.total = 1;
     run_.folder = out;
     ui_.setStatus("Exporting " + baseName(out) + "...", false);
@@ -346,7 +374,7 @@ private:
     if (o.ok) {
       const bool resized = o.width != o.fullWidth || o.height != o.fullHeight;
       ui_.setStatus("Exported " + baseName(o.outFile) +
-                    std::string(run_.png16 ? " [16-bit]" : "") + o.note +
+                    std::string(run_.is16 ? " [16-bit]" : "") + o.note +
                     (resized ? " (" + std::to_string(o.width) + " × " +
                                    std::to_string(o.height) + ")"
                              : std::string()),
@@ -368,13 +396,13 @@ private:
   }
 
   // The pane's settings as the worker wants them. `removeGps` only counts
-  // together with `keepMetadata`, and `png16` only for PNG.
+  // together with `keepMetadata`.
   ExportSettings makeSettings(const std::string &folder) const {
     const ExportState &c = state_.exportCfg;
     ExportSettings s;
-    s.jpeg = c.jpeg;
-    s.png16 = !c.jpeg && c.png16;
-    s.quality = c.jpegQuality;
+    s.format = c.format;
+    s.quality = c.format == ExportFormat::WebP ? c.webpQuality : c.jpegQuality;
+    s.webpLossless = c.webpLossless;
     s.keepMetadata = c.keepMetadata;
     s.removeGps = c.removeGps && c.keepMetadata;
     s.resize = c.resize;

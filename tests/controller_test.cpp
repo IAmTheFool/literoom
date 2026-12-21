@@ -28,4 +28,5 @@
 #include "controller/photo.inc"
 #include "controller/chain.inc"
 #include "controller/color.inc"
+#include "controller/formats.inc"
 #include "controller/display.inc"

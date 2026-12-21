@@ -16,6 +16,8 @@
 #include <system_error>
 #include <vector>
 
+#include "engine/io/readable_ext.hpp" // image_formats::isReadableExt
+
 // ---------------- Paths ----------------
 inline std::filesystem::path fsPath(const std::string &utf8)
 {
@@ -176,7 +178,7 @@ inline bool writeFileAtomic(const std::string &path,
 }
 
 // ---------------- Folder listing ----------------
-// The JPEG / PNG files (by extension, ignoring case) that lie directly in
+// The picture files (by extension, ignoring case: JPEG and PNG, plus the TIFF and WebP this build has, see readable_ext.hpp) that lie directly in
 // `folder`, as file names (UTF-8, no directory part) in natural order. Names
 // that compare equal in natural order (a.jpg / A.jpg) are ordered by plain
 // comparison, so the result never depends on the directory's own order.
@@ -199,8 +201,7 @@ inline std::vector<std::string> listImageFiles(const std::string &folder,
     if (!it->is_regular_file(e2) || e2)
       continue;
     std::string name = u8ToString(it->path().filename());
-    const std::string ext = fileExtLower(name);
-    if (ext == "jpg" || ext == "jpeg" || ext == "png")
+    if (image_formats::isReadableExt(fileExtLower(name)))
       names.push_back(std::move(name));
   }
   std::sort(names.begin(), names.end(),
