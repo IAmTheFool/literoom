@@ -115,6 +115,10 @@ public:
     // notice stays.
     if (sidecar_.announce(saved))
       e.photo.colorNoticePending = false; // nothing may replace it when a geometry job lands
+    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath)))) {
+      ui_.setStatus("RAW: view only for now. Changes are not saved or exported", false);
+      e.photo.colorNoticePending = false;
+    }
   }
 
   // Non-blocking; polled once per frame from pump().

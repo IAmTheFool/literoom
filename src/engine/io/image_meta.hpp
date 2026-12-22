@@ -44,6 +44,9 @@ inline Orient exifOrientationOf(const std::string &path)
 {
   Orient o;
   int code = 1;
+  // LibRaw turns a RAW upright itself (and a DNG is a TIFF inside: don't turn it twice).
+  if (image_formats::isRawExt(fileExtLower(path)))
+    return o;
   if (isJpegPath(path))
   {
     std::vector<uint8_t> head;

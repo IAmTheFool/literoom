@@ -50,8 +50,7 @@ find_package(Threads REQUIRED)           # engine/workers/*.hpp use std::jthread
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomCodecs.cmake)
 
 # ---- Camera RAW (engine/raw/raw_decode.hpp), optional ----
-# Linked into the tests and header_check only: the app does not open RAW files until the PV2
-# pipeline can render them, so nothing new is shipped yet.
+# The app opens RAW files view-only until the PV2 pipeline can edit them.
 if(LITEROOM_RAW)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomRaw.cmake)
 endif()
@@ -70,6 +69,9 @@ file(GLOB_RECURSE LITEROOM_HEADERS CONFIGURE_DEPENDS ${LITEROOM_SRC}/*.hpp)
 add_executable(literoom ${LITEROOM_SRC}/main.cpp ${LITEROOM_HEADERS})
 target_include_directories(literoom PRIVATE ${LITEROOM_SRC})
 target_link_libraries(literoom PRIVATE liteui::liteui Threads::Threads literoom_codecs)
+if(LITEROOM_RAW)
+    target_link_libraries(literoom PRIVATE literoom_raw)
+endif()
 
 # Windows: embed the icon (Explorer, taskbar, Alt-Tab) via the resource file.
 # OBJECT_DEPENDS makes a changed .ico trigger a rebuild of the resource.
@@ -203,6 +205,20 @@ if(LITEROOM_ONNX AND UNIX AND NOT APPLE)
     install(PROGRAMS "${_launcher}" RENAME literoom DESTINATION ${CMAKE_INSTALL_BINDIR})
 else()
     install(TARGETS literoom RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+# LibRaw is a separate shared library (docs/licenses.md), installed with the app.
+if(LITEROOM_RAW)
+    if(WIN32)
+        install(TARGETS literoom_libraw RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    elseif(UNIX AND NOT APPLE)
+        install(TARGETS literoom_libraw LIBRARY DESTINATION lib/literoom)
+        if(LITEROOM_ONNX) # the binary is in lib/literoom too
+            set_target_properties(literoom PROPERTIES INSTALL_RPATH "$ORIGIN")
+        else()
+            set_target_properties(literoom PROPERTIES INSTALL_RPATH "$ORIGIN/../lib/literoom")
+        endif()
+    endif()
 endif()
 
 # License notices (Linux): Literoom's own, the third-party notices page and the license texts it points

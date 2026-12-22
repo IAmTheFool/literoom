@@ -561,6 +561,9 @@ namespace color_tag
   inline bool profileOfFile(const std::string &path, color::ColorProfile *out, size_t prefixBytes = kInfoPrefixBytes)
   {
     *out = color::ColorProfile{};
+    // A RAW is developed to sRGB on opening; tags inside the file (a DNG is a TIFF) don't describe that.
+    if (image_formats::isRawExt(fileExtLower(path)))
+      return false;
     std::vector<uint8_t> head;
     if (!readFilePrefix(path, prefixBytes, &head) || head.empty())
       return false;

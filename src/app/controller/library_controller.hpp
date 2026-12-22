@@ -611,6 +611,10 @@ public:
     }
     if (flush_)
       flush_(); // the picture being copied keeps its latest edits too
+    if (image_formats::isRawExt(fileExtLower(real))) {
+      ui_.setStatus("RAW files are view-only for now", true);
+      return;
+    }
     const std::string path = vcPath(real, id);
     const std::string text = sidecarFileText(
         baseName(real), state_.editor.chain.original->width, state_.editor.chain.original->height,

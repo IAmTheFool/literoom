@@ -45,6 +45,10 @@
 #include "engine/io/image_codec16.hpp"     // decodeImage16 (and the encoders the callers use)
 #include "engine/io/image_formats.hpp"     // sniffFile
 
+#include "engine/io/exif.hpp"          // orientationToTransform
+#include "engine/io/readable_ext.hpp"  // isRawExt
+#include "engine/raw/raw_develop.hpp" // empty without LITEROOM_RAW
+
 namespace image_source
 {
   enum class Depth
@@ -210,6 +214,23 @@ namespace image_source
   inline std::optional<Opened> openUpright(const std::string &realPath, const Orient &orient,
                                            std::string *errorOut = nullptr)
   {
+#ifdef LITEROOM_RAW
+    if (image_formats::isRawExt(fileExtLower(realPath))) // by name: a DNG's content says TIFF
+    {
+      raw::Decoded d = raw::decode(realPath);
+      if (!d.image)
+      {
+        if (errorOut)
+          *errorOut = d.error;
+        return std::nullopt;
+      }
+      const std::shared_ptr<ImageHalf> work = raw::toWorking(*d.image, d.info);
+      d.image.reset(); // one full-size copy less while the last one is made
+      Opened o;
+      o.image = raw::toSrgb(*work);
+      return o;
+    }
+#endif
     const detail::Probe p = detail::probe(realPath);
     if ((!p.info && !p.ext) || p.truncated)
     {
@@ -317,6 +338,31 @@ namespace image_source
   // orientation function.
   inline std::optional<CanvasImage> decodeForThumb(const std::string &realPath, std::string *errorOut = nullptr)
   {
+#ifdef LITEROOM_RAW
+    if (image_formats::isRawExt(fileExtLower(realPath)))
+    {
+      // The camera's JPEG, turned here (exifOrientationOf says nothing for a RAW).
+      const raw::Preview pre = raw::preview(realPath);
+      if (!pre.jpeg.empty())
+        if (auto img = liteui_image::decodeMemory(pre.jpeg.data(), pre.jpeg.size()))
+        {
+          const exif::Transform t =
+              exif::orientationToTransform(pre.flip == 3 ? 3 : pre.flip == 5 ? 8 : pre.flip == 6 ? 6 : 1);
+          Orient turn;
+          turn.rot = t.rot;
+          turn.flip = t.flip;
+          if (!turn.identity())
+            return std::move(*orientImage(std::make_shared<CanvasImage>(std::move(*img)), turn));
+          return img;
+        }
+      raw::Decoded d = raw::decode(realPath, raw::Quality::half); // no preview in the file
+      if (d.image)
+        return narrowImage(*raw::toSrgb(*raw::toWorking(*d.image, d.info)));
+      if (errorOut)
+        *errorOut = d.error;
+      return std::nullopt;
+    }
+#endif
     const detail::Probe p = detail::probe(realPath);
     if (p.truncated)
     {

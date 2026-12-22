@@ -87,11 +87,19 @@ namespace image_formats
   // The "Images" entry of the Open dialog.
   inline std::string openDialogPattern()
   {
+#ifdef LITEROOM_RAW
+    return "*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw";
+#else
     return "*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp";
+#endif
   }
 
   // The formats for "No JPEG, PNG, TIFF or WebP pictures selected".
+#ifdef LITEROOM_RAW
+  inline std::string readableFormatsText() { return "JPEG, PNG, TIFF, WebP or RAW"; }
+#else
   inline std::string readableFormatsText() { return "JPEG, PNG, TIFF or WebP"; }
+#endif
 } // namespace image_formats
 
 // ---------------------------------------------------------------------------------------------------

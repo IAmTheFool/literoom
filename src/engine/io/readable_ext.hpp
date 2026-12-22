@@ -10,8 +10,22 @@
 namespace image_formats
 {
   // `ext` is lower case without the dot (fileExtLower).
+  // Camera RAW names (lower case, no dot). Always false without LITEROOM_RAW. View-only for now:
+  // PV2 cannot edit them yet, so nothing is saved or exported for these files.
+  inline bool isRawExt([[maybe_unused]] const std::string &ext)
+  {
+#ifdef LITEROOM_RAW
+    for (const char *raw : {"dng", "cr2", "cr3", "nef", "nrw", "arw", "raf", "orf", "rw2", "pef", "srw"})
+      if (ext == raw)
+        return true;
+#endif
+    return false;
+  }
+
   inline bool isReadableExt(const std::string &ext)
   {
+    if (isRawExt(ext))
+      return true;
     return ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "tif" || ext == "tiff" || ext == "webp";
   }
 } // namespace image_formats

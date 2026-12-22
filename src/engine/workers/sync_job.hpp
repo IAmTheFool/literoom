@@ -89,6 +89,10 @@ inline bool writeTextAtomic(const std::filesystem::path &path,
 inline SyncOutcome syncOne(SyncJob &job, const std::string &path) {
   SyncOutcome o;
   o.path = path;
+  if (image_formats::isRawExt(fileExtLower(vcImageOf(path)))) {
+    o.error = "RAW files are view-only for now";
+    return o;
+  }
   std::string old, why;
   int w = 0, h = 0;
   // Absent / Ok are the only states we can rewrite from. Anything else (an

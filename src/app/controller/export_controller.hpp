@@ -265,6 +265,10 @@ public:
     const EditorState &e = state_.editor;
     if (!e.chain.image || !e.chain.original || refuseWhileBusy())
       return; // nothing open to export, or an export already running
+    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath)))) {
+      ui_.setStatus("RAW files can't be exported yet", true);
+      return;
+    }
 
     // "photo", or "photo-copy2" for a virtual copy, so a copy's export is kept
     // apart from the original's. (exportStemOf is the same naming the batch

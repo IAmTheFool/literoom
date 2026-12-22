@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include "engine/io/image_source.hpp"
+#include "engine/workers/export_worker.hpp"
 #include "engine/workers/raw_decode_job.hpp"
 
 namespace raw_test {
@@ -150,5 +152,42 @@ TEST_CASE("raw: the worker delivers a result", "[raw][threaded]") {
   REQUIRE(r);
   CHECK(r->decoded.image);
   w.shutdown();
+}
+
+TEST_CASE("raw: working space keeps a neutral neutral and blown highlights white", "[raw]") {
+  // white balance is (2, 1, 1.25): camera (0.25, 0.5, 0.4) is a neutral half
+  raw_test::Temp f("literoom_raw_gray.dng"), white("literoom_raw_blown.dng");
+  raw_test::writeDng(f.path, 4480, 8448, 6860);
+  raw_test::writeDng(white.path, 16383, 16383, 16383);
+  for (const auto &[file, level] : {std::pair{&f, 0.5}, std::pair{&white, 1.0}}) {
+    const raw::Decoded d = raw::decode(file->str());
+    REQUIRE(d.image);
+    const auto work = raw::toWorking(*d.image, d.info);
+    for (int c = 0; c < 3; ++c)
+      CHECK(raw_test::at(*work, 20, 20, c) == within(level, 0.002));
+  }
+}
+
+TEST_CASE("raw: the app's loader opens a RAW as an upright sRGB picture", "[raw]") {
+  raw_test::Temp f("literoom_raw_open.dng");
+  raw_test::writeDng(f.path, 4480, 8448, 6860, 6);
+  CHECK(exifOrientationOf(f.str()).identity()); // LibRaw already turns it
+  std::string error;
+  const auto o = image_source::openUpright(f.str(), exifOrientationOf(f.str()), &error);
+  INFO(error);
+  REQUIRE(o);
+  CHECK(o->image->width == 48);
+  CHECK(o->image->height == 64);
+  CHECK(std::abs(o->image->pixels[0] - 48196) < 200); // linear 0.5 in sRGB
+  CHECK(image_source::decodeForThumb(f.str()));
+}
+
+TEST_CASE("raw: view only, so export is refused", "[raw]") {
+  raw_test::Temp f("literoom_raw_noexport.dng");
+  raw_test::writeDng(f.path, 4480, 8448, 6860);
+  std::set<std::string> used;
+  const ExportOutcome out = exportPicture(f.str(), ExportSettings{}, used);
+  CHECK_FALSE(out.ok);
+  CHECK_FALSE(out.error.empty());
 }
 #endif

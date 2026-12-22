@@ -58,9 +58,15 @@ TEST_CASE("image_formats: whichNamesAreOffered", "[image_formats]")
   CHECK(image_formats::isReadablePath("x/y.JPEG"));
 
   const std::string pattern = image_formats::openDialogPattern();
+#ifdef LITEROOM_RAW
+  CHECK(pattern.starts_with("*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.dng;"));
+  CHECK(isReadableExt("cr3"));
+  CHECK(image_formats::readableFormatsText() == "JPEG, PNG, TIFF, WebP or RAW");
+#else
   CHECK(pattern == "*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp");
-
+  CHECK_FALSE(isReadableExt("cr3"));
   CHECK(image_formats::readableFormatsText() == "JPEG, PNG, TIFF or WebP");
+#endif
 }
 
 TEST_CASE("image_formats: aFileNameAsksForItsFormat", "[image_formats]")

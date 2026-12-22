@@ -116,6 +116,9 @@ public:
                          : color::Assign::None;
     dropLutCache(state_); // a LUT file may have changed since the last picture was open
 
+    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath))))
+      return {SidecarLoad::Absent, {}}; // RAW is view-only: no saved edits yet
+
     const std::filesystem::path sidecar = sidecarPath(e.imagePath);
 
     const auto blocked = [&](const std::string &why) {
@@ -213,6 +216,9 @@ public:
     // unknown: writing now would replace it with this picture's (possibly empty)
     // edits. Same policy as a failing disk: the change counts as "seen", and the
     // bar says why.
+    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath))))
+      return; // RAW is view-only: nothing is written
+
     if (e.sidecar.blocked) {
       ui_.setStatus("Not saved: its saved edits couldn't be read. Reopen the picture",
                 true);
@@ -275,6 +281,8 @@ public:
       return true;
     }
     const std::string original = vcImageOf(e.imagePath);
+    if (image_formats::isRawExt(fileExtLower(original)))
+      return true; // view-only
     std::string old, text, why;
     switch (readSidecarFile(original, &old, &why)) {
     case SidecarRead::Absent:

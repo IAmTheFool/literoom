@@ -486,6 +486,8 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return cancel();
 
   const std::string real = vcImageOf(path);
+  if (image_formats::isRawExt(fileExtLower(real)))
+    return fail("RAW files can't be exported yet");
   // Every picture is an Image16 from here on (a 16-bit PNG at full precision,
   // a JPEG or 8-bit PNG widened exactly), so there is one chain; the result is
   // written as 8-bit or, for PNG, 16-bit.
