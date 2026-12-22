@@ -13,6 +13,7 @@
 #include "engine/core/image16.hpp"
 #include "engine/core/image_half.hpp"
 #include "engine/raw/raw_decode.hpp"
+#include "engine/render/pv2_tone.hpp"
 
 #ifdef LITEROOM_RAW
 namespace raw
@@ -42,6 +43,25 @@ namespace raw
         m[r * 3 + c] /= sum;
     }
     return color::inverse(m);
+  }
+
+  // What PV2's white balance needs from the camera (see pv2::Camera). A camera with no matrix in its
+  // file is treated as sRGB, the same assumption workingFromCamera makes.
+  inline pv2::Camera cameraFor(const Info &info)
+  {
+    pv2::Camera cam;
+    cam.workingFromCamera = workingFromCamera(info);
+    bool known = false;
+    for (int r = 0; r < 3; ++r)
+      for (int c = 0; c < 3; ++c)
+      {
+        cam.camFromXyz[r * 3 + c] = info.camFromXyz[r][c];
+        known = known || info.camFromXyz[r][c] != 0;
+      }
+    if (!known)
+      cam.camFromXyz = color::inverse(rgbToXyzNative(color::kSrgbPrimaries));
+    cam.asShot = {info.wbMul[0], info.wbMul[1], info.wbMul[2]};
+    return cam;
   }
 
   // `clip`: limit every white-balanced channel to the level where the first one saturates, so blown

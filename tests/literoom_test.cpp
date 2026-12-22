@@ -53,6 +53,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/icc_write.inc"
 #include "cases/image16.inc"
 #include "cases/image_half.inc"
+#include "cases/pv2_tone.inc"
 #include "cases/raw_decode.inc"
 #include "cases/image_formats.inc"
 #include "cases/image_codec16.inc"
