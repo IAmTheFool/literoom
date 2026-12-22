@@ -19,6 +19,7 @@ endif()
 # Options
 # ------------------------------------------------------------------------
 option(LITEROOM_ONNX     "literoom: object selection via ONNX Runtime" OFF)
+option(LITEROOM_RAW      "literoom: camera RAW decoding via LibRaw (shared library)" OFF)
 option(LITEROOM_TESTS    "literoom: build unit tests (Catch2)" ON)
 option(LITEROOM_SANITIZE "literoom: build the tests with AddressSanitizer" OFF)
 option(LITEROOM_TSAN     "literoom: build the tests with ThreadSanitizer (not together with LITEROOM_SANITIZE)" OFF)
@@ -47,6 +48,13 @@ find_package(Threads REQUIRED)           # engine/workers/*.hpp use std::jthread
 # downloads and builds libtiff (with zlib) and libwebp like Catch2, on every platform, and defines the
 # interface target literoom_codecs that every target below links.
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomCodecs.cmake)
+
+# ---- Camera RAW (engine/raw/raw_decode.hpp), optional ----
+# Linked into the tests and header_check only: the app does not open RAW files until the PV2
+# pipeline can render them, so nothing new is shipped yet.
+if(LITEROOM_RAW)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomRaw.cmake)
+endif()
 
 # ------------------------------------------------------------------------
 # Application
@@ -260,6 +268,19 @@ if(LITEROOM_ONNX)
     target_link_libraries(header_check PRIVATE literoom_onnxruntime)
 endif()
 
+if(LITEROOM_RAW)
+    target_link_libraries(header_check PRIVATE literoom_raw)
+
+    # tools/raw_probe.cpp: decode one camera file and write a rough picture of it.
+    add_executable(literoom_raw_probe tools/raw_probe.cpp)
+    target_include_directories(literoom_raw_probe PRIVATE ${LITEROOM_SRC})
+    target_compile_features(literoom_raw_probe PRIVATE cxx_std_23)
+    target_link_libraries(literoom_raw_probe PRIVATE liteui::liteui literoom_raw)
+    if(MSVC)
+        target_compile_options(literoom_raw_probe PRIVATE /utf-8)
+    endif()
+endif()
+
 # ------------------------------------------------------------------------
 # Tests (Catch2 v3)
 # ------------------------------------------------------------------------
@@ -354,6 +375,15 @@ if(LITEROOM_TESTS)
         LITEROOM_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/generated")
     if(MSVC)
         target_compile_options(literoom_test PRIVATE /utf-8 /bigobj)
+    endif()
+
+    if(LITEROOM_RAW)
+        target_link_libraries(literoom_test PRIVATE literoom_raw)
+        if(WIN32) # the DLL must be next to the test exe before catch_discover_tests runs it
+            add_custom_command(TARGET literoom_test POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        $<TARGET_FILE:literoom_libraw> $<TARGET_FILE_DIR:literoom_test>)
+        endif()
     endif()
 
     set(_catch_env "")

@@ -7,3 +7,7 @@ compile_commands.json
 todo.txt
 docs/color-management.md
 plan.md
+/tools
+/build-x64
+/images
+/spikes

@@ -21,6 +21,7 @@ license text is. The full audit, including components planned is in
 
 | Component | Use | License |
 |---|---|---|
+| **LibRaw** 0.22.3 | RAW decoding, only with `LITEROOM_RAW=ON`; built as a shared library and linked by the tests only so far. Move it to "Shipped" when the app links it. | LGPL-2.1 or CDDL-1.0 (`licenses/libraw-LICENSE.LGPL.txt`, `licenses/libraw-LICENSE.CDDL.txt`) |
 | **Catch2** | Unit tests. Fetched by CMake when you configure. | Boost Software License 1.0. It lets you distribute compiled programs without the notice, and nothing from it is in a release. |
 
 ## Used from the system, not bundled
