@@ -89,10 +89,12 @@ public:
     ++e.imageSerial;
 
     e.chain.original = std::move(r.image); // Image16, whatever the file was
+    e.chain.pv2 = std::move(r.pv2);        // a RAW: the linear picture behind it
     e.imagePath = std::move(r.path);
     viewport_.resetZoomForNewPicture(); // every newly opened image starts at 100%
     e.view.scrollX = e.view.scrollY = 0.0f; // centered
     e.adjust.reset();   // no adjustment, crop or rotation applied yet
+    e.adjust.setPv2(e.chain.pv2 != nullptr);
     e.adjust.setOriginalSize(e.chain.original->width, e.chain.original->height);
     e.maskSel = -1;
     e.mask.part = 0;
@@ -116,7 +118,7 @@ public:
     if (sidecar_.announce(saved))
       e.photo.colorNoticePending = false; // nothing may replace it when a geometry job lands
     if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath)))) {
-      ui_.setStatus("RAW: view only for now. Changes are not saved or exported", false);
+      ui_.setStatus("RAW: edits are not saved or exported yet, and crop and rotate are off", false);
       e.photo.colorNoticePending = false;
     }
   }

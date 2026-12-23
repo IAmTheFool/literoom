@@ -158,10 +158,12 @@ public:
     if (canDefer) {
       refreshPreview(); // cheap stand-in, shown immediately
       workers_.render.submit(
-          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e)});
+          RenderJob{e.chain.source, e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e),
+                    e.chain.pv2, pv2Params()});
       return;
     }
-    DisplayRender r = renderAdjustedEx(e.adjust, *e.chain.source, lutTable(), displayOutput(e), lutSpaceOf(e));
+    const std::shared_ptr<const Image16> base = pv2Base(false);
+    DisplayRender r = renderAdjustedEx(e.adjust, *base, lutTable(), displayOutput(e), lutSpaceOf(e));
     e.chain.setImage(std::move(r.display), std::move(r.analysis));
     e.chain.dropPreview(); // superseded by the full-resolution result
     e.chain.previewDocW = e.chain.previewDocH = 0.0f;
@@ -183,7 +185,8 @@ public:
     EditorState &e = state_.editor;
     if (!e.chain.previewBase)
       return;
-    DisplayRender r = renderAdjustedEx(e.adjust, *e.chain.previewBase, lutTable(), displayOutput(e), lutSpaceOf(e));
+    const std::shared_ptr<const Image16> base = pv2Base(true);
+    DisplayRender r = renderAdjustedEx(e.adjust, *base, lutTable(), displayOutput(e), lutSpaceOf(e));
     e.chain.setPreview(std::move(r.display), std::move(r.analysis));
     markHistogramStale();
     e.invalidate();
@@ -298,6 +301,20 @@ public:
   }
 
 private:
+  // A RAW: the settings PV2 applies, from the sliders. Defaults for any other picture.
+  pv2::Params pv2Params() const {
+    const EditorState &e = state_.editor;
+    return e.chain.pv2 ? pv2ParamsFromAdj(e.adjust.values(), *e.chain.pv2) : pv2::Params{};
+  }
+  // What the PV1 passes run on: for a RAW the linear picture rendered with the current PV2 settings
+  // (`reduced`: from its drag preview), else `source` / `previewBase` as they are.
+  std::shared_ptr<const Image16> pv2Base(bool reduced) {
+    const EditorState &e = state_.editor;
+    if (!e.chain.pv2)
+      return reduced ? e.chain.previewBase : e.chain.source;
+    return e.chain.pv2->render(reduced, pv2Params());
+  }
+
   State &state_;
   Workers &workers_;
   UiController &ui_;

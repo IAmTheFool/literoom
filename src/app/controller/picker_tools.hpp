@@ -48,6 +48,10 @@ public:
     EditorState &e = state_.editor;
     if (e.chain.dragging || !e.chain.source)
       return;
+    if (e.chain.pv2) {
+      ui_.setStatus("Auto Tone is not available for RAW pictures yet", true);
+      return;
+    }
     if (chain_.geometryBusy()) {
       ui_.setStatus("Wait for the changes to finish applying", true);
       return;
@@ -106,6 +110,10 @@ public:
     EditorState &e = state_.editor;
     if (e.chain.dragging)
       return;
+    if (e.chain.pv2 && !e.wbPicking) {
+      ui_.setStatus("The white-balance picker is not available for RAW pictures yet", true);
+      return;
+    }
     if (e.wbPicking) {
       e.wbPicking = false;
       ui_.clearStatus();

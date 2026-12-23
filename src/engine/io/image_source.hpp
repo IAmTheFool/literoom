@@ -48,6 +48,7 @@
 #include "engine/io/exif.hpp"          // orientationToTransform
 #include "engine/io/readable_ext.hpp"  // isRawExt
 #include "engine/raw/raw_develop.hpp" // empty without LITEROOM_RAW
+#include "engine/render/pv2_adjust.hpp" // Pv2Source
 
 namespace image_source
 {
@@ -172,6 +173,7 @@ namespace image_source
   struct Opened
   {
     std::shared_ptr<Image16> image; // upright, 16 bits per channel; never null in a returned Opened
+    std::shared_ptr<Pv2Source> pv2; // a RAW only: the linear picture `image` was developed from
   };
 
   namespace detail
@@ -224,10 +226,16 @@ namespace image_source
           *errorOut = d.error;
         return std::nullopt;
       }
-      const std::shared_ptr<ImageHalf> work = raw::toWorking(*d.image, d.info);
+      std::shared_ptr<const ImageHalf> work = raw::toWorking(*d.image, d.info);
       d.image.reset(); // one full-size copy less while the last one is made
+      auto src = std::make_shared<Pv2Source>();
+      src->full = std::move(work);
+      src->preview = makeHalfPreview(*src->full);
+      src->cam = raw::cameraFor(d.info);
+      src->asShot = color::wb::stateOfMult(src->cam.camFromXyz, src->cam.asShot);
       Opened o;
-      o.image = raw::toSrgb(*work);
+      o.image = src->render(false, pv2::Params{}); // the neutral development: the picture's `source`
+      o.pv2 = std::move(src);
       return o;
     }
 #endif

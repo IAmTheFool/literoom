@@ -19,6 +19,7 @@
 #include "engine/core/image16.hpp"
 #include "engine/edit/render_params.hpp"
 #include "liteui.hpp"
+#include "engine/render/pv2_adjust.hpp"
 #include "engine/render/render.hpp"
 #include "engine/workers/latest_worker.hpp"
 
@@ -26,6 +27,10 @@ struct RenderJob {
   std::shared_ptr<const Image16> src; // EditorState::source (never modified)
   RenderParams params;
   OutputTransform output; // the picture -> the display (immutable, shared)
+  // A RAW: `src` is only its neutral development. The job renders the linear picture with these
+  // settings first (on the worker, so the UI never waits for it) and runs `params` on the result.
+  std::shared_ptr<const Pv2Source> pv2;
+  pv2::Params pv2Params;
 };
 struct RenderResult {
   std::shared_ptr<CanvasImage> image;
@@ -38,7 +43,14 @@ inline std::optional<RenderResult> runRenderJob(RenderJob &&job,
                                                 WorkerCancel c) {
   if (!job.src)
     return std::nullopt; // nothing to render (never superseded: no result)
-  DisplayRender r = renderToDisplayEx(*job.src, job.params, c.latest, c.gen, job.output);
+  std::shared_ptr<const Image16> src = job.src;
+  if (job.pv2)
+  {
+    src = job.pv2->render(false, job.pv2Params);
+    if (c.cancelled())
+      return std::nullopt; // superseded while PV2 ran
+  }
+  DisplayRender r = renderToDisplayEx(*src, job.params, c.latest, c.gen, job.output);
   if (!r.display)
     return std::nullopt; // abandoned part-way: superseded
   return RenderResult{std::move(r.display), std::move(r.analysis)};

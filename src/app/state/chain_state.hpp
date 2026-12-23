@@ -15,6 +15,7 @@
 
 #include "engine/core/geometry.hpp" // Orient, CropRect
 #include "engine/core/image16.hpp"  // Image16
+#include "engine/render/pv2_adjust.hpp" // Pv2Source
 
 #include "app/constants/layout.hpp" // kPlaceholderW/H
 
@@ -25,6 +26,9 @@ struct ChainState {
   // the memory of its bytes. Every stage is built once, by the same functions,
   // and every tool measures the same pictures the render starts from. Only
   // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
+  // A RAW picture's linear pixels (null for every other file). Every stage below is then the NEUTRAL
+  // development of it; the render starts from `pv2` with the current settings (pv2_adjust.hpp).
+  std::shared_ptr<Pv2Source> pv2;
   std::shared_ptr<Image16> original; // untouched decoded pixels; null
                                      // until something is opened
   std::shared_ptr<Image16> oriented; // original rotated/flipped per

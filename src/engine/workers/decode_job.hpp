@@ -30,6 +30,7 @@
 #include "engine/io/image_meta.hpp"   // exifOrientationOf
 #include "engine/io/image_source.hpp" // openUpright
 #include "engine/io/virtual_copy.hpp" // vcImageOf
+#include "engine/render/pv2_adjust.hpp"  // Pv2Source
 #include "liteui.hpp"
 #include "engine/workers/latest_worker.hpp"
 
@@ -41,6 +42,7 @@ struct DecodeResult {
   std::shared_ptr<Image16> image; // upright, 16 bits per channel; null on
                                   // failure (an 8-bit file is widened exactly)
   std::string error;              // library message when image is null
+  std::shared_ptr<Pv2Source> pv2; // a RAW: the linear picture behind `image` (else null)
 };
 
 // Worker thread only. Always returns a value (a failure is an empty `image`
@@ -57,8 +59,10 @@ inline std::optional<DecodeResult> runDecodeJob(DecodeJob &&job, WorkerCancel) {
     // engine/io/image_source.hpp.
     if (auto opened = image_source::openUpright(real, exifOrientationOf(real),
                                                 &r.error)) {
-      if (opened->image)
+      if (opened->image) {
         r.image = std::move(opened->image);
+        r.pv2 = std::move(opened->pv2);
+      }
       else if (r.error.empty())
         r.error = "couldn't open it"; // opened, but with no picture in it
     }

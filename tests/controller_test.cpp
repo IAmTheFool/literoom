@@ -30,3 +30,4 @@
 #include "controller/color.inc"
 #include "controller/formats.inc"
 #include "controller/display.inc"
+#include "controller/raw_edit.inc"

@@ -59,6 +59,23 @@ class AdjustmentSet
 {
 public:
   float get(AdjId id) const { return cur_.values[static_cast<size_t>(id)]; }
+  const AdjValues &values() const { return cur_.values; }
+
+  // A RAW picture (see engine/render/pv2_adjust.hpp): PV2 applies Exposure, Contrast, Highlights, Shadows,
+  // Whites, Blacks, Temperature and Tint, so the PV1 passes must see them as zero; and crop, rotate and
+  // straighten are not available yet (they would have to run on the linear picture).
+  void setPv2(bool on) { pv2_ = on; }
+  bool pv2() const { return pv2_; }
+  // The values the PV1 passes use: all of them, except what PV2 owns when this is a RAW.
+  AdjValues pv1Values() const
+  {
+    AdjValues v = cur_.values;
+    if (pv2_)
+      for (AdjId id : {AdjId::Exposure, AdjId::Contrast, AdjId::Highlights, AdjId::Shadows, AdjId::Whites,
+                       AdjId::Blacks, AdjId::Temperature, AdjId::Tint})
+        v[adjIndex(id)] = 0.0f;
+    return v;
+  }
   const CropRect &crop() const { return cur_.crop; }
   const Orient &orient() const { return cur_.orient; }
   float angle() const { return cur_.angle; }  // straighten angle, degrees CW
@@ -87,7 +104,7 @@ public:
   // removes the crop). Always its own undo step.
   void setCrop(const CropRect &c)
   {
-    if (c == cur_.crop)
+    if (pv2_ || c == cur_.crop)
       return;
     cur_.crop = c;
     appendStep();
@@ -100,7 +117,7 @@ public:
   // undo step.
   void setGeometry(const Orient &o, float angle, const CropRect &c)
   {
-    if (o == cur_.orient && angle == cur_.angle && c == cur_.crop)
+    if (pv2_ || o == cur_.orient && angle == cur_.angle && c == cur_.crop)
       return;
     cur_.orient = o;
     cur_.angle = angle;
@@ -114,7 +131,7 @@ public:
   // undo step. false for a discrete action (a nudge button, reset).
   void setAngle(float deg, bool coalesce)
   {
-    if (deg == cur_.angle)
+    if (pv2_ || deg == cur_.angle)
       return;
     cur_.angle = deg;
     cur_.crop = CropRect{};
@@ -537,7 +554,7 @@ public:
     // result stays bit-identical to before the curve existed.
     const auto curveLut = curveToLut(cur_.curves[0]);
     const bool useCurve = !curveIsIdentity(curveLut);
-    return toneLutFromValues(cur_.values, useCurve ? &curveLut : nullptr);
+    return toneLutFromValues(pv1Values(), useCurve ? &curveLut : nullptr);
   }
 
   // Per-channel R/G/B tables: buildLut() (tone sliders + master curve), then
@@ -572,7 +589,7 @@ public:
   {
     RenderParams rp;
     rp.luts = buildChannelLuts();
-    rp.toneF = makeToneSet(cur_.values, cur_.curves); // the float pipeline's tone tables
+    rp.toneF = makeToneSet(pv1Values(), cur_.curves); // the float pipeline's tone tables
     rp.color = buildColorPass(std::move(lut), space);
     rp.fx = neighbor_fx::gainsFromValues(get(AdjId::Texture), get(AdjId::Clarity),
                                          get(AdjId::Sharpness), get(AdjId::Dehaze),
@@ -587,7 +604,8 @@ public:
 
   ColorPass buildColorPass(std::shared_ptr<const Lut3D> lut, const LutSpace &space = {}) const
   {
-    ColorPass cp = makeColorPass(get(AdjId::Temperature), get(AdjId::Tint),
+    const AdjValues pv = pv1Values();
+    ColorPass cp = makeColorPass(pv[adjIndex(AdjId::Temperature)], pv[adjIndex(AdjId::Tint)],
                                  get(AdjId::Vibrance), get(AdjId::Saturation), cur_.mix,
                                  cur_.grade, get(AdjId::Hue), get(AdjId::ColorizeHue),
                                  get(AdjId::ColorizeAmount),
@@ -598,6 +616,8 @@ public:
   }
 
 private:
+  bool pv2_ = false; // see setPv2
+
   // A copy of the live value, for the history. Every state change passes through
   // here or restore(), which is what moves version().
   SidecarEdits capture() const
