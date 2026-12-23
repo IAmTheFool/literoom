@@ -265,10 +265,6 @@ public:
     const EditorState &e = state_.editor;
     if (!e.chain.image || !e.chain.original || refuseWhileBusy())
       return; // nothing open to export, or an export already running
-    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath)))) {
-      ui_.setStatus("RAW files can't be exported yet", true);
-      return;
-    }
 
     // "photo", or "photo-copy2" for a virtual copy, so a copy's export is kept
     // apart from the original's. (exportStemOf is the same naming the batch
@@ -338,6 +334,10 @@ public:
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
+    if (e.chain.pv2) { // a RAW: the worker renders the linear picture with these settings first
+      mem.pv2 = e.chain.pv2;
+      mem.pv2Params = pv2ParamsFromAdj(e.adjust.values(), *e.chain.pv2);
+    }
     mem.assign = e.photo.assign; // the live choice: it may not be on disk yet
     const bool is16 = image_formats::exportIs16(s.format);
     if (!workers_.exporter.startPicture(e.imagePath, std::move(mem),

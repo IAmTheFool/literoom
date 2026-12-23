@@ -65,8 +65,17 @@ inline void writeDng(const std::filesystem::path &path, uint16_t r, uint16_t g, 
 
 struct Temp {
   std::filesystem::path path;
-  explicit Temp(const char *name) : path(std::filesystem::temp_directory_path() / name) {}
-  ~Temp() { std::error_code ec; std::filesystem::remove(path, ec); }
+  // The file and anything the app saved beside it (saved edits, their .bak): removed before the test
+  // too, so a crashed earlier run can't leak its edits into this one.
+  static void wipe(const std::filesystem::path &p) {
+    std::error_code ec;
+    const std::string stem = p.filename().string();
+    for (const auto &entry : std::filesystem::directory_iterator(p.parent_path(), ec))
+      if (entry.path().filename().string().rfind(stem, 0) == 0)
+        std::filesystem::remove(entry.path(), ec);
+  }
+  explicit Temp(const char *name) : path(std::filesystem::temp_directory_path() / name) { wipe(path); }
+  ~Temp() { wipe(path); }
   std::string str() const { const auto u = path.u8string(); return {u.begin(), u.end()}; }
 };
 } // namespace raw_test

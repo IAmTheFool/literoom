@@ -86,6 +86,17 @@ struct Pv2Source
 //   Exposure -100..100 -> -5..+5 stops;  Contrast .. Blacks as they are;
 //   Temperature: + is warmer, in steps of 1.5 mired (so equal steps look equal at any Kelvin);
 //   Tint: + is more magenta, 1.5 per step. Both are changes from the as-shot white balance.
+inline double pv2KelvinOfSlider(const Pv2Source &s, float temperature)
+{
+  const double mired = std::clamp(1e6 / s.asShot.kelvin - 1.5 * temperature, 1e6 / color::wb::kMaxKelvin,
+                                  1e6 / color::wb::kMinKelvin);
+  return 1e6 / mired;
+}
+inline double pv2TintOfSlider(const Pv2Source &s, float tint)
+{
+  return std::clamp(s.asShot.tint + 1.5 * tint, -150.0, 150.0);
+}
+
 inline pv2::Params pv2ParamsFromAdj(const AdjValues &v, const Pv2Source &s)
 {
   const auto g = [&](AdjId id) { return v[adjIndex(id)]; };
@@ -100,10 +111,8 @@ inline pv2::Params pv2ParamsFromAdj(const AdjValues &v, const Pv2Source &s)
   if (t != 0.0f || n != 0.0f)
   {
     p.asShot = false;
-    const double mired = std::clamp(1e6 / s.asShot.kelvin - 1.5 * t, 1e6 / color::wb::kMaxKelvin,
-                                    1e6 / color::wb::kMinKelvin);
-    p.kelvin = static_cast<float>(1e6 / mired);
-    p.tint = static_cast<float>(std::clamp(s.asShot.tint + 1.5 * n, -150.0, 150.0));
+    p.kelvin = static_cast<float>(pv2KelvinOfSlider(s, t));
+    p.tint = static_cast<float>(pv2TintOfSlider(s, n));
   }
   return p;
 }

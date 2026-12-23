@@ -117,10 +117,8 @@ public:
     // notice stays.
     if (sidecar_.announce(saved))
       e.photo.colorNoticePending = false; // nothing may replace it when a geometry job lands
-    if (image_formats::isRawExt(fileExtLower(vcImageOf(e.imagePath)))) {
-      ui_.setStatus("RAW: edits are not saved or exported yet, and crop and rotate are off", false);
-      e.photo.colorNoticePending = false;
-    }
+    if (e.chain.pv2)
+      e.photo.colorNoticePending = false; // a RAW is developed to sRGB: no file color tag to announce
   }
 
   // Non-blocking; polled once per frame from pump().

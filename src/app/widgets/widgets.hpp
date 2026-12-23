@@ -4,6 +4,7 @@
 #include <algorithm>  // std::clamp, std::min
 #include <cmath>      // std::abs, std::lround
 #include <cstdint>    // uint32_t
+#include <cstdio>     // std::snprintf
 #include <functional> // std::function
 #include <memory>     // std::shared_ptr, std::make_shared
 #include <optional>   // std::optional
@@ -461,7 +462,23 @@ inline View buildAdjustmentSlider(App &app, const AdjustmentSpec &spec) {
   s.hi = spec.max;
   s.get = [id, &app] { return app.state.editor.adjust.get(id); };
   s.set = [id, &app](float v) { app.controller.editor.setAdjustment(id, v); };
-  s.format = [](float v) {
+  // A RAW's sliders are PV2's, so they read in its units: stops, Kelvin, tint (pv2_adjust.hpp).
+  s.format = [id, &app](float v) {
+    if (const Pv2Source *rawSrc = app.state.editor.chain.pv2.get()) {
+      char b[32];
+      if (id == AdjId::Exposure) {
+        std::snprintf(b, sizeof b, "%+.2f EV", static_cast<double>(v) / 20.0);
+        return std::string(b);
+      }
+      if (id == AdjId::Temperature) {
+        std::snprintf(b, sizeof b, "%ld K", std::lround(pv2KelvinOfSlider(*rawSrc, v)));
+        return std::string(b);
+      }
+      if (id == AdjId::Tint) {
+        std::snprintf(b, sizeof b, "%+ld", std::lround(pv2TintOfSlider(*rawSrc, v)));
+        return std::string(b);
+      }
+    }
     return std::to_string(static_cast<int>(std::lround(v)));
   };
   return buildSliderRow(app, s);

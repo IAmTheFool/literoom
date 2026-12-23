@@ -2,7 +2,11 @@
 // LITEROOM_RAW): PV2 drives Exposure, tone and white balance; the other sliders and the rest of the
 // editor behave as for any picture. The pictures are tiny DNGs written here (dng_fixture.hpp).
 #ifdef LITEROOM_RAW
+#include <fstream>
+#include <iterator>
+#include <set>
 #include "dng_fixture.hpp"
+#include "engine/workers/export_worker.hpp"
 
 namespace raw_edit_cases
 {
@@ -157,14 +161,93 @@ TEST_CASE("raw edit: crop and rotate are refused, Auto Tone and the picker say s
   CHECK(r.state().editor.adjust.get(AdjId::Exposure) == 0.0f);
 }
 
-TEST_CASE("raw edit: nothing is written next to a RAW", "[raw]")
+std::string sidecarOf(const raw_test::Temp &f) {
+  std::ifstream in(f.path.string() + kSidecarExt, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+TEST_CASE("raw edit: edits are saved as process 2 and come back", "[raw]")
 {
   HeadlessApp r;
-  raw_test::Temp f("literoom_ctl_nosave.dng");
+  raw_test::Temp f("literoom_ctl_save.dng");
+  openGray(r, f);
+  set(r, AdjId::Exposure, 20.0f);
+  set(r, AdjId::Temperature, 30.0f);
+  r.ctl().sidecar.flush();
+  const std::string text = sidecarOf(f);
+  REQUIRE_FALSE(text.empty());
+  CHECK(text.find("\"process\": 2") != std::string::npos);
+  const int edited = shownG(r);
+
+  // another picture, then this one again: the edits are read back
+  REQUIRE(r.openNow(r.placePng("zz_other.png", 24, 24)));
+  REQUIRE(r.openNow(f.str()));
+  REQUIRE(r.settle());
+  CHECK(ed(r).adjust.get(AdjId::Exposure) == 20.0f);
+  CHECK(ed(r).adjust.get(AdjId::Temperature) == 30.0f);
+  CHECK(shownG(r) == edited);
+  std::filesystem::remove(f.path.string() + kSidecarExt);
+}
+
+TEST_CASE("raw edit: a file made for another kind of picture is not applied", "[raw]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_wrongkind.dng");
   openGray(r, f);
   set(r, AdjId::Exposure, 20.0f);
   r.ctl().sidecar.flush();
-  CHECK_FALSE(std::filesystem::exists(f.path.string() + kSidecarExt));
+  std::string text = sidecarOf(f);
+  const size_t at = text.find("\"process\": 2");
+  REQUIRE(at != std::string::npos);
+  text[at + std::string("\"process\": ").size()] = '1'; // now it claims to be a PV1 file
+  { std::ofstream(f.path.string() + kSidecarExt, std::ios::binary) << text; }
+  REQUIRE(r.openNow(r.placePng("zz_other.png", 24, 24)));
+  REQUIRE(r.openNow(f.str()));
+  REQUIRE(r.settle());
+  CHECK(ed(r).adjust.get(AdjId::Exposure) == 0.0f); // not applied...
+  CHECK(std::filesystem::exists(f.path.string() + kSidecarExt + ".bak")); // ...and kept, not lost
+  std::filesystem::remove(f.path.string() + kSidecarExt);
+  std::filesystem::remove(f.path.string() + kSidecarExt + ".bak");
+}
+
+TEST_CASE("raw edit: the export carries the edits", "[raw][threaded]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_export.dng");
+  openGray(r, f);
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "literoom_ctl_export_out";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  ExportSettings s;
+  s.format = ExportFormat::Png16;
+  s.folder = dir.string();
+  const auto green = [&](const ExportOutcome &o) {
+    const auto back = image_source::openUpright(o.outFile, exifOrientationOf(o.outFile));
+    return int(back->image->pixels[(24 * 64 + 32) * 4 + 1]);
+  };
+  std::set<std::string> used;
+  const ExportOutcome plain = exportPicture(f.str(), s, used);
+  REQUIRE(plain.ok);
+
+  set(r, AdjId::Exposure, -20.0f); // one stop down
+  r.ctl().sidecar.flush();
+  const ExportOutcome dark = exportPicture(f.str(), s, used); // from the file and its sidecar
+  REQUIRE(dark.ok);
+  CHECK(green(dark) < green(plain) - 5000);
+  std::filesystem::remove_all(dir);
+  std::filesystem::remove(f.path.string() + kSidecarExt);
+}
+
+TEST_CASE("raw edit: the sliders read in stops, Kelvin and tint", "[raw]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_units.dng");
+  openGray(r, f);
+  const Pv2Source &src = *ed(r).chain.pv2;
+  CHECK(pv2KelvinOfSlider(src, 0.0f) == Approx(src.asShot.kelvin).epsilon(1e-6));
+  CHECK(pv2KelvinOfSlider(src, 50.0f) > pv2KelvinOfSlider(src, 0.0f)); // warmer = a higher Kelvin setting
+  CHECK(pv2KelvinOfSlider(src, -50.0f) < pv2KelvinOfSlider(src, 0.0f));
+  CHECK(pv2TintOfSlider(src, 100.0f) == Approx(std::min(150.0, src.asShot.tint + 150.0)));
 }
 } // namespace raw_edit_cases
 #endif

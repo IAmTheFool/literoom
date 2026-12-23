@@ -61,6 +61,7 @@
 #include "engine/io/lut_library.hpp"
 #include "engine/io/minijson.hpp"
 #include "engine/io/sidecar.hpp"
+#include "engine/render/pv2_adjust.hpp" // Pv2Source
 #include "engine/io/sidecar_file.hpp"
 #include "engine/io/virtual_copy.hpp"
 #include "liteui.hpp"
@@ -156,6 +157,10 @@ struct ExportInMemory {
   // The picture's "Interpret as" choice (it belongs to the file: see readColorAssign).
   // The file's own profile is read from the picture's file by exportRendered.
   color::Assign assign = color::Assign::None;
+  // A RAW: `original` is left empty and the worker renders the linear picture first, with these settings
+  // (see pv2_adjust.hpp), so the UI thread never does that work.
+  std::shared_ptr<const Pv2Source> pv2;
+  pv2::Params pv2Params;
 };
 
 struct ExportOutcome {
@@ -218,7 +223,7 @@ inline std::string exportTargetPath(const std::string &folder,
 // table back in *lut (null when it has none, or none that can be used).
 inline bool exportLoadEdits(const std::string &path, int w, int h, 
                             AdjustmentSet *adj, std::shared_ptr<const Lut3D> *lut,
-                            std::string *err) {
+                            std::string *err, int process = kProcessPv1) {
   std::string text;
   switch (readSidecarFile(path, &text)) {
   case SidecarRead::Absent:
@@ -246,6 +251,10 @@ inline bool exportLoadEdits(const std::string &path, int w, int h,
   case SidecarCheck::NoSize:
   case SidecarCheck::SizeChanged:
     *err = "the picture's size has changed since it was edited";
+    return false;
+  }
+  if (head.process != process) { // a RAW's sliders mean something else (see pv2_adjust.hpp)
+    *err = "its saved edits were made for a different kind of picture";
     return false;
   }
   const mj::Json *edits = head.root.find("edits");
@@ -312,6 +321,12 @@ exportRendered(const std::string &path, ExportInMemory mem,
   };
   if (gone())
     return cancel();
+  if (mem.pv2) { // a RAW: develop it with the edits' PV2 settings here, on the worker
+    mem.original = mem.pv2->render(false, mem.pv2Params);
+    mem.pv2.reset();
+    if (gone())
+      return cancel();
+  }
   if (!mem.original)
     return fail("no picture to export");
   const std::string real = vcImageOf(path);
@@ -486,8 +501,6 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return cancel();
 
   const std::string real = vcImageOf(path);
-  if (image_formats::isRawExt(fileExtLower(real)))
-    return fail("RAW files can't be exported yet");
   // Every picture is an Image16 from here on (a 16-bit PNG at full precision,
   // a JPEG or 8-bit PNG widened exactly), so there is one chain; the result is
   // written as 8-bit or, for PNG, 16-bit.
@@ -499,20 +512,26 @@ exportPicture(const std::string &path, const ExportSettings &s,
   if (!opened)
     return fail("couldn't open it: " + derr);
   ExportInMemory mem;
-  mem.original = std::move(opened->image);
+  const int ow = opened->image->width;
+  const int oh = opened->image->height;
+  if (opened->pv2)
+    mem.pv2 = std::move(opened->pv2); // a RAW: the neutral development is not needed, only its linear picture
+  else
+    mem.original = std::move(opened->image);
   opened.reset(); // the original below is handed over to the render, so
                   // nothing else may keep it alive
-  const int ow = mem.original->width;
-  const int oh = mem.original->height;
   if (gone())
     return cancel();
 
   AdjustmentSet adj; // LOCAL: the editor's set is never touched
   adj.setOriginalSize(ow, oh);
+  adj.setPv2(mem.pv2 != nullptr); // a RAW: PV2 owns Exposure, tone and white balance
   std::string eerr;
   std::shared_ptr<const Lut3D> lut; // read here, on the worker thread
-  if (!exportLoadEdits(path, ow, oh, &adj, &lut, &eerr))
+  if (!exportLoadEdits(path, ow, oh, &adj, &lut, &eerr, mem.pv2 ? kProcessPv2 : kProcessPv1))
     return fail(eerr);
+  if (mem.pv2)
+    mem.pv2Params = pv2ParamsFromAdj(adj.values(), *mem.pv2);
   mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
   mem.params = adj.buildRenderParams(std::move(lut));
   // "Interpret as" is saved with the picture's file (a virtual copy reads its original's sidecar).

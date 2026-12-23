@@ -45,7 +45,11 @@ constexpr int kSidecarVersion = 1;
 // what it was before the key existed. Only a newer pipeline writes the key. A build that does not
 // know a file's process refuses the whole file (see sidecarCheckText) rather than render it wrongly.
 constexpr int kProcessPv1 = 1;
-constexpr int kProcessMax = kProcessPv1; // the newest process this build can render
+// PV2: a RAW picture. Its Exposure, Temperature, Tint and tone sliders mean what pv2_adjust.hpp says (stops,
+// mired, scene light), not what PV1 means by the same names, so a RAW's file is written with
+// "process": 2, and a picture only accepts a file made for its own kind (SidecarSession::loadFile).
+constexpr int kProcessPv2 = 2;
+constexpr int kProcessMax = kProcessPv2; // the newest process this build can render
 // kSidecarExt (".literoom.json") lives in engine/io/virtual_copy.hpp, with the rest of
 // the sidecar naming.
 // The sidecar file's name for a picture: "photo.jpg" -> "photo.jpg.literoom.json".

@@ -119,12 +119,26 @@ TEST_CASE("raw: the app's loader opens a RAW as an upright sRGB picture", "[raw]
   CHECK(image_source::decodeForThumb(f.str()));
 }
 
-TEST_CASE("raw: view only, so export is refused", "[raw]") {
-  raw_test::Temp f("literoom_raw_noexport.dng");
+TEST_CASE("raw: export develops the picture like the editor shows it", "[raw]") {
+  raw_test::Temp f("literoom_raw_export.dng");
   raw_test::writeDng(f.path, 4480, 8448, 6860);
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "literoom_raw_export_out";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  ExportSettings s;
+  s.format = ExportFormat::Png16;
+  s.folder = dir.string();
   std::set<std::string> used;
-  const ExportOutcome out = exportPicture(f.str(), ExportSettings{}, used);
-  CHECK_FALSE(out.ok);
-  CHECK_FALSE(out.error.empty());
+  const ExportOutcome out = exportPicture(f.str(), s, used);
+  INFO(out.error);
+  REQUIRE(out.ok);
+  CHECK(out.width == 64);
+  CHECK(out.height == 48);
+  const auto back = image_source::openUpright(out.outFile, exifOrientationOf(out.outFile));
+  REQUIRE(back);
+  const uint16_t g = back->image->pixels[(24 * 64 + 32) * 4 + 1];
+  CHECK(std::abs(int(g) - 48196) < 300); // linear 0.5 -> sRGB, 16 bits
+  std::filesystem::remove_all(dir);
 }
+
 #endif
