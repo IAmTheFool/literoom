@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -43,6 +44,7 @@ namespace raw
     float black = 0, white = 0;                       // sensor levels, before scaling
     int flip = 0;                                     // LibRaw's rotation code, already applied
     bool wbKnown = false;                             // false: wbMul is LibRaw's daylight guess
+    float baselineExposure = 0;                       // a DNG's BaselineExposure (stops); 0 for other files
   };
 
   enum class Quality
@@ -119,6 +121,9 @@ namespace raw
       i.black = static_cast<float>(black);
       i.white = static_cast<float>(c.maximum);
       i.flip = d.sizes.flip;
+      // LibRaw reports -999 when the file has no BaselineExposure tag (every non-DNG, and many DNGs).
+      const float be = c.dng_levels.baseline_exposure;
+      i.baselineExposure = std::isfinite(be) && be > -50.0f && be < 50.0f ? be : 0.0f;
       return i;
     }
   } // namespace detail

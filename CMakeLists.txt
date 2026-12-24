@@ -288,6 +288,15 @@ if(LITEROOM_RAW)
     target_link_libraries(header_check PRIVATE literoom_raw)
 
     # tools/raw_probe.cpp: decode one camera file and write a rough picture of it.
+    # tools/profile_fit.cpp: learn a camera's base curve from its RAW + embedded JPEG (camera_profile.hpp).
+    add_executable(literoom_profile_fit tools/profile_fit.cpp)
+    target_include_directories(literoom_profile_fit PRIVATE ${LITEROOM_SRC})
+    target_compile_features(literoom_profile_fit PRIVATE cxx_std_23)
+    target_link_libraries(literoom_profile_fit PRIVATE liteui::liteui literoom_raw literoom_codecs)
+    if(MSVC)
+        target_compile_options(literoom_profile_fit PRIVATE /utf-8)
+    endif()
+
     add_executable(literoom_raw_probe tools/raw_probe.cpp)
     target_include_directories(literoom_raw_probe PRIVATE ${LITEROOM_SRC})
     target_compile_features(literoom_raw_probe PRIVATE cxx_std_23)

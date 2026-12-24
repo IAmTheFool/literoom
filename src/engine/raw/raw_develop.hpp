@@ -13,6 +13,7 @@
 #include "engine/core/image16.hpp"
 #include "engine/core/image_half.hpp"
 #include "engine/raw/raw_decode.hpp"
+#include "engine/render/pv2_profile.hpp"
 #include "engine/render/pv2_tone.hpp"
 
 #ifdef LITEROOM_RAW
@@ -61,6 +62,16 @@ namespace raw
     if (!known)
       cam.camFromXyz = color::inverse(rgbToXyzNative(color::kSrgbPrimaries));
     cam.asShot = {info.wbMul[0], info.wbMul[1], info.wbMul[2]};
+    // The camera's own look: a DNG says how much to lift (BaselineExposure); a profile (camera_profile.hpp)
+    // adds the base curve, and gives the lift for files that do not say.
+    const auto profile = camprofile::Registry::get().find(info.make, info.model);
+    cam.baselineExposure = info.baselineExposure;
+    if (profile)
+    {
+      cam.base = pv2::baseCurveOf(*profile);
+      if (info.baselineExposure == 0.0f)
+        cam.baselineExposure = profile->baselineExposure;
+    }
     return cam;
   }
 

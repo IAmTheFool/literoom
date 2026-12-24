@@ -19,6 +19,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "engine/color/color_space.hpp"
@@ -36,9 +37,20 @@ namespace pv2
     float kelvin = 6500, tint = 0;           // 2000 .. 25000, -150 .. +150
   };
 
+  // A camera profile's base curve as a table: gain[i] = output / input at i / kTableSize of the way from
+  // kStopsMin to kStopsMax stops from middle gray (pv2_profile.hpp builds it; see camera_profile.hpp).
+  inline constexpr int kTableSize = 2048;
+  inline constexpr float kStopsMin = -14.0f, kStopsMax = 6.0f; // the luminance range the tables cover
+  struct BaseCurve
+  {
+    std::array<float, kTableSize + 1> gain{};
+  };
+
   // What the white balance needs to know about the camera.
   struct Camera
   {
+    std::shared_ptr<const BaseCurve> base;         // the camera's own look; null = the default curve below
+    double baselineExposure = 0;                   // stops added to Exposure (DNG BaselineExposure, or the profile's)
     color::Mat3 camFromXyz = color::kIdentity;     // XYZ -> camera RGB (all 0 in the file = unknown)
     color::wb::Mult asShot{1, 1, 1};               // the multipliers the working picture was made with
     color::Mat3 workingFromCamera = color::kIdentity; // raw::workingFromCamera(info)
@@ -46,8 +58,6 @@ namespace pv2
 
   inline constexpr float kMiddleGray = 0.18f;
   inline constexpr float kShoulderStart = 0.75f; // the default curve leaves everything below this alone
-  inline constexpr int kTableSize = 2048;
-  inline constexpr float kStopsMin = -14.0f, kStopsMax = 6.0f; // the luminance range the tone table covers
 
   // log2 to ~1e-4, without a library call (this runs once per pixel).
   inline float fastLog2(float x)
@@ -90,7 +100,7 @@ namespace pv2
     std::array<float, kTableSize + 1> gain{};   // luminance gain, indexed by stops from middle gray
     std::array<float, 9> toSrgb{};              // linear Rec.2020 -> linear sRGB
     bool toneActive = false;                    // false: every tone slider is zero (the gain is exactly 1)
-    float whiteOutput = 0;                      // see the shoulder, below
+    std::shared_ptr<const BaseCurve> base;      // the camera's look, else the shoulder below
   };
 
   // The default curve: nothing changes up to kShoulderStart, then an exponential shoulder that runs to
@@ -118,7 +128,9 @@ namespace pv2
       const Mat3 ratio{now[0] / cam.asShot[0], 0, 0, 0, now[1] / cam.asShot[1], 0, 0, 0, now[2] / cam.asShot[2]};
       m = mul(cam.workingFromCamera, mul(ratio, inverse(cam.workingFromCamera)));
     }
-    const double gain = std::exp2(static_cast<double>(std::clamp(p.exposure, -5.0f, 5.0f)));
+    const double gain = std::exp2(static_cast<double>(std::clamp(p.exposure, -5.0f, 5.0f)) +
+                                  std::clamp(cam.baselineExposure, -3.0, 3.0));
+    f.base = cam.base;
     for (double &v : m)
       v *= gain;
     f.matrix = m;
@@ -180,7 +192,18 @@ namespace pv2
       }
     }
     const float peak = std::max({x, y, z});
-    if (peak > kShoulderStart)
+    if (f.base)
+    {
+      if (peak > 1e-9f) // the camera's curve, applied by the biggest channel: hue and saturation stay
+      {
+        const float pos = (fastLog2(peak / kMiddleGray) - kStopsMin) * (kTableSize / (kStopsMax - kStopsMin));
+        const float at = std::clamp(pos, 0.0f, static_cast<float>(kTableSize) - 0.001f);
+        const int i = static_cast<int>(at);
+        const float s = f.base->gain[i] + (f.base->gain[i + 1] - f.base->gain[i]) * (at - static_cast<float>(i));
+        x *= s, y *= s, z *= s;
+      }
+    }
+    else if (peak > kShoulderStart)
     {
       const float s = shoulder(peak) / peak; // squeeze by the biggest channel: hue and saturation stay
       x *= s, y *= s, z *= s;
