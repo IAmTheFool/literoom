@@ -1,5 +1,5 @@
-// pv2_adjust.hpp - a RAW picture as the editor holds it, and how the Adjust sliders drive PV2
-// (plan.md Phase 1 step 5, part 2). No LibRaw in here: only what the editor needs to render.
+// pv2_adjust.hpp - a RAW picture as the editor holds it, and how the Adjust sliders drive PV2.
+// No LibRaw in here: only what the editor needs to render.
 //
 // For a RAW, `ChainState::source` stays a fixed, neutral development of the file (so sizes, the Before
 // view and the preview base keep working). Every render starts from the linear picture instead:
@@ -15,6 +15,7 @@
 #include "engine/core/adjustments.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/image_half.hpp"
+#include "engine/core/parallel.hpp"
 #include "engine/core/raster_ops.hpp" // isLargeImage, kPreviewMaxEdge
 #include "engine/render/pv2_tone.hpp"
 
@@ -62,21 +63,15 @@ struct Pv2Source
     const ImageHalf &src = (reduced && preview) ? *preview : *full;
     const pv2::Frozen f = pv2::prepare(p, cam);
     auto out = std::make_shared<Image16>(src.width, src.height);
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-    const int n = src.pixelCount() < 1000000 ? 1 : static_cast<int>(std::min(hw, 8u));
-    if (n == 1)
-    {
-      pv2::renderRows(src, 0, src.height, f, *out);
-      return out;
-    }
-    std::vector<std::thread> pool;
-    for (int t = 0; t < n; ++t)
-    {
-      const int y0 = src.height * t / n, y1 = src.height * (t + 1) / n;
-      pool.emplace_back([&, y0, y1] { pv2::renderRows(src, y0, y1, f, *out); });
-    }
-    for (std::thread &t : pool)
-      t.join();
+    // Rows are independent: 64 rows a task, a worker takes the next free one. A drag preview (about 0.7 MP)
+    // is already worth sharing out; below 200 000 pixels the threads would cost more than they save.
+    constexpr int kRowsPerTask = 64;
+    const int tasks = (src.height + kRowsPerTask - 1) / kRowsPerTask;
+    const int workers = src.pixelCount() < 200000 ? 1 : par::workersFor(tasks);
+    par::forEach(tasks, workers, [&](int t, int) {
+      const int y0 = t * kRowsPerTask;
+      pv2::renderRows(src, y0, std::min(src.height, y0 + kRowsPerTask), f, *out);
+    });
     return out;
   }
 };

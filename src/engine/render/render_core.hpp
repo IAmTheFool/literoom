@@ -47,6 +47,7 @@
 #include "liteui.hpp"
 
 #include "engine/color/color_pass.hpp"
+#include "engine/core/parallel.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/pixel_math.hpp"
 #include "engine/color/tone_table.hpp"
@@ -208,16 +209,12 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
   // the full picture; the shapes are normalized so both agree).
   std::vector<MaskComposite> maskEvals;
   std::vector<char> maskReads;
-  std::vector<float> maskScratch, maskWeights, maskWeights2;
   if (!rp.masks.empty()) {
     maskEvals.reserve(rp.masks.size());
     for (const MaskPass &m : rp.masks) {
       maskEvals.push_back(prepareComposite(m.parts, W, H));
       maskReads.push_back(partsReadPixels(m.parts) ? 1 : 0);
     }
-    maskScratch.resize(rowSamples);
-    maskWeights.resize(static_cast<size_t>(W));
-    maskWeights2.resize(static_cast<size_t>(W));
   }
 
   // Neighbor effects: fetch (or build, the first time) the planes this render
@@ -259,16 +256,41 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
 
   const bool floatTone = rp.toneF != nullptr;
   const bool toneOn = floatTone ? !rp.toneF->identity : true;
-  std::vector<float> fb(rowSamples *
-                        static_cast<size_t>(std::min(H, kBlockRows)));
+  // Blocks are independent (see the top of this file), so they run on several threads, each with scratch
+  // of its own. One block of floats is W * 128 * 16 bytes (12 MB at 6000 wide): the workers are capped so
+  // that their scratch stays near 100 MB. The result does not depend on how many there are.
+  const int blocks = (H + kBlockRows - 1) / kBlockRows;
+  const size_t blockBytes =
+      rowSamples * static_cast<size_t>(std::min(H, kBlockRows)) * sizeof(float);
+  const int workers = par::workersFor(
+      blocks, static_cast<int>(std::max<size_t>(1, (size_t{96} << 20) / blockBytes)));
+  struct Scratch {
+    std::vector<float> fb, mask, weights, weights2;
+  };
+  std::vector<Scratch> scratch(static_cast<size_t>(workers));
+  std::atomic<bool> superseded{false};
 
-  for (int y = 0; y < H; y += kBlockRows) {
-    if (latest && latest->load(std::memory_order_relaxed) != gen)
-      return nullptr; // superseded: abandon
+  par::forEach(blocks, workers, [&](int block, int worker) {
+    if (superseded.load(std::memory_order_relaxed))
+      return;
+    if (latest && latest->load(std::memory_order_relaxed) != gen) {
+      superseded.store(true); // abandon: every worker stops at its next block
+      return;
+    }
+    Scratch &sc = scratch[static_cast<size_t>(worker)];
+    if (sc.fb.empty()) {
+      sc.fb.resize(rowSamples * static_cast<size_t>(std::min(H, kBlockRows)));
+      if (!maskEvals.empty()) {
+        sc.mask.resize(rowSamples);
+        sc.weights.resize(static_cast<size_t>(W));
+        sc.weights2.resize(static_cast<size_t>(W));
+      }
+    }
+    const int y = block * kBlockRows;
     const int rows = std::min(kBlockRows, H - y);
     const size_t n = static_cast<size_t>(rows) * rowSamples;
     const size_t off = static_cast<size_t>(y) * rowSamples;
-    float *q = fb.data();
+    float *q = sc.fb.data();
     samplesToLevels(src.pixels.data() + off, q, n);
     if (toneOn) {
       if (floatTone)
@@ -285,11 +307,9 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
       neighbor_fx::apply(fxPlanes, rp.fx, ref + off, q, n / 4, off / 4, W);
     for (size_t k = 0; k < maskEvals.size(); ++k)
       applyMaskToBlock(rp.masks[k], maskEvals[k], maskReads[k] != 0, q, rows, y,
-                       W, maskScratch.data(), maskWeights.data(),
-                       maskWeights2.data(), ref ? ref + off : nullptr,
-                       fxPlanes);
-    if (film.any()) // last: after the masks, on whole rows (off / 4 = first
-                    // pixel)
+                       W, sc.mask.data(), sc.weights.data(), sc.weights2.data(),
+                       ref ? ref + off : nullptr, fxPlanes);
+    if (film.any()) // last: after the masks, on whole rows (off / 4 = first pixel)
       film_fx::applyF(film, q, n / 4, off / 4);
     if constexpr (std::is_same_v<OutImg, CanvasImage>) {
       if (analysis) // the same levels, before the conversion and the dither
@@ -299,7 +319,9 @@ renderPipeline(const SrcImg &src, const RenderParams &rp,
                      // the export's), then the dither
       output_transform::applyOutput(ot, q, n / 4, off / 4, W, kEightBit);
     levelsToSamples(q, out->pixels.data() + off, n);
-  }
+  });
+  if (superseded.load())
+    return nullptr;
   if (analysisOut)
     *analysisOut = std::move(analysis);
   return out;
@@ -374,15 +396,23 @@ inline std::shared_ptr<CanvasImage> displayCopy(const Image16 &src,
     return out;
   }
   const size_t rowSamples = static_cast<size_t>(W) * 4;
-  std::vector<float> fb(rowSamples *
-                        static_cast<size_t>(std::min(H, render_core::kBlockRows)));
-  for (int y = 0; y < H; y += render_core::kBlockRows) {
+  const int blocks = (H + render_core::kBlockRows - 1) / render_core::kBlockRows;
+  const size_t blockBytes =
+      rowSamples * static_cast<size_t>(std::min(H, render_core::kBlockRows)) * sizeof(float);
+  const int workers = par::workersFor(
+      blocks, static_cast<int>(std::max<size_t>(1, (size_t{96} << 20) / blockBytes)));
+  std::vector<std::vector<float>> scratch(static_cast<size_t>(workers));
+  par::forEach(blocks, workers, [&](int block, int worker) {
+    std::vector<float> &fb = scratch[static_cast<size_t>(worker)];
+    if (fb.empty())
+      fb.resize(rowSamples * static_cast<size_t>(std::min(H, render_core::kBlockRows)));
+    const int y = block * render_core::kBlockRows;
     const int rows = std::min(render_core::kBlockRows, H - y);
     const size_t n = static_cast<size_t>(rows) * rowSamples;
     const size_t off = static_cast<size_t>(y) * rowSamples;
     samplesToLevels(src.pixels.data() + off, fb.data(), n);
     output_transform::applyOutput(ot, fb.data(), n / 4, off / 4, W, true);
     levelsToSamples(fb.data(), out->pixels.data() + off, n);
-  }
+  });
   return out;
 }

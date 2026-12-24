@@ -284,6 +284,15 @@ if(LITEROOM_ONNX)
     target_link_libraries(header_check PRIVATE literoom_onnxruntime)
 endif()
 
+# tools/perf_bench.cpp: time the render passes with one thread and with all of them (plan.md step 7).
+add_executable(literoom_perf_bench tools/perf_bench.cpp)
+target_include_directories(literoom_perf_bench PRIVATE ${LITEROOM_SRC})
+target_compile_features(literoom_perf_bench PRIVATE cxx_std_23)
+target_link_libraries(literoom_perf_bench PRIVATE liteui::liteui Threads::Threads literoom_codecs)
+if(MSVC)
+    target_compile_options(literoom_perf_bench PRIVATE /utf-8)
+endif()
+
 if(LITEROOM_RAW)
     target_link_libraries(header_check PRIVATE literoom_raw)
 

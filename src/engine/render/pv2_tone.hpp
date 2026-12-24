@@ -1,4 +1,4 @@
-// pv2_tone.hpp - the PV2 tone engine (plan.md Phase 1 step 5): scene-referred, in linear light.
+// pv2_tone.hpp - the PV2 tone engine: scene-referred, in linear light.
 //
 // PV1 works on finished 0..255 levels, so Exposure, Highlights and Shadows can only bend a display
 // curve. PV2 works on the light itself (linear Rec.2020, 1.0 = sensor white, values above 1 allowed):

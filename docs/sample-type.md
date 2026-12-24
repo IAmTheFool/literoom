@@ -1,4 +1,4 @@
-# PV2 internal sample type (plan.md, Phase 1 step 2)
+# PV2 internal sample type
 
 Status: proposed, 2026-12-21.
 
