@@ -4,6 +4,7 @@
 #include <cmath>      // std::lround
 #include <cstddef>    // size_t
 #include <functional> // std::function
+#include <initializer_list>
 #include <string>     // std::string, std::to_string
 #include <utility>    // std::move
 
@@ -15,9 +16,32 @@
 #include "app/constants/theme.hpp"       // kColorTextMid, kColorTextMuted
 #include "app/controller/controller.hpp" // controller.editor
 #include "app/state/state.hpp"           // kCropAspects
-#include "app/widgets/widgets.hpp"       // sidebarButton
+#include "app/widgets/widgets.hpp"       // sidebarButton, buildSliderRow, registerTextField
 
-// -- "Crop" pane: aspect-ratio presets, a live readout, and the
+// One overlay choice: a small button that shares its row.
+inline View cropOverlayChip(App &app, const char *label, CropOverlay kind) {
+  View chip;
+  chip.style.flexGrow = 1;
+  chip.style.height = Size::pixel(24);
+  chip.style.borderRadius = 4.0f;
+  chip.style.justifyContent = Justify::Center;
+  chip.style.alignItems = Align::Center;
+  chip.style.hoverColor = kColorActivityHover;
+  chip.style.backgroundColor = std::function<Color()>([&app, kind] {
+    return app.state.editor.crop.overlay == kind ? kColorActivityActive
+                                                 : kColorActivityBarBg;
+  });
+  chip.onClick = [&app, kind] { app.controller.crop.setOverlay(kind); };
+  Text t;
+  t.label = std::string(label);
+  t.fontSize = 11.0f;
+  t.wrap = TextWrap::NoWrap;
+  t.color = kColorTextDark;
+  chip.addChild(std::move(t));
+  return chip;
+}
+
+// -- "Crop" pane: aspect-ratio presets and a custom one, guide overlay, dimming, a live readout, and the
 // Apply/Reset/Remove buttons. The selection itself is drawn and dragged
 // directly on the canvas (paintCropOverlay / CropController::press /
 // drag).
@@ -55,6 +79,77 @@ inline View buildCropPane(App &app) {
     cropPane.addChild(sidebarButton(
         kCropAspects[i].label, [i, &app] { app.controller.crop.setAspect(i); },
         [i, &app] { return app.state.editor.crop.aspectIdx == i; }));
+
+  {
+    TextInput ti;
+    ti.placeholder = "Custom, e.g. 5:4 or 2.35";
+    ti.fontSize = 13.0f;
+    ti.textColor = kColorTextDark;
+    ti.placeholderColor = kColorTextMuted;
+    ti.caretColor = kColorTextDark;
+    ti.borderColor = kColorDividerHover;
+    ti.focusedBorderColor = Color{90, 150, 235, 255};
+    ti.style.width = Size::full();
+    ti.style.height = Size::pixel(28);
+    ti.style.flexShrink = 0;
+    ti.style.borderWidth = 1.0f;
+    ti.style.borderRadius = 4.0f;
+    ti.style.backgroundColor = kColorActivityBarBg;
+    ti.onSubmit = [&app](const std::string &s) { app.controller.crop.setCustomAspect(s); };
+    app.controller.ui.bindCropRatio(ti.state);
+    cropPane.addChild(std::move(ti));
+    registerTextField(app, app.state.ui.names.cropRatio, cropPane.children.back());
+  }
+  cropPane.addChild(sidebarButton(
+      "Use custom ratio",
+      [&app] {
+        const auto &field = app.state.ui.names.cropRatio;
+        app.controller.crop.setCustomAspect(field ? field->text : std::string());
+      },
+      [&app] { return app.state.editor.crop.aspectIdx == kCropCustomAspect; }));
+
+  Text ratioError;
+  ratioError.label = std::string("Enter a ratio from 1:10 to 10:1.");
+  ratioError.fontSize = 12.0f;
+  ratioError.color = kColorTextMuted;
+  ratioError.style.display = std::function<Display()>([&app] {
+    return app.state.editor.crop.ratioRejected ? Display::Flex : Display::None;
+  });
+  cropPane.addChild(std::move(ratioError));
+
+  Text overlayTitle;
+  overlayTitle.label = std::string("Overlay");
+  overlayTitle.fontSize = 12.0f;
+  overlayTitle.fontWeight = FontWeight::SemiBold;
+  overlayTitle.color = kColorTextMuted;
+  overlayTitle.style.margin = EdgeInsets{8, 0, 0, 0};
+  cropPane.addChild(std::move(overlayTitle));
+
+  auto overlayRow = [&app](std::initializer_list<std::pair<const char *, CropOverlay>> chips) {
+    View row;
+    row.style.width = Size::full();
+    row.style.direction = FlexDirection::Row;
+    row.style.gap = 2.0f;
+    for (const auto &[label, kind] : chips)
+      row.addChild(cropOverlayChip(app, label, kind));
+    return row;
+  };
+  cropPane.addChild(overlayRow({{"Thirds", CropOverlay::Thirds},
+                                {"Grid", CropOverlay::Grid},
+                                {"Golden", CropOverlay::Golden}}));
+  cropPane.addChild(overlayRow({{"Diagonal", CropOverlay::Diagonal},
+                                {"Center", CropOverlay::Center},
+                                {"None", CropOverlay::None}}));
+
+  SliderSpec dim;
+  dim.name = "Outside dimming";
+  dim.lo = 0.0f;
+  dim.hi = 100.0f;
+  dim.get = [&app] { return static_cast<float>(app.state.editor.crop.outsideDim); };
+  dim.set = [&app](float v) { app.controller.crop.setOutsideDim(v); };
+  dim.format = [](float v) { return std::to_string(static_cast<int>(std::lround(v))) + "%"; };
+  dim.affectsPixels = false;
+  cropPane.addChild(buildSliderRow(app, dim));
 
   Text cropInfo;
   cropInfo.label = std::function<std::string()>([&app]() -> std::string {

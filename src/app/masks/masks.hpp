@@ -39,5 +39,6 @@ inline float maskChipW(const State &state, int n) {
 inline bool typingInTextField(const State &state) {
   return (state.ui.names.mask && state.ui.names.mask->focused) ||
          (state.ui.names.preset && state.ui.names.preset->focused) ||
-         (state.ui.names.snapshot && state.ui.names.snapshot->focused);
+         (state.ui.names.snapshot && state.ui.names.snapshot->focused) ||
+         (state.ui.names.cropRatio && state.ui.names.cropRatio->focused);
 }

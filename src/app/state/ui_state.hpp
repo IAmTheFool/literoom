@@ -163,6 +163,7 @@ struct UiState {
     std::shared_ptr<TextInputState> mask;     // the Masks pane's name field
     std::shared_ptr<TextInputState> preset;   // the Presets pane's name field
     std::shared_ptr<TextInputState> snapshot; // the Snapshots pane's name field
+    std::shared_ptr<TextInputState> cropRatio; // the Crop pane's custom ratio
   } names;
 
   // Width of the histogram canvas as last painted (for corner hit-testing).

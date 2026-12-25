@@ -53,6 +53,8 @@ struct CropAspect {
   const char *label;
   float ratio;
 };
+// CropUi::aspectIdx past the presets: the typed ratio (CropUi::customRatio).
+inline constexpr size_t kCropCustomAspect = 6;
 inline const std::array<CropAspect, 6> kCropAspects = {{
     {"Free", 0.0f},
     {"Original", -1.0f},
@@ -61,12 +63,21 @@ inline const std::array<CropAspect, 6> kCropAspects = {{
     {"3:2", 3.0f / 2.0f},
     {"16:9", 16.0f / 9.0f},
 }};
+static_assert(kCropCustomAspect == std::tuple_size_v<decltype(kCropAspects)>);
+
+inline constexpr int kCropDimDefault = 47; // percent: how dark the cut-off area is
 
 // The live (not yet applied) selection rectangle (CropSel: l, t, r, b) and the
 // drag currently editing it. Coordinates are in pixels of the picture being
 // cropped (EditorState::source), not the original.
 struct CropUi : CropSel {
-  size_t aspectIdx = 0; // index into kCropAspects
+  size_t aspectIdx = 0; // index into kCropAspects, or kCropCustomAspect
+
+  // Session only, not saved with the picture.
+  float customRatio = 0.0f;   // width / height; 0 = none entered yet
+  bool ratioRejected = false; // the last typed ratio did not parse
+  CropOverlay overlay = CropOverlay::Thirds;
+  int outsideDim = kCropDimDefault; // 0 (not dimmed) .. 100 (black)
 
   enum class Drag { None, New, Move, Resize } drag = Drag::None;
   int mask = 0;               // Resize: which edges (kEdge* bits)

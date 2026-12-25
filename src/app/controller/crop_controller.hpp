@@ -20,7 +20,11 @@
 // Thread model: UI thread only, like `state`.
 #pragma once
 
-#include <cstddef> // size_t
+#include <algorithm> // std::clamp
+#include <cmath>     // std::lround
+#include <cstddef>   // size_t
+#include <optional>
+#include <string>
 
 #include "app/constants/activity.hpp" // kCropActivity
 #include "app/constants/layout.hpp"   // kCropHitPx, kCropMinPx
@@ -45,6 +49,8 @@ public:
   // Width / height ratio the selection is locked to, or 0 for free-form.
   float aspect() const {
     const EditorState &e = state_.editor;
+    if (e.crop.aspectIdx >= kCropAspects.size())
+      return e.crop.customRatio;
     return cropAspectRatio(kCropAspects[e.crop.aspectIdx].ratio,
                            e.chain.source ? e.chain.source->width : 0,
                            e.chain.source ? e.chain.source->height : 0);
@@ -53,6 +59,30 @@ public:
   void setAspect(size_t idx) {
     state_.editor.crop.aspectIdx = idx;
     cropFitToAspect(state_.editor.crop, aspect());
+    state_.editor.invalidate();
+  }
+
+  // Locks the selection to a typed ratio ("5:4", "2.35"). False, and nothing
+  // else changes, when the text is not a usable ratio.
+  bool setCustomAspect(const std::string &typed) {
+    CropUi &c = state_.editor.crop;
+    const std::optional<float> r = parseCropRatio(typed);
+    c.ratioRejected = !r;
+    if (!r)
+      return false;
+    c.customRatio = *r;
+    setAspect(kCropCustomAspect);
+    return true;
+  }
+
+  void setOverlay(CropOverlay kind) {
+    state_.editor.crop.overlay = kind;
+    state_.editor.invalidate();
+  }
+
+  void setOutsideDim(float percent) {
+    state_.editor.crop.outsideDim =
+        std::clamp(static_cast<int>(std::lround(percent)), 0, 100);
     state_.editor.invalidate();
   }
 

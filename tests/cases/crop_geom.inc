@@ -310,4 +310,34 @@ TEST_CASE("crop_geom: cropToPixels", "[crop_geom]")
   REQUIRE(px.has_value());
   CHECK((px->w == 1 && px->h == 1));
 }
+TEST_CASE("crop_geom: parseCropRatio", "[crop_geom]")
+{
+  CHECK(parseCropRatio("5:4") == 1.25f);
+  CHECK(parseCropRatio(" 4 x 5 ") == 0.8f);
+  CHECK(parseCropRatio("16/10") == 1.6f);
+  CHECK((parseCropRatio("2.35") && std::fabs(*parseCropRatio("2.35") - 2.35f) < 1e-5f));
+  CHECK((parseCropRatio("10:1") && parseCropRatio("1:10")));
+  for (const char *bad : {"", " ", "a", "4:", ":3", "4:0", "0:4", "-4:3", "4:3:2", "1.2.3", "11:1", "1:11", "1,5"})
+    CHECK_FALSE(parseCropRatio(bad));
+}
+
+TEST_CASE("crop_geom: cropGuideLines", "[crop_geom]")
+{
+  const CropSel c{10.0f, 20.0f, 310.0f, 220.0f};
+  CHECK(cropGuideLines(c, CropOverlay::Thirds).size() == 4u);
+  CHECK(cropGuideLines(c, CropOverlay::Grid).size() == 10u);
+  CHECK(cropGuideLines(c, CropOverlay::Golden).size() == 4u);
+  CHECK(cropGuideLines(c, CropOverlay::Diagonal).size() == 4u);
+  CHECK(cropGuideLines(c, CropOverlay::Center).size() == 2u);
+  CHECK(cropGuideLines(c, CropOverlay::None).empty());
+  CHECK(cropGuideLines(CropSel{}, CropOverlay::Grid).empty());
+  for (CropOverlay k : {CropOverlay::Thirds, CropOverlay::Grid, CropOverlay::Golden,
+                        CropOverlay::Diagonal, CropOverlay::Center})
+    for (const CropLine &l : cropGuideLines(c, k))
+    {
+      CHECK((l.x0 >= c.l && l.x0 <= c.r && l.x1 >= c.l && l.x1 <= c.r));
+      CHECK((l.y0 >= c.t && l.y0 <= c.b && l.y1 >= c.t && l.y1 <= c.b));
+    }
+}
+
 } // namespace crop_geom_cases

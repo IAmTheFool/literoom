@@ -13,6 +13,8 @@
 #include <algorithm> // std::clamp, std::min, std::max
 #include <cmath>     // std::abs, std::lround
 #include <optional>
+#include <string_view>
+#include <vector>
 
 // Selection-drag "handle" bitmask: which edges of the selection a drag is
 // moving. Two bits (e.g. L|T) = a corner; one bit = an edge; kEdgeMove =
@@ -67,6 +69,109 @@ inline CropSel cropWholePicture(int w, int h, float a) {
   CropSel c{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)};
   cropFitToAspect(c, a);
   return c;
+}
+
+// ---- Custom ratio ----
+
+// Widest and tallest ratio a typed value may ask for (width / height).
+inline constexpr float kCropRatioMax = 10.0f;
+
+// A typed aspect ratio: "5:4", "5x4", "5/4" or a plain number ("2.35"), spaces
+// allowed around the parts. Width / height, or nothing when it is not a ratio
+// between 1:10 and 10:1. (Parsed by hand: the decimal point is always '.',
+// whatever the locale.)
+inline std::optional<float> parseCropRatio(std::string_view s) {
+  size_t i = 0;
+  auto spaces = [&] {
+    while (i < s.size() && s[i] == ' ')
+      ++i;
+  };
+  auto number = [&]() -> std::optional<double> {
+    spaces();
+    double v = 0.0, place = 1.0;
+    bool any = false, dot = false;
+    for (; i < s.size(); ++i) {
+      const char c = s[i];
+      if (c >= '0' && c <= '9') {
+        any = true;
+        if (dot)
+          v += (c - '0') * (place /= 10.0);
+        else
+          v = v * 10.0 + (c - '0');
+      } else if (c == '.' && !dot)
+        dot = true;
+      else
+        break;
+    }
+    spaces();
+    return any ? std::optional<double>(v) : std::nullopt;
+  };
+
+  const auto w = number();
+  if (!w)
+    return std::nullopt;
+  double h = 1.0;
+  if (i < s.size() && (s[i] == ':' || s[i] == 'x' || s[i] == 'X' || s[i] == '/')) {
+    ++i;
+    const auto second = number();
+    if (!second)
+      return std::nullopt;
+    h = *second;
+  }
+  if (i != s.size() || !(h > 0.0) || !(*w > 0.0))
+    return std::nullopt;
+  const float r = static_cast<float>(*w / h);
+  if (!(r >= 1.0f / kCropRatioMax && r <= kCropRatioMax))
+    return std::nullopt;
+  return r;
+}
+
+// ---- Composition guides ----
+
+enum class CropOverlay { Thirds, Grid, Golden, Diagonal, Center, None };
+
+struct CropLine {
+  float x0, y0, x1, y1;
+};
+
+// The guide lines drawn inside the selection.
+inline std::vector<CropLine> cropGuideLines(const CropSel &c, CropOverlay kind) {
+  std::vector<CropLine> out;
+  const float w = c.r - c.l, h = c.b - c.t;
+  if (w <= 0.0f || h <= 0.0f)
+    return out;
+  auto at = [&](float f) { // a vertical and a horizontal line at fraction f
+    out.push_back({c.l + w * f, c.t, c.l + w * f, c.b});
+    out.push_back({c.l, c.t + h * f, c.r, c.t + h * f});
+  };
+  switch (kind) {
+  case CropOverlay::Thirds:
+    at(1.0f / 3.0f);
+    at(2.0f / 3.0f);
+    break;
+  case CropOverlay::Grid:
+    for (int i = 1; i < 6; ++i)
+      at(static_cast<float>(i) / 6.0f);
+    break;
+  case CropOverlay::Golden:
+    at(0.381966f);
+    at(0.618034f);
+    break;
+  case CropOverlay::Diagonal: { // 45 degrees from each corner
+    const float d = std::min(w, h);
+    out.push_back({c.l, c.t, c.l + d, c.t + d});
+    out.push_back({c.r, c.t, c.r - d, c.t + d});
+    out.push_back({c.l, c.b, c.l + d, c.b - d});
+    out.push_back({c.r, c.b, c.r - d, c.b - d});
+    break;
+  }
+  case CropOverlay::Center:
+    at(0.5f);
+    break;
+  case CropOverlay::None:
+    break;
+  }
+  return out;
 }
 
 // ---- Pointer ----

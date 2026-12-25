@@ -1,6 +1,6 @@
 // app/canvas/crop_overlay.hpp: paints the crop selection over the picture
 
-// Draws the crop selection over the image: dimmed surround, rule-of-thirds
+// Draws the crop selection over the image: dimmed surround, the chosen
 // guides, border, and eight drag handles. Expects the CTM to already be
 // scaled by state.editor.view.zoom (so everything here is in image pixels), and divides
 // line widths / handle sizes by the zoom to keep them constant on screen.
@@ -17,7 +17,8 @@ inline void paintCropOverlay(const State &state, CanvasContext &ctx) {
   const float px = 1.0f / state.editor.view.zoom; // one screen pixel, in image units
   const float sw = c.r - c.l, sh = c.b - c.t;
 
-  ctx.setFillColor(Color{0, 0, 0, 120});
+  const auto alpha = static_cast<uint8_t>((c.outsideDim * 255 + 50) / 100);
+  ctx.setFillColor(Color{0, 0, 0, alpha});
   ctx.fillRect(0, 0, W, c.t);          // above
   ctx.fillRect(0, c.b, W, H - c.b);    // below
   ctx.fillRect(0, c.t, c.l, sh);       // left
@@ -26,13 +27,9 @@ inline void paintCropOverlay(const State &state, CanvasContext &ctx) {
   ctx.setLineWidth(px);
   ctx.setStrokeColor(Color{255, 255, 255, 110});
   ctx.beginPath();
-  for (int i = 1; i <= 2; ++i) {
-    const float x = c.l + sw * static_cast<float>(i) / 3.0f;
-    const float y = c.t + sh * static_cast<float>(i) / 3.0f;
-    ctx.moveTo(x, c.t);
-    ctx.lineTo(x, c.b);
-    ctx.moveTo(c.l, y);
-    ctx.lineTo(c.r, y);
+  for (const CropLine &l : cropGuideLines(c, c.overlay)) {
+    ctx.moveTo(l.x0, l.y0);
+    ctx.lineTo(l.x1, l.y1);
   }
   ctx.stroke();
 

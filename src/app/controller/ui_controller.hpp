@@ -232,6 +232,9 @@ public:
   void bindPresetName(std::shared_ptr<TextInputState> s) {
     state_.ui.names.preset = std::move(s);
   }
+  void bindCropRatio(std::shared_ptr<TextInputState> s) {
+    state_.ui.names.cropRatio = std::move(s);
+  }
   void bindSnapshotName(std::shared_ptr<TextInputState> s) {
     state_.ui.names.snapshot = std::move(s);
   }

@@ -402,4 +402,17 @@ TEST_CASE("crop: resetting the selection fits the whole picture to the aspect lo
   r.ctl().editor.applyCrop();
   checkSel(r, 0, 0, 32, 24);
 }
+TEST_CASE("crop: a typed ratio locks the selection, a bad one changes nothing", "[crop_controller]")
+{
+  HeadlessApp r;
+  openCrop(r); // 64 x 48
+  REQUIRE(r.ctl().crop.setCustomAspect("2:1"));
+  CHECK(crop(r).aspectIdx == kCropCustomAspect);
+  checkSel(r, 0, 8, 64, 40);
+  CHECK_FALSE(r.ctl().crop.setCustomAspect("2:"));
+  CHECK(crop(r).ratioRejected);
+  CHECK(crop(r).customRatio == 2.0f);
+  checkSel(r, 0, 8, 64, 40);
+}
+
 } // namespace crop_cases
