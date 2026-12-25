@@ -1,4 +1,4 @@
-// white_balance.hpp - Temperature (Kelvin) and Tint for a camera (plan.md Phase 1 step 5).
+// white_balance.hpp - Temperature (Kelvin) and Tint for a camera.
 //
 // A white balance is a choice of which light counts as white. The light is named by its position
 // on the chromaticity chart: how far along the Planckian locus (the colors of a hot glowing body, so

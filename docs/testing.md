@@ -4,7 +4,7 @@ Literoom's engine headers have no UI, so almost all of them can be tested withou
 
 ## Running the tests
 
-Run everything from the repository root with the CMake presets (`msvc-debug`, `msvc-release`, `msvc-debug-asan` on Windows; `gcc-debug`, `gcc-release`, `gcc-debug-asan` on Linux). In the commands below, `<preset>` stands for the one you use. On Windows, use a **Developer PowerShell for VS**, because the presets use Ninja with `cl.exe`.
+Run everything from the repository root with the CMake presets (`msvc-debug`, `msvc-release`, `msvc-debug-asan` on Windows; `gcc-debug`, `gcc-release`, `gcc-debug-asan` on Linux). In the commands below, `<preset>` stands for the one you use. On Windows, use a **64-bit** Developer PowerShell for VS, because the presets use Ninja with `cl.exe` and leave the architecture to your shell: open "x64 Native Tools Command Prompt for VS", or run `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` (a plain Developer PowerShell can be 32-bit, and the configure step now stops with an explanation if it is). The presets switch camera RAW support on (`LITEROOM_RAW`, LibRaw as a shared library); add `-DLITEROOM_RAW=OFF` to a configure command to leave it out. Each preset builds into its own folder under `build/` (`build/release`, `build/debug`, ...).
 
 The tests are **on by default**. Pass `-DLITEROOM_TESTS=OFF` when configuring to skip them. They never use ONNX Runtime: the test targets are built without `LITEROOM_ONNX`, whatever the option says.
 

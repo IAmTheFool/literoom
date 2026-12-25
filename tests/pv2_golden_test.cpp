@@ -1,4 +1,4 @@
-// pv2_golden_test.cpp - fingerprints of the PV2 render (plan.md Phase 1 step 8).
+// pv2_golden_test.cpp - fingerprints of the PV2 render.
 //
 // Renders a synthetic linear picture (a smooth ramp over seven stops, color bars, noise, a clipped patch) through PV2
 // with many settings: exposure, white balance, every tone slider, a camera's base curve, a baseline exposure, the drag-preview

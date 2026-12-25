@@ -249,7 +249,7 @@ TEST_CASE("raw edit: the sliders read in stops, Kelvin and tint", "[raw]")
   CHECK(pv2KelvinOfSlider(src, -50.0f) < pv2KelvinOfSlider(src, 0.0f));
   CHECK(pv2TintOfSlider(src, 100.0f) == Approx(std::min(150.0, src.asShot.tint + 150.0)));
 }
-TEST_CASE("raw edit: Phase 1 exit: open a RAW, edit it, export it as 16-bit TIFF and as JPEG", "[raw][threaded]")
+TEST_CASE("raw edit: open a RAW, edit it, export it as 16-bit TIFF and as JPEG", "[raw][threaded]")
 {
   HeadlessApp r;
   raw_test::Temp f("literoom_ctl_exit.dng");

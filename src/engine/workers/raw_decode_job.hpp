@@ -1,6 +1,5 @@
 // engine/workers/raw_decode_job.hpp - background RAW decode (only with LITEROOM_RAW). Same "latest
 // request wins" contract as decode_job.hpp; unlike that one, a running decode can be cancelled.
-// Not used by the app yet: PV2 cannot render an ImageHalf until plan.md Phase 1 steps 4 and 5.
 #pragma once
 #ifdef LITEROOM_RAW
 

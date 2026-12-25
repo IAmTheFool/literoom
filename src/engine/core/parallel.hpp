@@ -1,4 +1,4 @@
-// parallel.hpp - run the pieces of one job on several threads (plan.md Phase 1 step 7).
+// parallel.hpp - run the pieces of one job on several threads.
 //
 //   par::forEach(tasks, workers, [&](int task, int worker) { ... });
 //

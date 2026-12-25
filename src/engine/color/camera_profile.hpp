@@ -1,4 +1,4 @@
-// camera_profile.hpp - a camera's starting look (plan.md Phase 1 step 6): the BASE CURVE.
+// camera_profile.hpp - a camera's starting look: the BASE CURVE.
 //
 // The camera matrix (what the sensor's colors mean) comes from every RAW file already. What a file
 // cannot tell us is the camera's *look*: how its own JPEGs turn scene light into display brightness

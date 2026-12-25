@@ -1,6 +1,19 @@
 cmake_minimum_required(VERSION 3.21)
 project(literoom VERSION 0.1.0 LANGUAGES CXX)
 
+# Literoom is a 64-bit program: a 24 MP RAW is several hundred MB in memory, and the half-float conversions and
+# the render threads assume x64. On Windows the presets leave the architecture to the shell (strategy "external"),
+# and a plain "Developer PowerShell for VS" can be a 32-bit one, which would build a 32-bit program without a word.
+option(LITEROOM_ALLOW_32BIT "Allow configuring a 32-bit build (not supported)" OFF)
+if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT LITEROOM_ALLOW_32BIT)
+    message(FATAL_ERROR
+        "This would be a 32-bit build (compiler: ${CMAKE_CXX_COMPILER}), and Literoom needs 64-bit.\n"
+        "  Windows: close this shell and open \"x64 Native Tools Command Prompt for VS\", or in PowerShell run\n"
+        "    & \"<Visual Studio folder>\\Common7\\Tools\\Launch-VsDevShell.ps1\" -Arch amd64 -HostArch amd64\n"
+        "  then delete this build folder (its cache remembers the 32-bit compiler) and configure again.\n"
+        "  The compiler path should contain Hostx64\\x64, not Hostx86\\x86.")
+endif()
+
 # Set before anything is fetched so Catch2 is built with the same settings.
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -498,7 +511,7 @@ if(LITEROOM_TESTS)
         DEPENDS literoom_golden_render_test
         COMMENT "golden: recording render_${CMAKE_CXX_COMPILER_ID}_<config>.txt")
 
-    # ---- PV2 golden: fingerprints of the RAW tone engine (plan.md Phase 1 step 8), same scheme as above ----
+    # ---- PV2 golden: fingerprints of the RAW tone engine, same scheme as above ----
     #   cmake --build --preset <p> --target literoom_pv2_golden_record   (once per compiler/config)
     #   ctest --preset <p> -R literoom_pv2_golden                        (skipped until recorded)
     set(PV2_GOLDEN_FILE
