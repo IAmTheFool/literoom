@@ -104,6 +104,7 @@ enum class AdjId : int
   NoiseDetail,
   NoiseContrast,
   NoiseColor,
+  Glow, // bloom around the bright areas (neighbor_fx.hpp)
   Blur,
   // Effects (Stage::Effects, see engine/detail/film_fx.hpp): Vignette and Grain, the
   // last step of the pipeline, global only (masks do not get them). Keep them
@@ -340,6 +341,9 @@ inline constexpr std::array<AdjustmentSpec, adjIndex(AdjId::Count)>
         {AdjId::NoiseContrast, "Noise Contrast", 0.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Detail},
         {AdjId::NoiseColor, "Color Noise", 0.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Detail},
+        // Glow: the bright areas spread a soft light around them, 0..100.
+        {AdjId::Glow, "Glow", 0.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Detail},
         // Blur: a color blur from none to very soft, 0..100 (mostly for masks).
         {AdjId::Blur, "Blur", 0.0f, 100.0f, nullptr,

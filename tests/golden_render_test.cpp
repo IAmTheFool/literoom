@@ -356,7 +356,7 @@ namespace golden
     if (i > idx(AdjId::LutAmount)) // the LUT's strength sits right after the Filters
       pos -= 1;
     for (AdjId id : {AdjId::SharpenRadius, AdjId::SharpenDetail, AdjId::SharpenMasking,
-                     AdjId::NoiseDetail, AdjId::NoiseContrast})
+                     AdjId::NoiseDetail, AdjId::NoiseContrast, AdjId::Glow})
       if (i > idx(id))
         pos -= 1;
     return pos;
@@ -386,7 +386,8 @@ namespace golden
   static bool isRefinement(AdjId id)
   {
     return (id >= AdjId::SharpenRadius && id <= AdjId::SharpenMasking) ||
-           id == AdjId::NoiseDetail || id == AdjId::NoiseContrast;
+           id == AdjId::NoiseDetail || id == AdjId::NoiseContrast ||
+           id == AdjId::Glow; // newer than the recorded scenarios (cases/neighbor_fx.inc tests it)
   }
   static bool isFixedSink(AdjId id) { return isFilter(id) || isLevels(id) || isEffects(id) || isLut(id) || isRefinement(id); }
   static float fixedSinkValue(AdjId id)

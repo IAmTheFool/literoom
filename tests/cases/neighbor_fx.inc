@@ -686,3 +686,32 @@ TEST_CASE("neighbor_fx: detailRefinements", "[neighbor_fx]")
 }
 
 } // namespace neighbor_fx_cases
+
+TEST_CASE("neighbor_fx: glow spreads light from bright areas only", "[neighbor_fx]")
+{
+  // A dark picture with a white square in the middle.
+  const int W = 128, H = 128;
+  std::vector<uint8_t> src(static_cast<size_t>(W) * H * 4, 40);
+  for (int y = 54; y < 74; ++y)
+    for (int x = 54; x < 74; ++x)
+      for (int c = 0; c < 3; ++c)
+        src[(static_cast<size_t>(y) * W + x) * 4 + c] = 255;
+  const neighbor_fx::Gains g = neighbor_fx::gainsFromValues(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100);
+  CHECK(g.any());
+  neighbor_fx::Planes pl;
+  REQUIRE(neighbor_fx::acquire(pl, src.data(), 0, W, H, g.need(), nullptr, 0));
+  std::vector<uint8_t> out = src;
+  neighbor_fx::apply<uint8_t>(pl, g, src.data(), out.data(), static_cast<size_t>(W) * H, 0, W);
+  const auto at = [&](int x, int y) { return static_cast<int>(out[(static_cast<size_t>(y) * W + x) * 4]); };
+  CHECK(at(52, 64) > 40);   // just outside the square
+  CHECK(at(2, 2) == 40);    // far away
+  CHECK(at(64, 64) == 255); // white stays white
+
+  // Nothing bright: nothing changes.
+  const std::vector<uint8_t> dim(src.size(), 100);
+  neighbor_fx::Planes pd;
+  REQUIRE(neighbor_fx::acquire(pd, dim.data(), 0, W, H, g.need(), nullptr, 0));
+  std::vector<uint8_t> same = dim;
+  neighbor_fx::apply<uint8_t>(pd, g, dim.data(), same.data(), static_cast<size_t>(W) * H, 0, W);
+  CHECK(same == dim);
+}

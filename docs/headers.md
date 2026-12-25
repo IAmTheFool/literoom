@@ -155,7 +155,7 @@ The Adjust sliders. `AdjId` names every slider, `kAdjustmentSpecs` is the table 
 | `kGammaOctaves` | `float` | 2 | Gamma's exponent is `2^(-v / 100 * kGammaOctaves)`, so the exponent runs from 0.25 (+100) to 4 (-100) |
 
 **Types**
-- `enum class AdjId : int`: `Exposure, Brightness, Contrast, Highlights, Shadows, Whites, Blacks, BlackPoint, WhitePoint, Gamma, Temperature, Tint, Vibrance, Saturation, Hue, ColorizeHue, ColorizeAmount, Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, BleachBypass, Threshold, CrossProcess, LutAmount, Texture, Clarity, Sharpness, Dehaze, NoiseLuma, NoiseColor, Blur, Vignette, VignetteMidpoint, VignetteFeather, Grain, GrainSize, GrainRoughness, Count`. The order **must** match `kAdjustmentSpecs` (it is the index).
+- `enum class AdjId : int`: `Exposure, Brightness, Contrast, Highlights, Shadows, Whites, Blacks, BlackPoint, WhitePoint, Gamma, Temperature, Tint, Vibrance, Saturation, Hue, ColorizeHue, ColorizeAmount, Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, BleachBypass, Threshold, CrossProcess, LutAmount, Texture, Clarity, Sharpness, Dehaze, NoiseLuma, NoiseColor, Glow, Blur, Vignette, VignetteMidpoint, VignetteFeather, Grain, GrainSize, GrainRoughness, Count`. The order **must** match `kAdjustmentSpecs` (it is the index).
 - `struct AdjustmentSpec`
 
   | Field | Type | Meaning |
@@ -187,7 +187,7 @@ The Adjust sliders. `AdjId` names every slider, `kAdjustmentSpecs` is the table 
 | Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, Bleach Bypass, Threshold, Cross Process | 0..100 | Color | none (the Filters block of `color_pass.hpp`; 0 = off). Their labels are sidecar keys, so never rename them |
 | LUT Amount | 0..100 | Color | none (the strength of the 3D LUT, last step of the color pass; 0 = off. Global only. Its label is a sidecar key, so never rename it) |
 | Texture, Clarity, Dehaze | -100..100 | Detail | none |
-| Sharpness, NoiseLuma ("Noise Reduction"), NoiseColor ("Color Noise"), Blur | 0..100 | Detail | none |
+| Sharpness, NoiseLuma ("Noise Reduction"), NoiseColor ("Color Noise"), Glow, Blur | 0..100 | Detail | none |
 | Vignette | -100..100 | Effects | none (`film_fx.hpp`; negative darkens the edges, positive lightens them, 0 = off) |
 | Vignette Midpoint, Vignette Feather | -100..100 | Effects | none (offsets from the default look: 0 = midpoint and feather halfway; + moves the ramp outward / widens it) |
 | Grain | 0..100 | Effects | none (0 = off) |
@@ -464,7 +464,7 @@ Auto Tone: turns a luma histogram into values for Exposure, Contrast, Whites and
 **`ColorPass buildColorPass() const`**: `makeColorPass` from Temperature, Tint, Vibrance, Saturation, Hue, Colorize Hue and Amount, the Mixer, the grade, the ten Filters (via `filterValuesFromAdj(values_)`) and the 3D LUT: `makeLutPass(acquireLut(lut_).lut, LUT Amount)`, so the pass holds a shared pointer to the cached table and an unavailable LUT is simply inactive.
 
 **`RenderParams buildRenderParams(std::shared_ptr<const Lut3D> lut, const LutSpace &space = {}) const`** (`space`: the picture's space as the LUT stage needs it; empty for sRGB, `lutSpaceOf(e)` in the app)
-- Freezes the whole state into a self-contained value: `luts` from `buildChannelLuts()`, `toneF` from `makeToneSet(values_, curves_)` (the float tone tables the render uses; always set, even when nothing is on, in which case `toneF->identity` is true and the stage is skipped), `color` from `buildColorPass()`, `fx` from `neighbor_fx::gainsFromValues` (Texture, Clarity, Sharpness, Dehaze, Noise Reduction, Color Noise, Blur), `masks` from `buildMaskPasses(masks_, geoFrame())` (only if there are masks), and `film` from `filmFromAdj(values_)` (Vignette and Grain: global, applied after the masks).
+- Freezes the whole state into a self-contained value: `luts` from `buildChannelLuts()`, `toneF` from `makeToneSet(values_, curves_)` (the float tone tables the render uses; always set, even when nothing is on, in which case `toneF->identity` is true and the stage is skipped), `color` from `buildColorPass()`, `fx` from `neighbor_fx::gainsFromValues` (Texture, Clarity, Sharpness, Dehaze, Noise Reduction, Color Noise, Glow, Blur), `masks` from `buildMaskPasses(masks_, geoFrame())` (only if there are masks), and `film` from `filmFromAdj(values_)` (Vignette and Grain: global, applied after the masks).
 
 ### `render_params.hpp`
 `RenderParams` and `MaskPass`: everything the per-pixel pipeline needs, frozen into one small copyable value. Built from the edit state in O(256), so the UI thread builds one and hands a copy to a worker; the worker never touches the `AdjustmentSet`, which the UI thread keeps mutating. No pixels, no UI.
@@ -977,7 +977,8 @@ Dehaze, noise reduction (luminance and color) and Blur, built on the same idea a
 - **Dehaze (positive)**: dark-channel prior. A tiny "veil" map gives `t = 1 − omega·dark/A` (`omega = 0.85 × amount`, clamped to `t >= 0.25`), then `J = A + (I − A)/t`. **Dehaze (negative)** needs no map: a flat blend toward gray 235 by `0.6 × |amount|`.
 - **Blur**: a color blur stored at three fixed strengths at reduced resolution; the slider interpolates between source → level 0 → level 1 → level 2.
 - Noise reduction and blur are applied as a **delta measured on the source** ("blurred minus source") added to the current pixel, so they sit on top of the tone and color sliders instead of undoing them.
-- Order inside `apply()`: Dehaze, detail layers (`addPixels`), luminance NR, color NR, Blur last (so it wins).
+- Order inside `apply()`: Dehaze, detail layers (`addPixels`), luminance NR, color NR, Blur, then Glow.
+- **Glow**: the source's bright areas (luma 150 to 230 and up), blurred at reduced size and screened onto the pixel.
 
 **Constants**
 

@@ -60,7 +60,7 @@ TEST_CASE("adjustments: ranges", "[adjustments]")
   CHECK((spec(AdjId::ColorizeHue).min == 0.0f && spec(AdjId::ColorizeHue).max == 360.0f));
   CHECK((spec(AdjId::ColorizeAmount).min == 0.0f && spec(AdjId::ColorizeAmount).max == 100.0f));
   // One-sided sliders: they only add an effect.
-  for (AdjId id : {AdjId::Sharpness, AdjId::NoiseLuma, AdjId::NoiseColor, AdjId::Blur,
+  for (AdjId id : {AdjId::Sharpness, AdjId::NoiseLuma, AdjId::NoiseColor, AdjId::Glow, AdjId::Blur,
                    AdjId::SharpenMasking, AdjId::NoiseContrast})
     CHECK((spec(id).min == 0.0f && spec(id).max == 100.0f));
   // The Filters are strengths too: 0 (off) to 100.

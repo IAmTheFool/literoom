@@ -39,8 +39,10 @@
 // measured on the source ("blurred minus source"), added to the current pixel,
 // so they sit on top of the tone and color sliders instead of undoing them.
 //
+//  Glow. The source's bright areas, blurred widely, screened onto the pixel.
+//
 // Order inside apply(): Dehaze (it rescales the pixel, so it goes first), then
-// the detail layers, then noise reduction, then blur (last, so it wins).
+// the detail layers, then noise reduction, then blur, then glow.
 //
 // Slider values are sanitized in gainsFromValues (clamped to their ranges,
 // NaN/inf treated as 0), so the per-pixel code only ever sees finite values.
@@ -95,6 +97,11 @@ constexpr float kHazeLight = 235.0f;     // ...toward this gray
 constexpr float kBlurSigmaFrac[3] = {0.004f, 0.012f, 0.035f}; // x long edge
 constexpr float kBlurSigmaMin = 1.5f;
 constexpr float kBlurTargetSigma = 2.5f; // sigma, in reduced px, of the stored blur
+
+constexpr float kGlowSigmaFrac = 0.015f; // of the long edge
+constexpr float kGlowFrom = 150.0f;      // luma (levels) where a pixel starts to glow...
+constexpr float kGlowFull = 230.0f;      // ...and where it glows fully
+constexpr float kGlowStrength = 1.5f;    // Glow 100: the spread light x this
 
 // ---- a small multi-channel map (reduced resolution) ----
 // Values are stored * fix (16 for an 8-bit source, 64 for a 16-bit one), like detail_layer::Plane.
@@ -500,6 +507,65 @@ inline std::shared_ptr<Map> buildBlurLevel(const S *rgba, int w, int h,
   return m;
 }
 
+// ---- bright pass (glow) ----
+
+// The picture's bright areas only (by luma), reduced and blurred widely.
+template <class S>
+inline std::shared_ptr<Map> buildGlow(const S *rgba, int w, int h,
+                                      const std::atomic<uint64_t> *latest, uint64_t gen)
+{
+  using T = dl::SrcTraits<S>;
+  const float sigma = std::max(kBlurSigmaMin, kGlowSigmaFrac * static_cast<float>(std::max(w, h)));
+  const int f = std::max(1, static_cast<int>(std::lround(sigma / kBlurTargetSigma)));
+  const int rw = (w + f - 1) / f, rh = (h + f - 1) / f;
+  const size_t n = static_cast<size_t>(rw) * rh;
+  std::array<dl::Plane, 3> ch;
+  for (auto &p : ch)
+    p.resize(n);
+  for (int ry = 0; ry < rh; ++ry)
+  {
+    if ((ry & 7) == 0 && dl::cancelled(latest, gen))
+      return nullptr;
+    const int y0 = ry * f, y1 = std::min(h, y0 + f);
+    for (int rx = 0; rx < rw; ++rx)
+    {
+      const int x0 = rx * f, x1 = std::min(w, x0 + f);
+      float sum[3] = {0, 0, 0};
+      for (int y = y0; y < y1; ++y)
+      {
+        const S *p = rgba + (static_cast<size_t>(y) * w + x0) * 4;
+        for (int x = x0; x < x1; ++x, p += 4)
+        {
+          float k = (T::lumaFix(p) * T::kInvFix - kGlowFrom) * (1.0f / (kGlowFull - kGlowFrom));
+          k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
+          k = k * k * (3.0f - 2.0f * k);
+          for (int c = 0; c < 3; ++c)
+            sum[c] += T::level(p[c]) * k;
+        }
+      }
+      const float scale = T::kFix / static_cast<float>((y1 - y0) * (x1 - x0));
+      for (int c = 0; c < 3; ++c)
+        ch[static_cast<size_t>(c)][static_cast<size_t>(ry) * rw + rx] =
+            static_cast<uint16_t>(sum[c] * scale + 0.5f);
+    }
+  }
+  const int r = boxRadiusForSigma(std::max(0.8f, sigma / static_cast<float>(f)));
+  for (auto &p : ch)
+    if (!blurPlane(p, static_cast<size_t>(rw), static_cast<size_t>(rh), r, latest, gen))
+      return nullptr;
+  auto m = std::make_shared<Map>();
+  m->w = rw;
+  m->h = rh;
+  m->ch = 3;
+  m->scale = 1.0f / static_cast<float>(f);
+  m->fix = T::kFix;
+  m->v.resize(n * 3);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t c = 0; c < 3; ++c)
+      m->v[i * 3 + c] = ch[c][i];
+  return m;
+}
+
 // Bilinear sample of a map at SOURCE pixel (x, y); `out` gets `ch` values
 // in the map's own plane units (still * m.fix: 16 for an 8-bit source, 64 for a 16-bit one).
 // Coordinates are clamped to the map.
@@ -535,6 +601,7 @@ struct Gains
   float nrLuma = 0.0f;  // 0..1
   float nrColor = 0.0f; // 0..1
   float blur = 0.0f;    // 0..1
+  float glow = 0.0f;    // 0..1
   // These only shape Sharpness and Noise Reduction, so any() ignores them.
   float shRadius = 0.0f;   // -1 (finer) .. +1 (wider)
   float shDetail = 0.0f;   // -1 (hold back halos) .. +1 (bring up faint texture)
@@ -549,7 +616,7 @@ struct Gains
   bool any() const
   {
     return detail.any() || dehaze != 0.0f || nrLuma != 0.0f ||
-           nrColor != 0.0f || blur != 0.0f;
+           nrColor != 0.0f || blur != 0.0f || glow != 0.0f;
   }
 
   // Which blur levels this setting reads: position 0..3 along
@@ -565,7 +632,7 @@ struct Gains
 
   // Bits: 0..2 the luma detail planes (Texture, Clarity, Sharpness; noise
   // reduction reads Sharpness's), 3 chroma planes, 4 veil, 5..7 blur levels,
-  // 8 fine, 9 wide, 10 edge.
+  // 8 fine, 9 wide, 10 edge, 11 glow.
   uint32_t need() const
   {
     uint32_t n = detail.need();
@@ -576,6 +643,8 @@ struct Gains
     if (dehaze > 0.0f)
       n |= 1u << 4;
     n |= blurLevels() << 5;
+    if (glow > 0.0f)
+      n |= 1u << 11;
     if (sharpenShaped())
     {
       if (shRadius < 0.0f)
@@ -600,7 +669,7 @@ inline Gains gainsFromValues(float texture, float clarity, float sharpness,
                              float noiseColor = 0.0f, float blur = 0.0f,
                              float sharpenRadius = 0.0f, float sharpenDetail = 0.0f,
                              float sharpenMasking = 0.0f, float noiseDetail = 0.0f,
-                             float noiseContrast = 0.0f)
+                             float noiseContrast = 0.0f, float glow = 0.0f)
 {
   auto sane = [](float v, float lo, float hi)
   { return std::isfinite(v) ? std::clamp(v, lo, hi) : 0.0f; };
@@ -610,6 +679,7 @@ inline Gains gainsFromValues(float texture, float clarity, float sharpness,
   g.nrLuma = sane(noiseLuma, 0.0f, 100.0f) / 100.0f;
   g.nrColor = sane(noiseColor, 0.0f, 100.0f) / 100.0f;
   g.blur = sane(blur, 0.0f, 100.0f) / 100.0f;
+  g.glow = sane(glow, 0.0f, 100.0f) / 100.0f;
   g.shRadius = sane(sharpenRadius, -100.0f, 100.0f) / 100.0f;
   g.shDetail = sane(sharpenDetail, -100.0f, 100.0f) / 100.0f;
   g.shMasking = sane(sharpenMasking, 0.0f, 100.0f) / 100.0f;
@@ -626,6 +696,7 @@ struct Planes
   dl::Cache::PlanePtr chroma[2];
   MapPtr veil;
   MapPtr blur[3];
+  MapPtr glow;
   dl::Cache::PlanePtr fine, wide, edge;
 };
 
@@ -672,6 +743,14 @@ inline bool acquireT(Planes &out, const S *rgba, uint64_t serial, int w, int h,
       if (!out.blur[k])
         return false;
     }
+  if (need & (1u << 11))
+  {
+    out.glow = mapStore().get(serial, w, h, 50,
+                              [&]() -> std::shared_ptr<Map>
+                              { return buildGlow(rgba, w, h, latest, gen); });
+    if (!out.glow)
+      return false;
+  }
   auto sharpenPlane = [&](dl::Cache::PlanePtr &dst, int kind, auto &&fill)
   {
     dst = sharpenStore().get(serial, w, h, kind,
@@ -934,6 +1013,30 @@ inline void blurPass(const MapPtr *levels, float amount, const S *src,
   }
 }
 
+// Screen blend of the spread light onto the pixel: it only brightens, and white stays white.
+template <class Dst>
+inline void glowPass(const Map *glow, float amount, Dst *dst, size_t count, size_t first, int W)
+{
+  if (!glow)
+    return;
+  const float k = amount * kGlowStrength / glow->fix;
+  Walker wk(first, W);
+  for (size_t i = 0; i < count; ++i, wk.next())
+  {
+    float light[3];
+    sampleMap(*glow, wk.x, wk.y, light);
+    Dst *o = dst + i * 4;
+    for (int c = 0; c < 3; ++c)
+    {
+      float g = light[c] * k;
+      if (g > 255.0f)
+        g = 255.0f;
+      const float v = static_cast<float>(o[c]);
+      put(&o[c], v + g * (255.0f - v) * (1.0f / 255.0f));
+    }
+  }
+}
+
 // All the neighbor effects for `count` consecutive pixels of `dst` (RGBA8 or float levels,
 // alpha untouched). `src` holds the SOURCE pixels for the same positions (RGBA8 or 16-bit: the
 // planes in `pl` must have been built from a source of the same type) and `first` is their index
@@ -963,6 +1066,8 @@ inline void apply(const Planes &pl, const Gains &g, const S *src,
                 count, first);
   if (g.blur > 0.0f)
     blurPass(pl.blur, g.blur, src, dst, count, first, W);
+  if (g.glow > 0.0f)
+    glowPass(pl.glow.get(), g.glow, dst, count, first, W);
 }
 
 } // namespace neighbor_fx
