@@ -70,6 +70,8 @@ TEST_CASE("adjustments: ranges", "[adjustments]")
   // Two-sided ones are symmetric.
   for (AdjId id : {AdjId::Contrast, AdjId::Highlights, AdjId::Shadows, AdjId::Whites, AdjId::Blacks,
                    AdjId::Gamma, AdjId::Temperature, AdjId::Tint, AdjId::Vibrance, AdjId::Saturation, AdjId::Hue,
+                   AdjId::ShadowTint, AdjId::RedPrimaryHue, AdjId::RedPrimarySat, AdjId::GreenPrimaryHue,
+                   AdjId::GreenPrimarySat, AdjId::BluePrimaryHue, AdjId::BluePrimarySat,
                    AdjId::Texture, AdjId::Clarity, AdjId::Dehaze,
                    AdjId::SharpenRadius, AdjId::SharpenDetail, AdjId::NoiseDetail})
     CHECK(spec(id).min == -spec(id).max);
@@ -149,7 +151,8 @@ TEST_CASE("adjustments: filterBlock", "[adjustments]")
     CHECK(s.label == labels[i]); // the labels are sidecar keys: renaming one orphans saved values
     CHECK(adjIndex(filters[i]) == adjIndex(AdjId::Greyscale) + i); // contiguous, in order
   }
-  CHECK(adjIndex(AdjId::Greyscale) == adjIndex(AdjId::ColorizeAmount) + 1);
+  CHECK(adjIndex(AdjId::ShadowTint) == adjIndex(AdjId::ColorizeAmount) + 1); // then Calibration
+  CHECK(adjIndex(AdjId::Greyscale) == adjIndex(AdjId::BluePrimarySat) + 1);
   CHECK(adjIndex(AdjId::Solarize) + 1 == adjIndex(AdjId::BleachBypass)); // the newer three follow Solarize
   CHECK(adjIndex(AdjId::LutAmount) == adjIndex(AdjId::CrossProcess) + 1); // the LUT strength closes the Color stage
   CHECK(adjIndex(AdjId::Texture) == adjIndex(AdjId::LutAmount) + 1);

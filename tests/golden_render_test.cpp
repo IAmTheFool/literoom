@@ -359,6 +359,9 @@ namespace golden
                      AdjId::NoiseDetail, AdjId::NoiseContrast, AdjId::Glow})
       if (i > idx(id))
         pos -= 1;
+    for (const auto &sp : kAdjustmentSpecs)
+      if (isCalibration(sp.id) && i > idx(sp.id))
+        pos -= 1;
     return pos;
   }
   // The Levels sliders (Black Point ... Gamma) are one contiguous block too.
@@ -387,7 +390,7 @@ namespace golden
   {
     return (id >= AdjId::SharpenRadius && id <= AdjId::SharpenMasking) ||
            id == AdjId::NoiseDetail || id == AdjId::NoiseContrast ||
-           id == AdjId::Glow; // newer than the recorded scenarios (cases/neighbor_fx.inc tests it)
+           isCalibration(id) || id == AdjId::Glow; // newer than the recorded scenarios (cases/neighbor_fx.inc tests it)
   }
   static bool isFixedSink(AdjId id) { return isFilter(id) || isLevels(id) || isEffects(id) || isLut(id) || isRefinement(id); }
   static float fixedSinkValue(AdjId id)

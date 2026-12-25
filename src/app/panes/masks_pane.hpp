@@ -629,9 +629,9 @@ inline MaskPaneViews buildMaskPanes(App &app) {
   fxBasic.addChild(sectionLabel("Tone"));
   for (const auto &spec : kAdjustmentSpecs) {
     // Vignette and Grain are global only (renderToDisplay applies them after the
-    // masks), and so is the 3D LUT: a mask gets no sliders for them.
+    // masks), and so are the 3D LUT and Camera Calibration: a mask gets no sliders for them.
     if (spec.stage == AdjustmentSpec::Stage::Effects ||
-        spec.id == AdjId::LutAmount)
+        spec.id == AdjId::LutAmount || isCalibration(spec.id))
       continue;
     if (!maskColorHeaderAdded && spec.stage == AdjustmentSpec::Stage::Color) {
       fxBasic.addChild(sectionLabel("Color"));

@@ -682,7 +682,12 @@ public:
                                  get(AdjId::ColorizeAmount),
                                  filterValuesFromAdj(cur_.values),
                                  makeLutPass(std::move(lut), get(AdjId::LutAmount)),
-                                 cur_.points);
+                                 cur_.points,
+                                 Calibration{get(AdjId::ShadowTint),
+                                             {get(AdjId::RedPrimaryHue), get(AdjId::GreenPrimaryHue),
+                                              get(AdjId::BluePrimaryHue)},
+                                             {get(AdjId::RedPrimarySat), get(AdjId::GreenPrimarySat),
+                                              get(AdjId::BluePrimarySat)}});
     cp.lutSpace = space; // kept even when no LUT is on: a LUT preview swaps one in later
     return cp;
   }

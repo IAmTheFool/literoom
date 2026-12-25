@@ -875,3 +875,31 @@ TEST_CASE("color_pass: bulkEqualsPerPixel", "[color_pass]")
 
 
 } // namespace color_pass_cases
+
+TEST_CASE("color_pass: calibration keeps grays and moves colors", "[color_pass]")
+{
+  Calibration c;
+  CHECK(!makeCalibrationPass(c).any());
+  c.hue[0] = 100;
+  c.sat[1] = -50;
+  c.hue[2] = 30;
+  const CalibrationPass p = makeCalibrationPass(c);
+  CHECK(p.matrix);
+  for (int row = 0; row < 3; ++row)
+    CHECK(std::fabs(p.m[row * 3] + p.m[row * 3 + 1] + p.m[row * 3 + 2] - 1.0f) < 1e-5f);
+  float r = 200, g = 40, b = 40;
+  Calibration red;
+  red.hue[0] = 100;
+  applyCalibrationPixel(makeCalibrationPass(red), r, g, b);
+  CHECK(g > 40.0f); // red moved toward orange
+  CHECK(b < 40.0f);
+
+  Calibration tint;
+  tint.shadowTint = 100;
+  const CalibrationPass t = makeCalibrationPass(tint);
+  float k[3] = {0, 0, 0}, m[3] = {80, 80, 80};
+  applyCalibrationPixel(t, k[0], k[1], k[2]);
+  applyCalibrationPixel(t, m[0], m[1], m[2]);
+  CHECK((k[0] == 0.0f && k[1] == 0.0f && k[2] == 0.0f));
+  CHECK((m[0] > 80.0f && m[1] < 80.0f && m[2] > 80.0f));
+}

@@ -73,6 +73,14 @@ enum class AdjId : int
   Hue,
   ColorizeHue,
   ColorizeAmount,
+  // Camera Calibration (engine/color/calibration.hpp). Color stage, global only.
+  ShadowTint,
+  RedPrimaryHue,
+  RedPrimarySat,
+  GreenPrimaryHue,
+  GreenPrimarySat,
+  BluePrimaryHue,
+  BluePrimarySat,
   // Filters: strength 0..100 each (0 = off). Still Stage::Color; the "look"
   // block at the end of the color pass. Keep them inside the Color block.
   Greyscale,
@@ -121,6 +129,7 @@ enum class AdjId : int
 };
 
 constexpr size_t adjIndex(AdjId id) { return static_cast<size_t>(id); }
+constexpr bool isCalibration(AdjId id) { return id >= AdjId::ShadowTint && id <= AdjId::BluePrimarySat; }
 
 // One slider's identity, range, and per-channel transform. `apply` takes a
 // single channel's 0..255 value (not the whole image) and returns the
@@ -284,6 +293,21 @@ inline constexpr std::array<AdjustmentSpec, adjIndex(AdjId::Count)>
         {AdjId::ColorizeHue, "Colorize Hue", 0.0f, 360.0f, nullptr,
          AdjustmentSpec::Stage::Color},
         {AdjId::ColorizeAmount, "Colorize Amount", 0.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        // Camera Calibration. NOTE: these labels are sidecar keys.
+        {AdjId::ShadowTint, "Shadow Tint", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::RedPrimaryHue, "Red Primary Hue", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::RedPrimarySat, "Red Primary Saturation", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::GreenPrimaryHue, "Green Primary Hue", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::GreenPrimarySat, "Green Primary Saturation", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::BluePrimaryHue, "Blue Primary Hue", -100.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Color},
+        {AdjId::BluePrimarySat, "Blue Primary Saturation", -100.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Color},
         // Filters (see FilterPass in color_pass.hpp). Strength 0..100: the
         // result is lerp(pixel, filtered pixel, value / 100), except Posterize, where

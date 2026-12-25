@@ -37,7 +37,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | Folder | Headers |
 |---|---|
 | `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table` |
-| `color/` | `color_mix`, `point_color`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space`, `luma` |
+| `color/` | `calibration`, `color_mix`, `point_color`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space`, `luma` |
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
 | `edit/` | `adjustment_set`, `render_params` |
@@ -155,7 +155,7 @@ The Adjust sliders. `AdjId` names every slider, `kAdjustmentSpecs` is the table 
 | `kGammaOctaves` | `float` | 2 | Gamma's exponent is `2^(-v / 100 * kGammaOctaves)`, so the exponent runs from 0.25 (+100) to 4 (-100) |
 
 **Types**
-- `enum class AdjId : int`: `Exposure, Brightness, Contrast, Highlights, Shadows, Whites, Blacks, BlackPoint, WhitePoint, Gamma, Temperature, Tint, Vibrance, Saturation, Hue, ColorizeHue, ColorizeAmount, Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, BleachBypass, Threshold, CrossProcess, LutAmount, Texture, Clarity, Sharpness, Dehaze, NoiseLuma, NoiseColor, Glow, Blur, Vignette, VignetteMidpoint, VignetteFeather, Grain, GrainSize, GrainRoughness, Count`. The order **must** match `kAdjustmentSpecs` (it is the index).
+- `enum class AdjId : int`: `Exposure, Brightness, Contrast, Highlights, Shadows, Whites, Blacks, BlackPoint, WhitePoint, Gamma, Temperature, Tint, Vibrance, Saturation, Hue, ColorizeHue, ColorizeAmount, ShadowTint, RedPrimaryHue, RedPrimarySat, GreenPrimaryHue, GreenPrimarySat, BluePrimaryHue, BluePrimarySat, Greyscale, Sepia, Vintage, Fade, Negative, Posterize, Solarize, BleachBypass, Threshold, CrossProcess, LutAmount, Texture, Clarity, Sharpness, Dehaze, NoiseLuma, NoiseColor, Glow, Blur, Vignette, VignetteMidpoint, VignetteFeather, Grain, GrainSize, GrainRoughness, Count`. The order **must** match `kAdjustmentSpecs` (it is the index).
 - `struct AdjustmentSpec`
 
   | Field | Type | Meaning |
@@ -695,6 +695,10 @@ The luma weights, named in one place. Four sets: Rec.601 float (Color Grading, F
 ### `point_color.hpp`
 
 Point Color: up to `kMaxPointColors` (8) picked colors (`PointColor`: the sample as hue / saturation / lightness, three shifts and a Range). `makePointColorPass` keeps only the points that shift something; `applyPointColorPixel` runs in `applyColorPassF` right after the Color Mixer. Every point is weighed against the same incoming color, so order does not matter, and a pixel out of every point's reach is left as it was. Global only (no masks). **Depends on:** `color_mix.hpp`. No UI. **Test:** `cases/point_color.inc`.
+
+### `calibration.hpp`
+
+Camera Calibration: hue and saturation of the three primaries as a 3x3 matrix whose rows sum to 1 (neutrals stay neutral), plus Shadow Tint (zero at black and white, luma kept). Runs in `applyColorPassF` right after the white-balance gains. Global only. **Depends on:** nothing. No UI. **Test:** `cases/color_pass.inc`.
 
 ### `color_grade.hpp`
 Color Grading: Shadows, Midtones, Highlights and Global wheels, baked into one per-luma table of RGB offsets (`GradeLut`). Pure math.

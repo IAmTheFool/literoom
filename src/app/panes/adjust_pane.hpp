@@ -123,6 +123,15 @@ inline View buildAdjustPane(App &app) {
           [&app] { app.controller.picker.toggleWbPicker(); },
           [&app] { return app.controller.picker.wbPickerActive(); }, false,
           [&app] { return app.state.editor.chain.image != nullptr && !app.state.editor.chain.dragging; }));
+    // Camera Calibration gets its own heading inside the Color tab.
+    if (spec.id == AdjId::ShadowTint) {
+      Text heading;
+      heading.label = std::string("Calibration");
+      heading.fontSize = 13.0f;
+      heading.fontWeight = FontWeight::SemiBold;
+      heading.color = kColorTextDark;
+      dst.addChild(std::move(heading));
+    }
     dst.addChild(buildAdjustmentSlider(app, spec));
   }
 

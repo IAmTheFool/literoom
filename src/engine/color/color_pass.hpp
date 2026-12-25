@@ -1,4 +1,4 @@
-// color_pass.hpp - The float per-pixel color pass: white balance, vibrance, saturation,
+// color_pass.hpp - The float per-pixel color pass: white balance, calibration, vibrance, saturation,
 // hue, Color Mixer, Point Color, colorize, Color Grading, Filters, 3D LUT. applyColorPassF runs on float
 // levels (the pipeline); applyColorPass is the same pass on RGBA8 bytes.
 #pragma once
@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/color/calibration.hpp"
 #include "engine/color/color_grade.hpp"
 #include "engine/color/color_mix.hpp"
 #include "engine/color/lut3d.hpp"
@@ -223,6 +224,7 @@ struct ColorPass
 {
   bool active = false;                         // false = skip the pass entirely (fast path)
   float gain[3] = {1, 1, 1};                   // per-channel white-balance gains (R,G,B)
+  CalibrationPass calib;                       // Camera Calibration, right after the gains
   float vibrance = 0.0f;                       // -1..+1
   float saturation = 1.0f;                     // multiplier: 0 = gray, 1 = untouched, 2 = double
   bool hue = false;                            // Hue shift enabled (hueM is valid)
@@ -248,7 +250,8 @@ inline ColorPass makeColorPass(float temperature, float tint, float vibrance,
                                float colorizeAmount = 0.0f,
                                const FilterValues &filters = FilterValues{},
                                const LutPass &lut = LutPass{},
-                               const PointColorList &points = {})
+                               const PointColorList &points = {},
+                               const Calibration &calibration = {})
 {
   // Sanitize first: NaN/inf -> 0, everything else clamped to its range. A NaN
   // here would otherwise reach static_cast<int> and then a table index.
@@ -270,12 +273,13 @@ inline ColorPass makeColorPass(float temperature, float tint, float vibrance,
   cp.mix = mixAnyNonZero(mixv);
   cp.grade = grade.anyActive();
   cp.points = makePointColorPass(points); // sanitizes its own values
+  cp.calib = makeCalibrationPass(calibration); // sanitizes its own values
   cp.hue = hueShift != 0.0f;
   cp.colorize = colorizeAmount > 0.0f;
   cp.filters = makeFilterPass(filters); // sanitizes its own values
   if (lut.any())                        // makeLutPass already vetted the table and the amount
     cp.lut = lut;
-  cp.active = cp.mix || cp.points.count > 0 || cp.grade || cp.hue || cp.colorize || cp.filters.any ||
+  cp.active = cp.calib.any() || cp.mix || cp.points.count > 0 || cp.grade || cp.hue || cp.colorize || cp.filters.any ||
               cp.lut.any() ||
               temperature != 0.0f || tint != 0.0f || vibrance != 0.0f ||
               saturation != 0.0f;
@@ -417,7 +421,7 @@ inline ColorPass colorPassWithLut(const ColorPass &cp, const LutPass &lut)
 {
   ColorPass o = cp;
   o.lut = lut.any() ? lut : LutPass{};
-  const bool others = o.mix || o.points.count > 0 || o.grade || o.hue || o.colorize || o.filters.any ||
+  const bool others = o.calib.any() || o.mix || o.points.count > 0 || o.grade || o.hue || o.colorize || o.filters.any ||
                       o.gain[0] != 1.0f || o.gain[1] != 1.0f || o.gain[2] != 1.0f ||
                       o.vibrance != 0.0f || o.saturation != 1.0f;
   if (!others && o.lut.any())
@@ -441,6 +445,7 @@ inline void applyColorPassF(const ColorPass &cp, float *p, std::size_t n)
   if (!cp.active)
     return;
   const float gR = cp.gain[0], gG = cp.gain[1], gB = cp.gain[2];
+  const bool doCalib = cp.calib.any();
   const bool doVib = cp.vibrance != 0.0f;
   const bool doSat = cp.saturation != 1.0f;
   const bool doHue = cp.hue;
@@ -466,6 +471,8 @@ inline void applyColorPassF(const ColorPass &cp, float *p, std::size_t n)
     float r = p[i] * gR;
     float g = p[i + 1] * gG;
     float b = p[i + 2] * gB;
+    if (doCalib)
+      applyCalibrationPixel(cp.calib, r, g, b);
     if (doVib)
     {
       // Positive vibrance boosts muted colors most (weight 1 - s); negative
