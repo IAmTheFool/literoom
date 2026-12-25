@@ -57,6 +57,8 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/raw_decode.inc"
 #include "cases/camera_profile.inc"
 #include "cases/parallel.inc"
+#include "cases/pv2_isolation.inc"
+#include "cases/raw_samples.inc"
 #include "cases/image_formats.inc"
 #include "cases/image_codec16.inc"
 #include "cases/image_meta.inc"

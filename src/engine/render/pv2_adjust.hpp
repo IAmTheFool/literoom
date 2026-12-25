@@ -1,5 +1,5 @@
-// pv2_adjust.hpp - a RAW picture as the editor holds it, and how the Adjust sliders drive PV2.
-// No LibRaw in here: only what the editor needs to render.
+// pv2_adjust.hpp - a RAW picture as the editor holds it, and how the Adjust sliders drive PV2
+// (plan.md Phase 1 step 5, part 2). No LibRaw in here: only what the editor needs to render.
 //
 // For a RAW, `ChainState::source` stays a fixed, neutral development of the file (so sizes, the Before
 // view and the preview base keep working). Every render starts from the linear picture instead:

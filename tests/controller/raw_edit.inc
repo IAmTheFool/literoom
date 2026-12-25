@@ -249,5 +249,53 @@ TEST_CASE("raw edit: the sliders read in stops, Kelvin and tint", "[raw]")
   CHECK(pv2KelvinOfSlider(src, -50.0f) < pv2KelvinOfSlider(src, 0.0f));
   CHECK(pv2TintOfSlider(src, 100.0f) == Approx(std::min(150.0, src.asShot.tint + 150.0)));
 }
+TEST_CASE("raw edit: Phase 1 exit: open a RAW, edit it, export it as 16-bit TIFF and as JPEG", "[raw][threaded]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_exit.dng");
+  openGray(r, f);
+  set(r, AdjId::Exposure, -20.0f); // one stop down: linear 0.5 -> 0.25
+  r.ctl().sidecar.flush();
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "literoom_ctl_exit_out";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  ExportSettings s;
+  s.folder = dir.string();
+  std::set<std::string> used;
+
+  s.format = ExportFormat::Tiff16;
+  const ExportOutcome tiff = exportPicture(f.str(), s, used);
+  INFO(tiff.error);
+  REQUIRE(tiff.ok);
+  const auto t = image_source::openUpright(tiff.outFile, exifOrientationOf(tiff.outFile));
+  REQUIRE(t);
+  CHECK(std::abs(int(t->image->pixels[(24 * 64 + 32) * 4 + 1]) - 35209) < 600); // 137/255 in 16 bits
+
+  s.format = ExportFormat::Jpeg;
+  const ExportOutcome jpeg = exportPicture(f.str(), s, used);
+  INFO(jpeg.error);
+  REQUIRE(jpeg.ok);
+  const auto j = image_source::openUpright(jpeg.outFile, exifOrientationOf(jpeg.outFile));
+  REQUIRE(j);
+  CHECK(std::abs(int(j->image->pixels[(24 * 64 + 32) * 4 + 1]) - 35209) < 1500); // lossy: a little looser
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("raw edit: an ordinary picture's saved edits are still PV1 (no process key)", "[raw]")
+{
+  HeadlessApp r;
+  const std::string png = r.placePng("zz_pv1.png", 48, 48);
+  REQUIRE(r.openNow(png));
+  REQUIRE(r.settle());
+  r.ctl().editor.setAdjustment(AdjId::Exposure, 30.0f);
+  r.ctl().editor.adjustChanged();
+  REQUIRE(r.settle());
+  r.ctl().sidecar.flush();
+  std::ifstream in(png + kSidecarExt, std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(in)), {});
+  REQUIRE_FALSE(text.empty());
+  CHECK(text.find("\"process\"") == std::string::npos); // PV1 is never written: old builds read these files too
+  CHECK(text.find("\"Exposure\": 30") != std::string::npos);
+}
 } // namespace raw_edit_cases
 #endif

@@ -498,6 +498,25 @@ if(LITEROOM_TESTS)
         DEPENDS literoom_golden_render_test
         COMMENT "golden: recording render_${CMAKE_CXX_COMPILER_ID}_<config>.txt")
 
+    # ---- PV2 golden: fingerprints of the RAW tone engine (plan.md Phase 1 step 8), same scheme as above ----
+    #   cmake --build --preset <p> --target literoom_pv2_golden_record   (once per compiler/config)
+    #   ctest --preset <p> -R literoom_pv2_golden                        (skipped until recorded)
+    set(PV2_GOLDEN_FILE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/pv2_${CMAKE_CXX_COMPILER_ID}_$<CONFIG>.txt)
+    add_executable(literoom_pv2_golden_test tests/pv2_golden_test.cpp)
+    target_include_directories(literoom_pv2_golden_test PRIVATE ${LITEROOM_SRC})
+    target_compile_features(literoom_pv2_golden_test PRIVATE cxx_std_23)
+    target_link_libraries(literoom_pv2_golden_test PRIVATE liteui::liteui Threads::Threads literoom_codecs)
+    if(MSVC)
+        target_compile_options(literoom_pv2_golden_test PRIVATE /utf-8 /bigobj)
+    endif()
+    add_test(NAME literoom_pv2_golden COMMAND literoom_pv2_golden_test ${PV2_GOLDEN_FILE})
+    set_tests_properties(literoom_pv2_golden PROPERTIES LABELS golden TIMEOUT 300 SKIP_RETURN_CODE 77)
+    add_custom_target(literoom_pv2_golden_record
+        COMMAND literoom_pv2_golden_test --record ${PV2_GOLDEN_FILE}
+        DEPENDS literoom_pv2_golden_test
+        COMMENT "golden: recording pv2_${CMAKE_CXX_COMPILER_ID}_<config>.txt")
+
     # ---- 24 MP baseline: fingerprints + timings of a large synthetic JPEG ----
     # Own executable like the golden test. Fingerprints are exact (and per compiler + config); timings are
     # machine-specific and only warn (add --strict-timing to make them fail).

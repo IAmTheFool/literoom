@@ -1,4 +1,4 @@
-// raw_develop.hpp - PV2's working space: camera RGB -> LINEAR Rec.2020
+// raw_develop.hpp - PV2's working space (plan.md Phase 1 step 4): camera RGB -> LINEAR Rec.2020
 // (D65, half float, 1.0 = white), and from there to an sRGB picture for the viewer.
 //
 // Rec.2020 holds nearly all colors a camera records, shares sRGB's and P3's D65 white, and unlike

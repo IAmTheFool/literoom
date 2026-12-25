@@ -2,7 +2,7 @@
 //
 // decode() gives LINEAR CAMERA RGB: demosaiced, black level subtracted, scaled so the sensor's
 // white level is 1.0. NOT white balanced, no color matrix, no tone curve: those are PV2 pipeline
-// stages, and what they need is in Info. The picture is already
+// stages (plan.md Phase 1 steps 4 and 5), and what they need is in Info. The picture is already
 // rotated upright.
 //
 // preview() returns the JPEG the camera stored in the file, for thumbnails.
