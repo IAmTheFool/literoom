@@ -103,20 +103,22 @@ struct ToneTable
   }
 };
 
-// The Tone sliders of `values`, then `master` (the master curve, may be null), then `channel`
+// The Tone sliders of `values`, then `parametric` (the parametric curve's points, may be null), then `master` (the master curve, may be null), then `channel`
 // (one channel's own curve, may be null). Slider values are sanitized like toneLutFromValues
 // does (NaN / out of range handled by sanitizedValue). A curve that is not evaluable gives the
 // identity, like curveToLut.
 inline ToneTable toneTableFromValues(const AdjValues &values, const CurvePoints *master,
-                                     const CurvePoints *channel)
+                                     const CurvePoints *channel, const CurvePoints *parametric = nullptr)
 {
   constexpr float kStep = 1.0f / static_cast<float>(kToneSub);
-  std::array<float, kToneSize> mt{}, ct{};
+  std::array<float, kToneSize> pt{}, mt{}, ct{};
+  if (parametric)
+    curveSample(*parametric, pt.data(), kToneSize, kStep);
   if (master)
     curveSample(*master, mt.data(), kToneSize, kStep);
   if (channel)
     curveSample(*channel, ct.data(), kToneSize, kStep);
-  // The whole chain at one input level: sliders, master curve, channel curve.
+  // The whole chain at one input level: sliders, parametric curve, master curve, channel curve.
   const auto chain = [&](float x)
   {
     for (const auto &spec : kAdjustmentSpecs)
@@ -127,6 +129,8 @@ inline ToneTable toneTableFromValues(const AdjValues &values, const CurvePoints 
       if (v != 0.0f)
         x = toneClamp(spec.apply(x, v));
     }
+    if (parametric)
+      x = toneLookup(pt.data(), x);
     if (master)
       x = toneLookup(mt.data(), x);
     if (channel)
@@ -159,8 +163,11 @@ struct ToneSet
 // The Tone sliders of `values` and the four curves (master, R, G, B), in the order of
 // AdjustmentSet::buildLut / buildChannelLuts: sliders, then the master curve, then the channel's
 // own curve.
-inline std::shared_ptr<const ToneSet> makeToneSet(const AdjValues &values, const CurveSet &curves)
+inline std::shared_ptr<const ToneSet> makeToneSet(const AdjValues &values, const CurveSet &curves,
+                                                  const ParamCurve &param = {})
 {
+  const CurvePoints paramPts = param.flat() ? CurvePoints{} : paramCurvePoints(param);
+  const CurvePoints *parametric = param.flat() ? nullptr : &paramPts;
   auto set = std::make_shared<ToneSet>();
   const bool useMaster = !curveIsIdentity(curveToLut(curves[0]));
   const CurvePoints *master = useMaster ? &curves[0] : nullptr;
@@ -174,7 +181,7 @@ inline std::shared_ptr<const ToneSet> makeToneSet(const AdjValues &values, const
   if (!anyChan)
   {
     set->shared = true;
-    set->ch[0] = toneTableFromValues(values, master, nullptr);
+    set->ch[0] = toneTableFromValues(values, master, nullptr, parametric);
     set->identity = set->ch[0].isIdentity();
     return set;
   }
@@ -182,7 +189,7 @@ inline std::shared_ptr<const ToneSet> makeToneSet(const AdjValues &values, const
   set->identity = true;
   for (size_t c = 0; c < 3; ++c)
   {
-    set->ch[c] = toneTableFromValues(values, master, useChan[c] ? &curves[1 + c] : nullptr);
+    set->ch[c] = toneTableFromValues(values, master, useChan[c] ? &curves[1 + c] : nullptr, parametric);
     set->identity = set->identity && set->ch[c].isIdentity();
   }
   return set;

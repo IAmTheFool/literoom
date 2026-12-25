@@ -88,6 +88,23 @@ namespace history_label
     for (size_t c = 0; c < kCurveChannelCount; ++c)
       if (!(a.curves[c] == b.curves[c]))
         return std::string("Tone Curve: ") + chn[c];
+    if (!(a.parametric == b.parametric))
+    {
+      int diffs = 0;
+      size_t region = 0;
+      for (size_t i = 0; i < kParamRegions; ++i)
+        if (a.parametric.amount[i] != b.parametric.amount[i])
+        {
+          region = i;
+          ++diffs;
+        }
+      if (b.parametric == ParamCurve{} || diffs > 1)
+        return "Parametric Curve: Reset";
+      if (diffs == 0)
+        return "Parametric Curve: Split";
+      return std::string("Parametric Curve: ") + paramRegionName(region) + " " +
+             signedNum(b.parametric.amount[region]);
+    }
     int mixDiffs = 0;
     size_t mixIdx = 0;
     for (size_t k = 0; k < b.mix.size(); ++k)

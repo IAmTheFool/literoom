@@ -25,6 +25,7 @@
 #include "controller/crop.inc"
 #include "controller/view.inc"
 #include "controller/picker.inc"
+#include "controller/curve_target.inc"
 #include "controller/photo.inc"
 #include "controller/chain.inc"
 #include "controller/color.inc"

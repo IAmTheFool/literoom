@@ -158,6 +158,26 @@ public:
     pushStep();
   }
 
+  const ParamCurve &parametric() const { return cur_.parametric; }
+  // Sets the parametric curve. `key` names the control being dragged (0..3 a region, 4..6 a split):
+  // repeated calls with the same key fold into ONE undo step until endCurveEdit(). -1: a discrete
+  // action, always its own step.
+  void setParametric(const ParamCurve &p, int key)
+  {
+    const ParamCurve clean = paramSanitize(p);
+    if (clean == cur_.parametric)
+      return;
+    cur_.parametric = clean;
+    if (key >= 0 && lastEdited_ == kEditParam && lastParamKey_ == key && history_.atNewest())
+    {
+      history_.replaceCurrent(capture()); // still the same gesture
+      return;
+    }
+    pushStep();
+    lastEdited_ = key >= 0 ? kEditParam : AdjId::Count;
+    lastParamKey_ = key;
+  }
+
   // Sets one tone curve. `coalesce` = true while a point is being
   // added/dragged (many calls per second): repeated calls to the SAME channel
   // fold into ONE undo step, until endCurveEdit() closes it. false for a
@@ -182,23 +202,24 @@ public:
   {
     setCurve(CurveChannel::Master, c, coalesce);
   }
-  // Resets all four curves to straight lines as ONE undo step (no-op if they
-  // already are).
+  // Resets all four point curves and the parametric curve as ONE undo step (no-op if they
+  // already are at their defaults).
   void resetAllCurves()
   {
     const CurvePoints id = identityCurve();
-    bool any = false;
+    bool any = !(cur_.parametric == ParamCurve{});
     for (const auto &c : cur_.curves)
       any = any || !(c == id);
     if (!any)
       return;
     cur_.curves = identityCurves();
+    cur_.parametric = ParamCurve{};
     pushStep();
   }
   // The point drag ended: the next curve edit starts a fresh undo step.
   void endCurveEdit()
   {
-    if (lastEdited_ == kEditCurve)
+    if (lastEdited_ == kEditCurve || lastEdited_ == kEditParam)
       lastEdited_ = AdjId::Count;
   }
 
@@ -358,6 +379,7 @@ public:
     p.name = sanitizePresetName(name);
     p.values = cur_.values;
     p.curves = cur_.curves;
+    p.parametric = cur_.parametric;
     p.mix = cur_.mix;
     p.grade = cur_.grade;
     p.lut = cur_.lut;
@@ -377,10 +399,12 @@ public:
     }
     const LutRef lut = cleanLut(p.lut);
     if (v == cur_.values && p.curves == cur_.curves && p.mix == cur_.mix &&
-        p.grade == cur_.grade && lut == cur_.lut)
+        p.grade == cur_.grade && lut == cur_.lut &&
+        paramSanitize(p.parametric) == cur_.parametric)
       return false;
     cur_.values = v;
     cur_.curves = p.curves;
+    cur_.parametric = paramSanitize(p.parametric);
     cur_.mix = p.mix;
     cur_.grade = p.grade;
     cur_.lut = lut; // a preset without a LUT clears the picture's LUT
@@ -439,7 +463,8 @@ public:
     const LutRef lut = cleanLut(e.lut);
     if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
         e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
-        e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut)
+        e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut &&
+        e.parametric == cur_.parametric)
       return false;
     cur_ = e;
     cur_.values = v;
@@ -552,8 +577,17 @@ public:
     // The master curve runs after the tone sliders (Lightroom's order). It's
     // skipped outright when it rounds to identity, so the untouched-curve
     // result stays bit-identical to before the curve existed.
-    const auto curveLut = curveToLut(cur_.curves[0]);
-    const bool useCurve = !curveIsIdentity(curveLut);
+    auto curveLut = curveToLut(cur_.curves[0]);
+    bool useCurve = !curveIsIdentity(curveLut);
+    if (!cur_.parametric.flat()) // parametric first, then the master point curve
+    {
+      const auto param = curveToLut(paramCurvePoints(cur_.parametric));
+      std::vector<float> master(kToneSize);
+      curveSample(cur_.curves[0], master.data(), kToneSize, 1.0f / static_cast<float>(kToneSub));
+      for (size_t i = 0; i < curveLut.size(); ++i)
+        curveLut[i] = useCurve ? toneLookup(master.data(), param[i]) : param[i];
+      useCurve = !curveIsIdentity(curveLut);
+    }
     return toneLutFromValues(pv1Values(), useCurve ? &curveLut : nullptr);
   }
 
@@ -589,7 +623,7 @@ public:
   {
     RenderParams rp;
     rp.luts = buildChannelLuts();
-    rp.toneF = makeToneSet(pv1Values(), cur_.curves); // the float pipeline's tone tables
+    rp.toneF = makeToneSet(pv1Values(), cur_.curves, cur_.parametric); // the float pipeline's tone tables
     rp.color = buildColorPass(std::move(lut), space);
     rp.fx = neighbor_fx::gainsFromValues(get(AdjId::Texture), get(AdjId::Clarity),
                                          get(AdjId::Sharpness), get(AdjId::Dehaze),
@@ -698,10 +732,14 @@ private:
   static constexpr AdjId kEditMask =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 5);
 
+  static constexpr AdjId kEditParam =
+      static_cast<AdjId>(static_cast<int>(AdjId::Count) + 6);
+
   SidecarEdits cur_;                          // the live value of every edit
   UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
       CurveChannel::Master; // channel of the open curve drag
+  int lastParamKey_ = -1;   // control of the open parametric-curve drag
   size_t lastMixIdx_ = 0;   // slider of the open Color Mixer drag
   int lastGradeKey_ = -1;   // control of the open Color Grading drag
   int lastMaskKey_ = -1;    // control of the open mask drag

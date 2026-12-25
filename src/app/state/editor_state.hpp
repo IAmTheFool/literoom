@@ -202,6 +202,8 @@ struct EditorState {
   // it no longer
   // applies.
   bool wbPicking = false;
+  // The Curve pane's "Adjust on Picture" is armed: a vertical drag on the picture moves the curve.
+  bool curveTargeting = false;
 
   // The picture's size as the canvas and every tool measure it (see ChainState).
   bool previewDocActive() const { return chain.previewDocActive(); }

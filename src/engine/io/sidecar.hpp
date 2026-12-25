@@ -74,6 +74,7 @@ struct SidecarEdits
   ColorGrade grade;
   MaskSet masks;
   LutRef lut; // the 3D LUT (empty = none); part of the look, with its amount in `values`
+  ParamCurve parametric; // the parametric tone curve
 };
 
 inline float sidecarNum(const mj::Json &o, const char *key, float def,
@@ -118,6 +119,40 @@ inline AdjValues sidecarAdjFromJson(const mj::Json *j)
     v[static_cast<size_t>(spec.id)] =
         sidecarNum(*j, std::string(spec.label).c_str(), 0.0f, spec.min, spec.max);
   return v;
+}
+
+// ---- parametric curve ----
+// {"amount": [shadows, darks, lights, highlights], "split": [a, b, c]}. Written only when it is not
+// the default. A missing or wrong-sized list keeps the default; numbers are clamped.
+inline mj::Json sidecarParamCurveToJson(const ParamCurve &p)
+{
+  mj::Json amount = mj::Json::array(), split = mj::Json::array();
+  for (float a : p.amount)
+    amount.push(mj::Json::num(a));
+  for (float s : p.split)
+    split.push(mj::Json::num(s));
+  mj::Json o = mj::Json::object();
+  o.set("amount", std::move(amount));
+  o.set("split", std::move(split));
+  return o;
+}
+inline ParamCurve sidecarParamCurveFromJson(const mj::Json *j)
+{
+  ParamCurve p;
+  if (!j || !j->isObject())
+    return p;
+  const auto read = [&](const char *key, auto &out)
+  {
+    const mj::Json *a = j->find(key);
+    if (!a || !a->isArray() || a->items().size() != out.size())
+      return;
+    for (size_t i = 0; i < out.size(); ++i)
+      if (a->items()[i].isNumber())
+        out[i] = sidecarClampNum(a->items()[i], -100.0f, 100.0f);
+  };
+  read("amount", p.amount);
+  read("split", p.split);
+  return paramSanitize(p);
 }
 
 // ---- curves ----
@@ -643,6 +678,8 @@ inline mj::Json sidecarEditsToJson(const SidecarEdits &e)
   o.set("curves", sidecarCurvesToJson(e.curves));
   o.set("colorMix", sidecarMixToJson(e.mix));
   o.set("colorGrading", sidecarGradeToJson(e.grade));
+  if (!(e.parametric == ParamCurve{}))
+    o.set("parametricCurve", sidecarParamCurveToJson(e.parametric));
   if (!e.lut.empty())
     o.set("lut", sidecarLutToJson(e.lut));
   Json g = Json::object();
@@ -682,6 +719,7 @@ inline bool sidecarEditsFromJson(const mj::Json &o, int origW, int origH,
   e.mix = sidecarMixFromJson(o.find("colorMix"));
   e.grade = sidecarGradeFromJson(o.find("colorGrading"));
   e.lut = sidecarLutFromJson(o.find("lut"));
+  e.parametric = sidecarParamCurveFromJson(o.find("parametricCurve"));
 
   if (const mj::Json *g = o.find("geometry"); g && g->isObject())
   {
@@ -1051,7 +1089,7 @@ inline bool sidecarReadForRewrite(const std::string &oldText, int imgW, int imgH
   return true;
 }
 
-// Sync Settings: puts a look (sliders, curves, Color Mixer, Color Grading, 3D LUT) into
+// Sync Settings: puts a look (sliders, curves, parametric curve, Color Mixer, Color Grading, 3D LUT) into
 // the sidecar text of ANOTHER picture without touching its geometry or masks.
 //   oldText   the picture's current sidecar file ("" if it has none)
 //   imgW/H    the picture's size. Needed only when oldText is empty (a new file
@@ -1062,8 +1100,8 @@ inline bool sidecarSyncLook(const std::string &oldText,
                             const std::string &imageName, int imgW, int imgH,
                             const AdjValues &values, const CurveSet &curves,
                             const MixValues &mix, const ColorGrade &grade,
-                            const LutRef &lut, std::string *outText,
-                            std::string *err)
+                            const LutRef &lut, const ParamCurve &parametric,
+                            std::string *outText, std::string *err)
 {
   SidecarEdits e;
   PhotoMeta meta; // the picture's own rating / flag / label: kept as it is
@@ -1077,6 +1115,7 @@ inline bool sidecarSyncLook(const std::string &oldText,
 
   e.values = values;
   e.curves = curves;
+  e.parametric = parametric;
   e.mix = mix;
   e.grade = grade;
   e.lut = lut; // a look without a LUT clears the picture's LUT, like any other part of it

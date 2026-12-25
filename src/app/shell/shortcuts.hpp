@@ -133,6 +133,7 @@ inline void installShortcuts(App &app, LiteUI &ui) {
   ui.addShortcut(none, Key::Escape, [&app] {
     app.controller.ui.closeMenus();
     app.controller.picker.cancelWbPicker();
+    app.controller.look.cancelCurveTarget();
   });
   ui.addShortcut(none, Key::Delete, fieldFirst(Key::Delete, notTyping([&app] {
                                                  if (maskToolActive(app.state))

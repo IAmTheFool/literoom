@@ -48,6 +48,7 @@ struct Preset
   MixValues mix{};
   ColorGrade grade;
   LutRef lut; // empty = no LUT (its amount is in `values`)
+  ParamCurve parametric;
   bool operator==(const Preset &) const = default;
 };
 
@@ -112,6 +113,8 @@ inline mj::Json presetToJson(const Preset &p)
   o.set("curves", sidecarCurvesToJson(p.curves));
   o.set("colorMix", sidecarMixToJson(p.mix));
   o.set("colorGrading", sidecarGradeToJson(p.grade));
+  if (!(p.parametric == ParamCurve{}))
+    o.set("parametricCurve", sidecarParamCurveToJson(p.parametric));
   if (!p.lut.empty())
     o.set("lut", sidecarLutToJson(p.lut));
   return o;
@@ -140,6 +143,7 @@ inline bool presetFromJson(const mj::Json &o, Preset *out)
   p.mix = sidecarMixFromJson(o.find("colorMix"));
   p.grade = sidecarGradeFromJson(o.find("colorGrading"));
   p.lut = sidecarLutFromJson(o.find("lut"));
+  p.parametric = sidecarParamCurveFromJson(o.find("parametricCurve"));
   *out = std::move(p);
   return true;
 }

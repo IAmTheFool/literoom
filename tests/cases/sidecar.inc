@@ -701,9 +701,9 @@ TEST_CASE("sidecar: syncLook", "[sidecar]")
   std::string out, err;
 
   // A picture with no sidecar yet: the size must be given.
-  CHECK(!sidecarSyncLook("", "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &out, &err));
+  CHECK(!sidecarSyncLook("", "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
   CHECK(!err.empty());
-  CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
+  CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
   SidecarEdits fresh;
   CHECK(loadFile(out, &fresh, 400, 300));
   CHECK(fresh.values[static_cast<size_t>(AdjId::Exposure)] == 25.0f);
@@ -716,7 +716,7 @@ TEST_CASE("sidecar: syncLook", "[sidecar]")
   // A picture with edits: the look is replaced, geometry and masks stay.
   const SidecarEdits old = rich();
   const std::string oldText = fileText(old, 400, 300);
-  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &out, &err)); // size from the file
+  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err)); // size from the file
   SidecarEdits e;
   CHECK(loadFile(out, &e, 400, 300));
   CHECK(e.values[static_cast<size_t>(AdjId::Exposure)] == 25.0f);
@@ -730,23 +730,23 @@ TEST_CASE("sidecar: syncLook", "[sidecar]")
   CHECK(!e.masks.empty());
 
   // Same size given and recorded: fine. A different size: refused.
-  CHECK(sidecarSyncLook(oldText, "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
+  CHECK(sidecarSyncLook(oldText, "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
   out = "untouched";
-  CHECK(!sidecarSyncLook(oldText, "a.jpg", 500, 300, v, cs, mix, grade, LutRef{}, &out, &err));
+  CHECK(!sidecarSyncLook(oldText, "a.jpg", 500, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
   CHECK(out == "untouched");
   CHECK(!err.empty());
 
   // Files that can't be trusted are refused, never overwritten.
-  CHECK(!sidecarSyncLook("not json", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
-  CHECK(!sidecarSyncLook("[1,2]", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
-  CHECK(!sidecarSyncLook(fileText(old, 400, 300, kSidecarVersion + 1), "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
-  CHECK(!sidecarSyncLook("{\"version\":1,\"edits\":{}}", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err)); // no image size
+  CHECK(!sidecarSyncLook("not json", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
+  CHECK(!sidecarSyncLook("[1,2]", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
+  CHECK(!sidecarSyncLook(fileText(old, 400, 300, kSidecarVersion + 1), "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
+  CHECK(!sidecarSyncLook("{\"version\":1,\"edits\":{}}", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err)); // no image size
   CHECK(out == "untouched");
 
   // Syncing twice with the same look gives the same file.
   std::string again;
-  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &out, &err));
-  CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &again, &err));
+  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
+  CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &again, &err));
   CHECK(again == out);
 }
 
@@ -825,7 +825,7 @@ TEST_CASE("sidecar: meta", "[sidecar]")
     std::string out, err;
     SidecarEdits old = rich();
     const std::string oldText = metaFile(old, rated);
-    CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &out, &err));
+    CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
     Json root;
     CHECK(Json::parse(out, &root, &err));
     CHECK(sidecarMetaFromRoot(root) == rated);
@@ -835,13 +835,13 @@ TEST_CASE("sidecar: meta", "[sidecar]")
     CHECK(now.crop == old.crop); // geometry kept, as before
     // twice gives the same text, with the meta
     std::string again;
-    CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &again, &err));
+    CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &again, &err));
     CHECK(again == out);
     // a file without meta stays without
-    CHECK(sidecarSyncLook(fileText(old, 400, 300), "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, &out, &err));
+    CHECK(sidecarSyncLook(fileText(old, 400, 300), "a.jpg", 0, 0, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
     CHECK(out.find("\"meta\"") == std::string::npos);
     // a new file has none
-    CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, &out, &err));
+    CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, cs, mix, grade, LutRef{}, ParamCurve{}, &out, &err));
     CHECK(out.find("\"meta\"") == std::string::npos);
   }
 }
@@ -921,7 +921,7 @@ TEST_CASE("sidecar: patchMeta", "[sidecar]")
     MetaPatch p;
     p.label = 2;
     std::string synced;
-    CHECK(sidecarSyncLook(metaFile(rich(), rated), "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &synced, &err));
+    CHECK(sidecarSyncLook(metaFile(rich(), rated), "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &synced, &err));
     CHECK(sidecarPatchMeta(synced, "a.jpg", 0, 0, p, &out, &got, &err));
     CHECK(got == PhotoMeta({4, PhotoFlag::Pick, 2}));
     SidecarEdits back;
@@ -1076,11 +1076,11 @@ TEST_CASE("sidecar: snapshots", "[sidecar]")
     AdjValues v{};
     v[static_cast<size_t>(AdjId::Exposure)] = 25.0f;
     std::string out, err, again;
-    CHECK(sidecarSyncLook(old, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &out, &err));
+    CHECK(sidecarSyncLook(old, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &out, &err));
     CHECK(sameSnapshots(snapsOf(out), l));
     SidecarEdits back;
     CHECK((loadFile(out, &back, 400, 300) && back.values[static_cast<size_t>(AdjId::Exposure)] == 25.0f));
-    CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &again, &err));
+    CHECK(sidecarSyncLook(out, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &again, &err));
     CHECK(again == out);
 
     MetaPatch p;
@@ -1089,12 +1089,12 @@ TEST_CASE("sidecar: snapshots", "[sidecar]")
     CHECK(sidecarPatchMeta(old, "a.jpg", 0, 0, p, &out, &got, &err));
     CHECK((got.rating == 2 && sameSnapshots(snapsOf(out), l)));
 
-    CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &out, &err));
+    CHECK(sidecarSyncLook("", "a.jpg", 400, 300, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &out, &err));
     CHECK(out.find("snapshots") == std::string::npos);
 
     // a file that can't be trusted is still refused, snapshots or not
     out = "untouched";
-    CHECK(!sidecarSyncLook(old, "a.jpg", 500, 300, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &out, &err));
+    CHECK(!sidecarSyncLook(old, "a.jpg", 500, 300, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &out, &err));
     CHECK((out == "untouched" && !err.empty()));
   }
 
@@ -1204,14 +1204,14 @@ TEST_CASE("sidecar: lut", "[sidecar]")
   const std::string oldText = fileText(old, 400, 300);
   std::string out, err;
   SidecarEdits s;
-  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{"Teal", 9}, &out, &err));
+  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{"Teal", 9}, ParamCurve{}, &out, &err));
   CHECK((loadFile(out, &s, 400, 300) && s.lut == LutRef{"Teal", 9} && s.values[static_cast<size_t>(AdjId::LutAmount)] == 80.0f));
   CHECK((s.crop == old.crop && s.masks.size() == old.masks.size())); // geometry and masks stay
-  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, &out, &err));
+  CHECK(sidecarSyncLook(oldText, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{}, ParamCurve{}, &out, &err));
   CHECK((loadFile(out, &s, 400, 300) && s.lut.empty())); // the old picture's LUT is gone
   // A picture that had none gets one.
   const std::string plain = fileText(SidecarEdits{}, 400, 300);
-  CHECK(sidecarSyncLook(plain, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{"Teal", 9}, &out, &err));
+  CHECK(sidecarSyncLook(plain, "a.jpg", 0, 0, v, identityCurves(), MixValues{}, ColorGrade{}, LutRef{"Teal", 9}, ParamCurve{}, &out, &err));
   CHECK((loadFile(out, &s, 400, 300) && s.lut == LutRef{"Teal", 9}));
 }
 } // namespace sidecar_cases

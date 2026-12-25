@@ -218,3 +218,75 @@ inline bool curveRemove(CurvePoints &pts, int idx)
   pts.erase(pts.begin() + idx);
   return true;
 }
+
+// ---------------- Parametric curve ----------------
+// Four region sliders (Shadows, Darks, Lights, Highlights; -100..100) and the three splits that
+// divide the regions (percent of the input range). It applies to all three channels and runs BEFORE
+// the master point curve. It is stored as these numbers, never as points.
+constexpr std::size_t kParamRegions = 4;
+constexpr float kParamSplitMin = 10.0f, kParamSplitMax = 90.0f, kParamSplitGap = 10.0f;
+
+struct ParamCurve
+{
+  std::array<float, kParamRegions> amount{};          // Shadows, Darks, Lights, Highlights
+  std::array<float, kParamRegions - 1> split{25.0f, 50.0f, 75.0f};
+  // True when the curve is a straight line (moved splits alone change nothing).
+  bool flat() const { return amount == std::array<float, kParamRegions>{}; }
+  bool operator==(const ParamCurve &) const = default;
+};
+
+inline const char *paramRegionName(std::size_t i)
+{
+  static const char *const names[kParamRegions] = {"Shadows", "Darks", "Lights", "Highlights"};
+  return i < kParamRegions ? names[i] : "";
+}
+
+// Clamps every number into range and keeps the splits in order, at least kParamSplitGap apart.
+// Non-finite values become the default.
+inline ParamCurve paramSanitize(ParamCurve p)
+{
+  for (float &a : p.amount)
+    a = std::isfinite(a) ? std::clamp(a, -100.0f, 100.0f) : 0.0f;
+  const ParamCurve def;
+  float lo = kParamSplitMin;
+  for (std::size_t i = 0; i < p.split.size(); ++i)
+  {
+    const float hi = kParamSplitMax - kParamSplitGap * static_cast<float>(p.split.size() - 1 - i);
+    p.split[i] = std::clamp(std::isfinite(p.split[i]) ? p.split[i] : def.split[i], lo, hi);
+    lo = p.split[i] + kParamSplitGap;
+  }
+  return p;
+}
+
+// Which region an input level (0..255) belongs to.
+inline std::size_t paramRegionAt(const ParamCurve &p, float level)
+{
+  std::size_t r = 0;
+  while (r < p.split.size() && level >= p.split[r] * 2.55f)
+    ++r;
+  return r;
+}
+
+// The parametric curve as control points for curveSample: the two fixed ends and one point at the
+// middle of each region, which its slider moves up or down. A point moves at most 0.45 of the gap to
+// a neighboring region point and 0.8 of the gap to an end, so the points stay strictly increasing
+// for every combination of sliders and splits, and the monotone cubic through them is monotone.
+inline CurvePoints paramCurvePoints(const ParamCurve &in)
+{
+  const ParamCurve p = paramSanitize(in);
+  const std::array<float, kParamRegions + 1> edge{0.0f, p.split[0] * 2.55f, p.split[1] * 2.55f,
+                                                  p.split[2] * 2.55f, 255.0f};
+  std::array<float, kParamRegions> mid{};
+  for (std::size_t i = 0; i < kParamRegions; ++i)
+    mid[i] = 0.5f * (edge[i] + edge[i + 1]);
+  CurvePoints pts{{0.0f, 0.0f}};
+  for (std::size_t i = 0; i < kParamRegions; ++i)
+  {
+    float reach = 255.0f;
+    reach = std::min(reach, i == 0 ? 0.8f * mid[i] : 0.45f * (mid[i] - mid[i - 1]));
+    reach = std::min(reach, i + 1 == kParamRegions ? 0.8f * (255.0f - mid[i]) : 0.45f * (mid[i + 1] - mid[i]));
+    pts.push_back({mid[i], mid[i] + reach * p.amount[i] / 100.0f});
+  }
+  pts.push_back({255.0f, 255.0f});
+  return pts;
+}

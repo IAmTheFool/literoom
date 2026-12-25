@@ -86,6 +86,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/photo_meta.inc"
 #include "cases/pixel_math.inc"
 #include "cases/preset.inc"
+#include "cases/param_curve.inc"
 #include "cases/raster_ops.inc"
 #include "cases/render.inc"
 #include "cases/render_core.inc"

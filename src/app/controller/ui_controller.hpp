@@ -162,6 +162,13 @@ public:
     state_.ui.curve.uiDirty = true;
   }
 
+  // Tone Curve pane: point curves or the parametric curve.
+  void setCurveParametric(bool on) {
+    state_.ui.curve.active = -1;
+    state_.ui.curve.parametric = on;
+    state_.ui.curve.uiDirty = true;
+  }
+
   // Masks pane: its tab (0 Effect, 1 Shape, 2 Parts) and, on the Effect tab,
   // Basic / Mix / Grade / Curve (0..3).
   void setMaskTab(int tab) { state_.ui.maskTab = tab; }

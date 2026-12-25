@@ -93,6 +93,16 @@ A picture's LUT is stored as a **reference**, never as a table:
 - `hash` is the hash (FNV-1a, 64 bit) of the file's bytes **when the LUT was chosen**, as exactly 16 hex digits. It is optional; a missing or malformed one is read as "unknown", which accepts any file by that name. It exists so that replacing a `.cube` under the same name is noticed (the picture still uses the new file, and says so when it is opened).
 - **How strongly** the LUT is used is the ordinary slider `LUT Amount` (0 to 100) in `adjust`, like every other slider. A picture can hold a LUT at amount 0 (chosen, but off); removing a LUT sets the amount back to 0, and choosing a LUT while the amount is 0 sets it to 100 so the new look is visible at once.
 - The table is **never** stored: a 65³ table is about 7 MB of numbers, and a sidecar's snapshots, undo steps (in memory) and presets would each repeat it. A name and a hash are about 60 bytes. The price is that the file must still be in the library when the picture is opened: if it is missing or unreadable, the picture opens **without** the look (the reference and the amount are kept, so putting the file back restores it), the status bar says so, and a batch export skips the picture with a reason. See [3D LUTs in architecture.md](architecture.md#3d-luts).
+
+## Parametric curve
+
+```json
+"parametricCurve": { "amount": [0, 20, 0, -35], "split": [25, 50, 75] }
+```
+
+- `amount` is Shadows, Darks, Lights, Highlights (-100 to 100). `split` is the three boundaries between them, in percent of the input range (10 to 90, at least 10 apart). The curve runs on all three channels, after the Tone sliders and before the point curves.
+- **Only written when it is not the default**, in the sidecar and in presets. A missing or wrong-sized list keeps the default, and numbers are clamped.
+- A build from before this field ignores it, and drops it if it rewrites the file.
 - The `lut` object is part of the *look*: presets, Copy / Paste Settings and Sync Settings carry it, and a look without a LUT **clears** the target's LUT (the look is replaced, not merged).
 
 ## When it is written and read

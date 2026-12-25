@@ -20,6 +20,8 @@
 // Thread model: UI thread only, like `state`.
 #pragma once
 
+#include <algorithm>  // std::clamp, std::min, std::max
+#include <cmath>      // std::round, std::fabs
 #include <cstddef>    // size_t
 #include <cstdint>    // uint64_t
 #include <functional> // std::function
@@ -27,7 +29,7 @@
 #include <utility>    // std::move
 #include <vector>     // std::vector
 
-#include "app/constants/activity.hpp" // kLutsActivity
+#include "app/constants/activity.hpp" // kCurveActivity, kLutsActivity
 #include "app/constants/layout.hpp" // kPresetRows
 #include "app/constants/pane_sizes.hpp" // kLutRows
 #include "app/controller/picture_chain.hpp"      // PictureChain
@@ -40,6 +42,9 @@
 #include "app/state/state.hpp"         // State (state.lut)
 #include "app/services/workers.hpp"             // Workers (.lutPreview)
 #include "engine/color/color_grade.hpp"       // ColorGrade
+#include "engine/color/luma.hpp"              // luma::y709
+#include "engine/color/tone_table.hpp"        // ToneTable, toneTableFromValues
+#include "engine/render/pv2_adjust.hpp"       // Pv2Source, pv2ParamsFromAdj
 #include "engine/color/lut3d.hpp"             // LutRef
 #include "engine/core/adjustments.hpp"        // AdjId
 #include "engine/color/curves.hpp"            // CurvePoint(s), kCurveMaxPoints, curveInsert,
@@ -63,8 +68,8 @@ public:
   // ---------------- Tone curve (canvas side) ----------------
 
   void curvePress(float lx, float ly) {
-    if (!state_.editor.chain.original)
-      return;
+    if (!state_.editor.chain.original || state_.ui.curve.parametric)
+      return; // the parametric curve is moved by its sliders, not on the plot
     CurvePoints pts = curveActiveCurve(state_);
     int hit = curveHit(pts, lx, ly);
     state_.ui.curve.grabDx = state_.ui.curve.grabDy = 0.0f;
@@ -114,7 +119,7 @@ public:
   }
 
   void curveRightPress(float lx, float ly) {
-    if (!state_.editor.chain.original)
+    if (!state_.editor.chain.original || state_.ui.curve.parametric)
       return;
     CurvePoints pts = curveActiveCurve(state_);
     if (curveRemove(pts, curveHit(pts, lx, ly))) {
@@ -126,7 +131,10 @@ public:
   // Resets the curve being edited (one undo step).
   void resetCurve() {
     state_.ui.curve.active = -1;
-    state_.editor.adjust.setCurve(state_.ui.curve.channel, identityCurve(), false);
+    if (state_.ui.curve.parametric)
+      state_.editor.adjust.setParametric(ParamCurve{}, -1);
+    else
+      state_.editor.adjust.setCurve(state_.ui.curve.channel, identityCurve(), false);
     state_.ui.curve.uiDirty = true;
     state_.editor.chain.adjustDirty = true;
   }
@@ -137,6 +145,192 @@ public:
     state_.editor.adjust.resetAllCurves();
     state_.ui.curve.uiDirty = true;
     state_.editor.chain.adjustDirty = true;
+  }
+
+  // ---------------- Parametric curve ----------------
+
+  // A region slider (0..3) or a split slider (4..6) moved to `v`. A drag is one undo step
+  // (closed by endParametricEdit).
+  void setParametric(int key, float v) {
+    ParamCurve p = state_.editor.adjust.parametric();
+    const size_t k = static_cast<size_t>(key);
+    if (k < kParamRegions) {
+      p.amount[k] = std::round(v);
+    } else {
+      const size_t i = k - kParamRegions;
+      // A split stops at its neighbors; it never pushes them along.
+      const float lo = i == 0 ? kParamSplitMin : p.split[i - 1] + kParamSplitGap;
+      const float hi = i + 1 == p.split.size() ? kParamSplitMax : p.split[i + 1] - kParamSplitGap;
+      p.split[i] = std::clamp(std::round(v), lo, hi);
+    }
+    state_.editor.adjust.setParametric(p, key);
+    state_.ui.curve.uiDirty = true;
+  }
+  void endParametricEdit() { state_.editor.adjust.endCurveEdit(); }
+
+  // ---------------- Targeted adjustment (drag on the picture) ----------------
+  // Press on a tone in the picture, drag up to brighten it or down to darken it. In Point mode this
+  // moves the edited channel's curve at that tone; in Parametric mode, the slider of the region the
+  // tone falls in. A click without a drag changes nothing.
+
+  // Curve units (point mode) or slider units (parametric) per screen px of vertical drag.
+  static constexpr float kTargetGain = 0.5f;
+  // A point this close to the tone (in input levels) is moved instead of adding another.
+  static constexpr float kTargetSnap = 8.0f;
+
+  // True while armed and still sensible; disarms itself otherwise (like the WB picker).
+  bool curveTargetActive() {
+    EditorState &e = state_.editor;
+    if (!e.curveTargeting)
+      return false;
+    if (state_.ui.activeActivity != kCurveActivity || !e.chain.image ||
+        e.view.compare != CompareMode::Off) {
+      e.curveTargeting = false;
+      return false;
+    }
+    return true;
+  }
+
+  void toggleCurveTarget() {
+    EditorState &e = state_.editor;
+    if (e.chain.dragging)
+      return;
+    if (e.curveTargeting) {
+      cancelCurveTarget();
+      return;
+    }
+    if (!e.chain.image)
+      return;
+    if (e.view.compare != CompareMode::Off) {
+      ui_.setStatus("Leave Before / After to adjust the curve on the picture", true);
+      return;
+    }
+    e.curveTargeting = true;
+    ui_.setStatus("Drag up or down on the picture to adjust that tone (Esc cancels)", false);
+    e.invalidate();
+  }
+
+  void cancelCurveTarget() {
+    EditorState &e = state_.editor;
+    if (!e.curveTargeting)
+      return;
+    e.curveTargeting = false;
+    ui_.clearStatus();
+    e.invalidate();
+  }
+
+  // The level that ENTERS the curve being targeted at canvas point (lx, ly): the picture through
+  // the Tone sliders and whatever curves run before that one. Luminance for the parametric and
+  // master curves, the channel's own value for R / G / B. False outside the picture.
+  bool curveSampleLevel(float lx, float ly, float &level) const {
+    const EditorState &e = state_.editor;
+    const float docW = e.docWidth(), docH = e.docHeight();
+    if (docW <= 0.0f || docH <= 0.0f || e.view.zoom <= 0.0f)
+      return false;
+    const float fx = lx / e.view.zoom / docW, fy = ly / e.view.zoom / docH;
+    if (!(fx >= 0.0f && fy >= 0.0f && fx < 1.0f && fy < 1.0f))
+      return false;
+    // A RAW is developed with the current settings first: its Tone sliders live in PV2.
+    std::shared_ptr<const Image16> src = e.chain.source;
+    if (e.chain.pv2)
+      src = e.chain.pv2->render(true, pv2ParamsFromAdj(e.adjust.values(), *e.chain.pv2));
+    if (!src || src->width <= 0 || src->height <= 0)
+      return false;
+    const int cx = std::min(static_cast<int>(fx * src->width), src->width - 1);
+    const int cy = std::min(static_cast<int>(fy * src->height), src->height - 1);
+
+    const bool param = state_.ui.curve.parametric;
+    const CurveChannel ch = state_.ui.curve.channel;
+    const bool single = !param && ch != CurveChannel::Master;
+    const ParamCurve &pc = e.adjust.parametric();
+    const CurvePoints paramPts = paramCurvePoints(pc);
+    const ToneTable before = toneTableFromValues(
+        e.adjust.pv1Values(), single ? &e.adjust.curve(CurveChannel::Master) : nullptr, nullptr,
+        !param && !pc.flat() ? &paramPts : nullptr);
+
+    double sum[3] = {0, 0, 0};
+    int count = 0;
+    constexpr int kRadius = 2; // a 5 x 5 patch, so one noisy pixel cannot decide
+    for (int y = std::max(0, cy - kRadius); y <= std::min(src->height - 1, cy + kRadius); ++y)
+      for (int x = std::max(0, cx - kRadius); x <= std::min(src->width - 1, cx + kRadius); ++x) {
+        const uint16_t *p = src->pixels.data() + (static_cast<size_t>(y) * src->width + x) * 4;
+        if (p[3] == 0)
+          continue;
+        for (int c = 0; c < 3; ++c)
+          sum[c] += before.at(static_cast<float>(p[c]) / 257.0f);
+        ++count;
+      }
+    if (count == 0)
+      return false;
+    for (double &v : sum)
+      v /= count;
+    level = single ? static_cast<float>(sum[static_cast<int>(ch) - 1])
+                   : luma::y709(static_cast<float>(sum[0]), static_cast<float>(sum[1]),
+                                static_cast<float>(sum[2]));
+    return true;
+  }
+
+  void curveTargetPress(float lx, float ly) {
+    if (!curveTargetActive() || state_.editor.chain.dragging)
+      return;
+    if (chain_.geometryBusy()) {
+      ui_.setStatus("Wait for the changes to finish applying", true);
+      return;
+    }
+    auto &t = state_.ui.curve.target;
+    t = {};
+    if (!curveSampleLevel(lx, ly, t.level))
+      return;
+    t.down = true;
+    t.startY = ly;
+    if (state_.ui.curve.parametric) {
+      const ParamCurve &p = state_.editor.adjust.parametric();
+      t.region = static_cast<int>(paramRegionAt(p, t.level));
+      t.startValue = p.amount[static_cast<size_t>(t.region)];
+    }
+  }
+
+  void curveTargetDrag(float, float ly) {
+    auto &t = state_.ui.curve.target;
+    if (!t.down || !state_.editor.chain.original)
+      return;
+    const float delta = (t.startY - ly) * kTargetGain;
+    if (state_.ui.curve.parametric) {
+      const float before = state_.editor.adjust.parametric().amount[static_cast<size_t>(t.region)];
+      const float next = std::round(std::clamp(t.startValue + delta, -100.0f, 100.0f));
+      if (next == before)
+        return;
+      setParametric(t.region, next);
+      ui_.setStatus(std::string(paramRegionName(static_cast<size_t>(t.region))) + " " +
+                        (next > 0 ? "+" : "") + std::to_string(static_cast<int>(next)),
+                    false);
+    } else {
+      if (delta == 0.0f && t.point < 0)
+        return;
+      CurvePoints pts = curveActiveCurve(state_);
+      if (t.point < 0 && !grabTargetPoint(pts))
+        return;
+      if (t.point >= static_cast<int>(pts.size()))
+        return;
+      curveMovePoint(pts, t.point, pts[static_cast<size_t>(t.point)].x, t.startValue + delta);
+      state_.ui.curve.active = t.point;
+      state_.ui.curve.uiDirty = true;
+      if (pts == curveActiveCurve(state_))
+        return;
+      state_.editor.adjust.setCurve(state_.ui.curve.channel, pts, true);
+    }
+    chain_.beginDrag(false);
+    state_.editor.chain.adjustDirty = true;
+  }
+
+  void curveTargetRelease() {
+    if (!state_.ui.curve.target.down)
+      return;
+    state_.ui.curve.target = {};
+    state_.ui.curve.active = -1;
+    state_.ui.curve.uiDirty = true;
+    state_.editor.adjust.endCurveEdit();
+    chain_.endDrag();
   }
 
   // ---------------- Color Mixer and Color Grading ----------------
@@ -479,6 +673,27 @@ public:
   }
 
 private:
+  // The first movement of a targeted drag on a point curve: takes the point near the sampled tone,
+  // or adds one on the curve there. With a full curve, takes the nearest one.
+  bool grabTargetPoint(CurvePoints &pts) {
+    auto &t = state_.ui.curve.target;
+    int nearest = 0;
+    for (size_t i = 1; i < pts.size(); ++i)
+      if (std::fabs(pts[i].x - t.level) < std::fabs(pts[static_cast<size_t>(nearest)].x - t.level))
+        nearest = static_cast<int>(i);
+    if (std::fabs(pts[static_cast<size_t>(nearest)].x - t.level) > kTargetSnap &&
+        pts.size() < kCurveMaxPoints) {
+      std::vector<float> fine(kToneSize);
+      curveSample(pts, fine.data(), kToneSize, 1.0f / static_cast<float>(kToneSub));
+      const int added = curveInsert(pts, t.level, toneLookup(fine.data(), t.level));
+      if (added >= 0)
+        nearest = added;
+    }
+    t.point = nearest;
+    t.startValue = pts[static_cast<size_t>(nearest)].y;
+    return true;
+  }
+
   State &state_;
   Workers &workers_;
   PictureChain &chain_;

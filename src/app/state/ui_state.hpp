@@ -123,6 +123,16 @@ struct UiState {
     // (point - mouse) in curve units at press, so a grabbed point doesn't jump
     // to the cursor's exact position.
     float grabDx = 0.0f, grabDy = 0.0f;
+    bool parametric = false; // the pane shows the parametric curve, not the point curves
+    // A drag on the picture ("Adjust on Picture"), from its press to its release.
+    struct Target {
+      bool down = false;
+      float startY = 0.0f;  // pointer y at the press, screen px
+      float level = 0.0f;   // the curve input level under the pointer, 0..255
+      float startValue = 0.0f; // parametric: the region's amount at the press
+      int region = 0;          // parametric: the region being moved
+      int point = -1;          // point curve: the point being moved, -1 until the pointer moves
+    } target;
   } curve;
 
   // Masks pane, Effect tab (Mix / Grade / Curve)

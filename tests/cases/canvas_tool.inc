@@ -85,7 +85,7 @@ TEST_CASE("canvas_tool: showActivity and toggleSidebar keep the tool in step", "
   CHECK(crop.deactivatedCount == 1);
 }
 
-TEST_CASE("canvas_tool: the Controller registers the crop, picker and mask tools", "[canvas_tool]")
+TEST_CASE("canvas_tool: the Controller registers the crop, picker, mask and curve tools", "[canvas_tool]")
 {
   App app;
   UiController &ui = app.controller.ui;
@@ -96,7 +96,10 @@ TEST_CASE("canvas_tool: the Controller registers the crop, picker and mask tools
   CHECK(ui.activeTool() == &app.controller.wbTool);
   ui.selectActivity(kMasksActivity);
   CHECK(ui.activeTool() == &app.controller.maskTool);
-  for (const int id : {kInfoActivity, kRotateActivity, kCurveActivity, kColorMixActivity,
+  ui.selectActivity(kCurveActivity);
+  CHECK(ui.activeTool() == &app.controller.curveTool);
+  CHECK_FALSE(app.controller.curveTool.engaged()); // not armed: a drag pans
+  for (const int id : {kInfoActivity, kRotateActivity, kColorMixActivity,
                        kColorGradingActivity, kExportActivity, kHistoryActivity,
                        kPresetsActivity, kSnapshotsActivity, kLutsActivity})
   {

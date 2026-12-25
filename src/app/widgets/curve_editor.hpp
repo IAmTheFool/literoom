@@ -70,12 +70,14 @@ inline void paintCurve(const State &state, CanvasContext &ctx) {
   ctx.setFillColor(Color{34, 34, 38, 255});
   ctx.fillRect(0, 0, W, H);
 
-  const auto &hist = curveHistogram(state, state.ui.curve.channel);
+  const CurveChannel shown =
+      state.ui.curve.parametric ? CurveChannel::Master : state.ui.curve.channel;
+  const auto &hist = curveHistogram(state, shown);
   uint32_t peak = 1;
   for (int i = 1; i < 255; ++i)
     peak = std::max(peak, hist[i]);
   const float invPeak = 1.0f / std::sqrt(static_cast<float>(peak));
-  ctx.setFillColor(curveChannelColor(state.ui.curve.channel, 45));
+  ctx.setFillColor(curveChannelColor(shown, 45));
   for (int i = 0; i < 256; ++i) {
     const float hh =
         std::min(1.0f, std::sqrt(static_cast<float>(hist[i])) * invPeak) * plot;
@@ -104,9 +106,9 @@ inline void paintCurve(const State &state, CanvasContext &ctx) {
 
   // Draws one curve as a polyline. Non-edited, non-straight curves first (dim),
   // so the edited curve ends up on top.
-  auto strokeCurve = [&](CurveChannel ch, uint8_t alpha, float width) {
-    const auto lut = curveToLut(state.editor.adjust.curve(ch));
-    ctx.setStrokeColor(curveChannelColor(ch, alpha));
+  auto strokePoints = [&](const CurvePoints &points, Color color, float width) {
+    const auto lut = curveToLut(points);
+    ctx.setStrokeColor(color);
     ctx.setLineWidth(width);
     ctx.beginPath();
     for (int i = 0; i < 256; ++i) {
@@ -118,6 +120,24 @@ inline void paintCurve(const State &state, CanvasContext &ctx) {
         ctx.lineTo(lx, ly);
     }
     ctx.stroke();
+  };
+  if (state.ui.curve.parametric) {
+    // The three splits as vertical lines, and the curve the sliders make.
+    const ParamCurve &p = state.editor.adjust.parametric();
+    ctx.setStrokeColor(Color{255, 255, 255, 90});
+    ctx.setLineWidth(1.0f);
+    ctx.beginPath();
+    for (float s : p.split) {
+      const float x = pad + plot * s / 100.0f;
+      ctx.moveTo(x, pad);
+      ctx.lineTo(x, pad + plot);
+    }
+    ctx.stroke();
+    strokePoints(paramCurvePoints(p), Color{255, 255, 255, 255}, 1.75f);
+    return;
+  }
+  auto strokeCurve = [&](CurveChannel ch, uint8_t alpha, float width) {
+    strokePoints(state.editor.adjust.curve(ch), curveChannelColor(ch, alpha), width);
   };
   const CurvePoints straight = identityCurve();
   for (int c = 0; c < static_cast<int>(kCurveChannelCount); ++c) {
