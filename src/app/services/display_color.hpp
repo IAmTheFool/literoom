@@ -90,5 +90,19 @@ inline OutputTransform displayOutput(EditorState &e) {
   OutputTransform ot;
   ot.cms = displayTransformOf(e);
   ot.dither = e.display.dither;
+  DisplayColorState &d = e.display;
+  if (d.proof != color::ExportSpace::KeepSource) {
+    if (d.proofFor != d.builds || !d.proofTransform) {
+      const color::ColorSpace space = color::makeSpace(color::exportKnown(d.proof));
+      d.proofTransform = std::make_shared<const cms::Transform>(cms::build(currentProfileOf(e).space, space));
+      d.proofToTarget = std::make_shared<const cms::Transform>(cms::build(space, d.target));
+      d.proofFor = d.builds;
+    }
+    if (d.proofTransform->ok) { // else: show the picture unproofed
+      ot.proof = d.proofTransform;
+      ot.cms = d.proofToTarget;
+      ot.gamutWarning = d.gamutWarning;
+    }
+  }
   return ot;
 }

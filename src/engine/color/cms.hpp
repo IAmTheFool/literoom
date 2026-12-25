@@ -164,6 +164,31 @@ namespace cms
       }
     }
 
+    // Would convert() have to clip this color: is it outside the target's gamut? Always false for
+    // an identity (nothing is converted, so nothing is lost).
+    bool outOfGamut(float r, float g, float b) const
+    {
+      if (identity)
+        return false;
+      const float in[3] = {r, g, b};
+      double lin[3];
+      for (size_t c = 0; c < 3; ++c)
+      {
+        const float level = in[c] > 0.0f ? (in[c] < 255.0f ? in[c] : 255.0f) : 0.0f;
+        const float pos = std::sqrt(level * (1.0f / 255.0f)) * static_cast<float>(kTableSize - 1);
+        const size_t i = std::min(static_cast<size_t>(pos), static_cast<size_t>(kTableSize - 2));
+        lin[c] = dec[c][i] + (dec[c][i + 1] - dec[c][i]) * (pos - static_cast<float>(i));
+      }
+      constexpr double kSlack = 0.002; // rounding in the profiles' numbers is not "out of gamut"
+      for (size_t row = 0; row < 3; ++row)
+      {
+        const double v = m[row * 3] * lin[0] + m[row * 3 + 1] * lin[1] + m[row * 3 + 2] * lin[2];
+        if (v < -kSlack || v > 1.0 + kSlack)
+          return true;
+      }
+      return false;
+    }
+
     // Interleaved RGBA float levels, n SAMPLES (4 per pixel, as everywhere in the pipeline), in place.
     void apply(float *rgba, size_t n) const
     {

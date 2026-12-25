@@ -424,3 +424,26 @@ TEST_CASE("cms: graySourceAndImpossibleTargets", "[cms]")
   }
 }
 } // namespace cms_cases
+
+TEST_CASE("cms: soft proof clips, and can mark, what the proof space cannot hold", "[cms]")
+{
+  const color::ColorSpace wide = color::makeSpace(color::Known::DisplayP3);
+  const color::ColorSpace srgb = color::srgbSpace();
+  OutputTransform ot;
+  ot.proof = std::make_shared<const cms::Transform>(cms::build(wide, srgb));
+  ot.cms = std::make_shared<const cms::Transform>(cms::build(srgb, wide));
+  CHECK(ot.converts());
+  CHECK(ot.proof->outOfGamut(255, 0, 0));      // P3's pure red is outside sRGB
+  CHECK(!ot.proof->outOfGamut(128, 128, 128)); // grays are inside
+  CHECK(!ot.cms->outOfGamut(255, 0, 0));       // sRGB red is inside P3
+
+  float px[8] = {255, 0, 0, 255, 128, 128, 128, 255};
+  output_transform::applyOutput(ot, px, 2, 0, 2, false);
+  CHECK(px[0] < 250.0f); // the clipped red is no longer P3's pure red
+  CHECK(std::fabs(px[4] - 128.0f) < 1.0f);
+
+  ot.gamutWarning = true;
+  float w[4] = {255, 0, 0, 255};
+  output_transform::applyOutput(ot, w, 1, 0, 1, false);
+  CHECK((w[0] == 255.0f && w[1] == 0.0f && w[2] == 255.0f));
+}

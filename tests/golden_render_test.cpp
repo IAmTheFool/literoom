@@ -411,7 +411,15 @@ namespace golden
     case AdjId::SharpenDetail:
     case AdjId::SharpenMasking:
     case AdjId::NoiseDetail:
-    case AdjId::NoiseContrast: return 0.0f;
+    case AdjId::NoiseContrast:
+    case AdjId::Glow:
+    case AdjId::ShadowTint:
+    case AdjId::RedPrimaryHue:
+    case AdjId::RedPrimarySat:
+    case AdjId::GreenPrimaryHue:
+    case AdjId::GreenPrimarySat:
+    case AdjId::BluePrimaryHue:
+    case AdjId::BluePrimarySat: return 0.0f;
     default: return kSinkFilterStrength;
     }
   }

@@ -16,6 +16,7 @@
 #include "engine/color/cms.hpp"          // cms::Transform
 #include "engine/color/color_assign.hpp" // color::Assign
 #include "engine/color/color_space.hpp"  // color::ColorSpace, srgbSpace
+#include "engine/color/export_space.hpp" // color::ExportSpace
 #include "engine/color/lut_space.hpp"    // LutSpace
 #include "engine/io/app_settings.hpp"     // DisplaySource
 #include "engine/io/display_profile.hpp" // display_profile::OsDisplay
@@ -40,6 +41,13 @@ struct DisplayColorState {
   bool noticeIsError = false;
   // off unless the user turns it on. Applies to the screen only.
   bool dither = false;
+  // Soft proof: show the picture as it will look exported to this space (KeepSource = off).
+  // Screen only, for this session; neither the sidecar nor the settings file keeps it.
+  color::ExportSpace proof = color::ExportSpace::KeepSource;
+  bool gamutWarning = false;
+  // Its two conversions (picture -> proof -> display), built for `builds` == proofFor.
+  std::shared_ptr<const cms::Transform> proofTransform, proofToTarget;
+  uint64_t proofFor = ~uint64_t{0};
 
   // Set by "Interpret as": the strip's thumbnail of the open picture is re-made when it is left
   // (LibraryController::leaveOpenPicture), and the status line says what is now assumed once the

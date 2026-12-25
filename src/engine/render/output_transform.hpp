@@ -28,9 +28,13 @@ struct OutputTransform
 {
   std::shared_ptr<const cms::Transform> cms; // null, or an identity: no conversion
   bool dither = false;                       // 8-bit results only (see the top of the file)
+  // Soft proofing (screen only): the picture is first converted to `proof` (clipping what that
+  // space cannot hold), and `cms` then takes the PROOF space to the display.
+  std::shared_ptr<const cms::Transform> proof; // null: not proofing
+  bool gamutWarning = false;                   // paint the pixels `proof` had to clip
 
   // Does the conversion change any pixel?
-  bool converts() const { return cms && !cms->identity; }
+  bool converts() const { return (cms && !cms->identity) || (proof && !proof->identity); }
   // Nothing at all to do: the render is bit-exact with a render that had no OutputTransform.
   bool none() const { return !converts() && !dither; }
 };
@@ -72,8 +76,25 @@ namespace output_transform
   inline void applyOutput(const OutputTransform &ot, float *p, size_t count, size_t first, int width,
                           bool eightBit)
   {
-    if (ot.converts())
-      ot.cms->apply(p, count * 4);
+    if (ot.proof && !ot.proof->identity)
+    {
+      for (size_t i = 0; i < count; ++i)
+      {
+        float *px = p + i * 4;
+        const bool warn = ot.gamutWarning && ot.proof->outOfGamut(px[0], px[1], px[2]);
+        ot.proof->convert(px[0], px[1], px[2]);
+        if (ot.cms && !ot.cms->identity)
+          ot.cms->convert(px[0], px[1], px[2]);
+        if (warn) // magenta, whatever the display
+        {
+          px[0] = 255.0f;
+          px[1] = 0.0f;
+          px[2] = 255.0f;
+        }
+      }
+    }
+    else if (ot.cms)
+      ot.cms->apply(p, count * 4); // does nothing for an identity
     if (ot.dither && eightBit)
       ditherBlock(p, count, first, width);
   }

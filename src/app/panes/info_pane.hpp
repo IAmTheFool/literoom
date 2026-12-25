@@ -177,6 +177,26 @@ inline View buildInfoPane(App &app) {
     return app.controller.display.targetNote().empty() ? Display::None : Display::Flex;
   });
   display.addChild(std::move(displayNote));
+  // "Soft proof": how an export to another color space will look. Screen only.
+  {
+    Text proofTitle;
+    proofTitle.label = std::string("Soft proof");
+    proofTitle.fontSize = 12.0f;
+    proofTitle.color = kColorTextMuted;
+    display.addChild(std::move(proofTitle));
+    auto proofChoice = [&](const char *label, color::ExportSpace space) {
+      display.addChild(sidebarButton(
+          label, [&app, space] { app.controller.display.setProof(space); },
+          [&app, space] { return app.state.editor.display.proof == space; }));
+    };
+    proofChoice("Off", color::ExportSpace::KeepSource);
+    proofChoice("sRGB", color::ExportSpace::Srgb);
+    proofChoice("Display P3", color::ExportSpace::DisplayP3);
+    proofChoice("Adobe RGB", color::ExportSpace::AdobeRgb);
+    display.addChild(sidebarButton(
+        "Gamut Warning", [&app] { app.controller.display.toggleGamutWarning(); },
+        [&app] { return app.state.editor.display.gamutWarning; }));
+  }
   Text displayHint;
   displayHint.label = "How this monitor shows color. Saved for this computer, not with the picture.";
   displayHint.fontSize = 11.0f;

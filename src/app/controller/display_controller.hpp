@@ -85,6 +85,20 @@ public:
       useProfileFile(picked.front());
   }
 
+  // ---------------- Soft proof ----------------
+
+  void setProof(color::ExportSpace space) {
+    DisplayColorState &d = state_.editor.display;
+    if (d.proof == space)
+      return;
+    d.proof = space;
+    proofChanged();
+  }
+  void toggleGamutWarning() {
+    state_.editor.display.gamutWarning = !state_.editor.display.gamutWarning;
+    proofChanged();
+  }
+
   // True when the profile was accepted and is now in use.
   bool useProfileFile(const std::string &path) {
     const display_profile::Loaded l = display_profile::fromFile(path);
@@ -124,6 +138,14 @@ public:
   bool autoAvailable() const { return state_.editor.display.os.available; }
 
 private:
+  void proofChanged() {
+    EditorState &e = state_.editor;
+    ++e.display.builds; // the Before view, the LUT previews and the proof cache are stale
+    if (e.chain.original)
+      e.chain.adjustDirty = true;
+    e.invalidate();
+  }
+
   // Resolves the choice and, when the display space really changed, makes everything follow. `announce`: say
   // what is in use (not at startup, where only a problem is worth a message).
   void apply(bool announce) {
