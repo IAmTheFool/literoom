@@ -202,6 +202,14 @@ struct EditorState {
   // it no longer
   // applies.
   bool wbPicking = false;
+  // Point Color (Color Mix pane): the eyedropper is armed, and which picked color the sliders
+  // edit (read it through pointSelected(): undo can shorten the list under it).
+  bool pointPicking = false;
+  int pointSel = 0;
+  int pointSelected() const {
+    const int n = static_cast<int>(adjust.pointColors().size());
+    return n == 0 ? -1 : (pointSel < 0 ? 0 : (pointSel < n ? pointSel : n - 1));
+  }
   // The Curve pane's "Adjust on Picture" is armed: a vertical drag on the picture moves the curve.
   bool curveTargeting = false;
 

@@ -37,7 +37,7 @@ Every header sits under `src/`, which is the include root, so a header is always
 | Folder | Headers |
 |---|---|
 | `core/` | `pixel_math`, `geometry`, `adjustments`, `auto_tone`, `raster_ops`, `image16`, `image16_convert`, `tone_table` |
-| `color/` | `color_mix`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space`, `luma` |
+| `color/` | `color_mix`, `point_color`, `color_grade`, `color_pass`, `curves`, `lut3d`, `color_space`, `luma` |
 | `detail/` | `detail_layer`, `neighbor_fx`, `film_fx` |
 | `mask/` | `mask`, `mask_geom`, `mask_range`, `mask_rect`, `mask_polygon`, `mask_raster`, `mask_brush`, `mask_object`, `seg_basic`, `sam_segmenter` |
 | `edit/` | `adjustment_set`, `render_params` |
@@ -691,6 +691,10 @@ The luma weights, named in one place. Four sets: Rec.601 float (Color Grading, F
 
 **Functions:** `y601Q8(r, g, b)` (the histogram's bin), `y709Q8Round(r, g, b)`, `y709Q8Sum(r, g, b)` (the weighted sum, before the caller's own scale), `y709(r, g, b)`. **Constants:** `k601R/G/B`, `k601Q8R/G/B`, `k709R/G/B`, `k709Q8R/G/B`. The hue-rotate numbers (0.213 / 0.715 / 0.072) and the sepia matrix in `color_pass.hpp` are color matrices, not luma, and stay where they are.
 
+
+### `point_color.hpp`
+
+Point Color: up to `kMaxPointColors` (8) picked colors (`PointColor`: the sample as hue / saturation / lightness, three shifts and a Range). `makePointColorPass` keeps only the points that shift something; `applyPointColorPixel` runs in `applyColorPassF` right after the Color Mixer. Every point is weighed against the same incoming color, so order does not matter, and a pixel out of every point's reach is left as it was. Global only (no masks). **Depends on:** `color_mix.hpp`. No UI. **Test:** `cases/point_color.inc`.
 
 ### `color_grade.hpp`
 Color Grading: Shadows, Midtones, Highlights and Global wheels, baked into one per-luma table of RGB offsets (`GradeLut`). Pure math.

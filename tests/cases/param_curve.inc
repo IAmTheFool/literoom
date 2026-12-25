@@ -90,7 +90,7 @@ TEST_CASE("param curve: sidecar, preset and Sync Settings carry it", "[param_cur
   CHECK(q.parametric == sample());
 
   std::string text, err;
-  REQUIRE(sidecarSyncLook("", "p.jpg", 100, 80, e.values, e.curves, e.mix, e.grade, e.lut, sample(), &text, &err));
+  REQUIRE(sidecarSyncLook("", "p.jpg", 100, 80, e.values, e.curves, e.mix, e.grade, e.lut, sample(), e.points, &text, &err));
   CHECK(text.find("parametricCurve") != std::string::npos);
 }
 

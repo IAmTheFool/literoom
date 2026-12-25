@@ -131,6 +131,13 @@ namespace history_label
       return a.grade.blending != b.grade.blending ? "Color Grading: Blending"
                                                   : "Color Grading: Balance";
     }
+    if (b.points.size() > a.points.size())
+      return "Point Color: Add";
+    if (b.points.size() < a.points.size())
+      return "Point Color: Remove";
+    for (size_t i = 0; i < b.points.size(); ++i)
+      if (!(a.points[i] == b.points[i]))
+        return "Point Color " + std::to_string(i + 1);
     if (b.masks.size() > a.masks.size())
       return std::string("Add ") + maskTypeName(b.masks.back().type()) + " Mask";
     if (b.masks.size() < a.masks.size())

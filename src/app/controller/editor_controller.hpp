@@ -76,6 +76,8 @@ public:
     }
     e.wbPicking = false;           // a new picture: the picker must be armed again
     e.curveTargeting = false;
+    e.pointPicking = false;
+    e.pointSel = 0;
     ui_.resetForNewPicture(); // selections of the previous picture
     ui_.clearStatus();
     sidecar_.flush(); // the picture being replaced keeps its latest edits

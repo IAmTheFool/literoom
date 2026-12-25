@@ -1,5 +1,5 @@
 // color_pass.hpp - The float per-pixel color pass: white balance, vibrance, saturation,
-// hue, Color Mixer, colorize, Color Grading, Filters, 3D LUT. applyColorPassF runs on float
+// hue, Color Mixer, Point Color, colorize, Color Grading, Filters, 3D LUT. applyColorPassF runs on float
 // levels (the pipeline); applyColorPass is the same pass on RGBA8 bytes.
 #pragma once
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include "engine/color/color_grade.hpp"
 #include "engine/color/color_mix.hpp"
 #include "engine/color/lut3d.hpp"
+#include "engine/color/point_color.hpp"
 #include "engine/core/pixel_math.hpp"
 
 constexpr float kHueShiftDegrees = 90.0f; // Hue slider +/-100 = +/- this many degrees
@@ -230,6 +231,7 @@ struct ColorPass
   float tintVec[3] = {0, 0, 0};                // luma-neutral RGB offset at full midtone weight
   bool mix = false;                            // Color Mixer stage enabled (mixLut is valid)
   MixLut mixLut;                               // only filled when `mix` is true
+  PointColorPass points;                       // Point Color (points.count > 0 = enabled), after the Mixer
   bool grade = false;                          // Color Grading stage enabled (gradeLut is valid)
   GradeLut gradeLut{};                         // only filled when `grade` is true
   FilterPass filters;                          // Filters block (filters.any = enabled)
@@ -245,7 +247,8 @@ inline ColorPass makeColorPass(float temperature, float tint, float vibrance,
                                float hueShift = 0.0f, float colorizeHue = 0.0f,
                                float colorizeAmount = 0.0f,
                                const FilterValues &filters = FilterValues{},
-                               const LutPass &lut = LutPass{})
+                               const LutPass &lut = LutPass{},
+                               const PointColorList &points = {})
 {
   // Sanitize first: NaN/inf -> 0, everything else clamped to its range. A NaN
   // here would otherwise reach static_cast<int> and then a table index.
@@ -266,12 +269,13 @@ inline ColorPass makeColorPass(float temperature, float tint, float vibrance,
   ColorPass cp;
   cp.mix = mixAnyNonZero(mixv);
   cp.grade = grade.anyActive();
+  cp.points = makePointColorPass(points); // sanitizes its own values
   cp.hue = hueShift != 0.0f;
   cp.colorize = colorizeAmount > 0.0f;
   cp.filters = makeFilterPass(filters); // sanitizes its own values
   if (lut.any())                        // makeLutPass already vetted the table and the amount
     cp.lut = lut;
-  cp.active = cp.mix || cp.grade || cp.hue || cp.colorize || cp.filters.any ||
+  cp.active = cp.mix || cp.points.count > 0 || cp.grade || cp.hue || cp.colorize || cp.filters.any ||
               cp.lut.any() ||
               temperature != 0.0f || tint != 0.0f || vibrance != 0.0f ||
               saturation != 0.0f;
@@ -413,7 +417,7 @@ inline ColorPass colorPassWithLut(const ColorPass &cp, const LutPass &lut)
 {
   ColorPass o = cp;
   o.lut = lut.any() ? lut : LutPass{};
-  const bool others = o.mix || o.grade || o.hue || o.colorize || o.filters.any ||
+  const bool others = o.mix || o.points.count > 0 || o.grade || o.hue || o.colorize || o.filters.any ||
                       o.gain[0] != 1.0f || o.gain[1] != 1.0f || o.gain[2] != 1.0f ||
                       o.vibrance != 0.0f || o.saturation != 1.0f;
   if (!others && o.lut.any())
@@ -445,6 +449,7 @@ inline void applyColorPassF(const ColorPass &cp, float *p, std::size_t n)
   const float tvR = cp.tintVec[0], tvG = cp.tintVec[1], tvB = cp.tintVec[2];
   const bool doMix = cp.mix;
   const bool doGrade = cp.grade;
+  const bool doPoints = cp.points.count > 0;
   const bool doFilt = cp.filters.any;
   const FilterPass &fp = cp.filters;
   const bool doLut = cp.lut.any();
@@ -592,6 +597,8 @@ inline void applyColorPassF(const ColorPass &cp, float *p, std::size_t n)
         b = (b1 + m0) * 255.0f;
       }
     }
+    if (doPoints)
+      applyPointColorPixel(cp.points, r, g, b);
     if (doTint)
     {
       // Weight 4 l (1 - l): strongest in the midtones, zero at pure black

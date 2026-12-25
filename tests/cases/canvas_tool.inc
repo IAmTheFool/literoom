@@ -99,8 +99,10 @@ TEST_CASE("canvas_tool: the Controller registers the crop, picker, mask and curv
   ui.selectActivity(kCurveActivity);
   CHECK(ui.activeTool() == &app.controller.curveTool);
   CHECK_FALSE(app.controller.curveTool.engaged()); // not armed: a drag pans
-  for (const int id : {kInfoActivity, kRotateActivity, kColorMixActivity,
-                       kColorGradingActivity, kExportActivity, kHistoryActivity,
+  ui.selectActivity(kColorMixActivity);
+  CHECK(ui.activeTool() == &app.controller.pointTool);
+  CHECK_FALSE(app.controller.pointTool.engaged()); // not armed: a drag pans
+  for (const int id : {kInfoActivity, kRotateActivity, kColorGradingActivity, kExportActivity, kHistoryActivity,
                        kPresetsActivity, kSnapshotsActivity, kLutsActivity})
   {
     ui.selectActivity(id);

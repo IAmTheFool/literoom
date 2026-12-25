@@ -30,6 +30,7 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/color_grade.inc"
 #include "cases/color_invariants.inc"
 #include "cases/color_mix.inc"
+#include "cases/point_color.inc"
 #include "cases/color_pass.inc"
 #include "cases/color_space.inc"
 #include "cases/color_tag.inc"

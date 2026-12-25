@@ -63,7 +63,7 @@ TEST_CASE("sidecar_process: aProcessThisBuildCannotRenderIsRefusedAsNewer", "[si
   std::string out, err;
   const SidecarEdits look;
   CHECK_FALSE(sidecarSyncLook(future, "p.jpg", 100, 80, look.values, look.curves, look.mix, look.grade,
-                              look.lut, look.parametric, &out, &err));
+                              look.lut, look.parametric, look.points, &out, &err));
   CHECK(err.find("newer Literoom") != std::string::npos);
   MetaPatch patch;
   patch.rating = 3;
@@ -95,7 +95,7 @@ TEST_CASE("sidecar_process: rewritesKeepTheFileExactlyAsItWas", "[sidecar_proces
   const SidecarEdits look;
   SidecarHead head;
 
-  REQUIRE(sidecarSyncLook(old, "p.jpg", 100, 80, look.values, look.curves, look.mix, look.grade, look.lut, look.parametric,
+  REQUIRE(sidecarSyncLook(old, "p.jpg", 100, 80, look.values, look.curves, look.mix, look.grade, look.lut, look.parametric, look.points,
                           &out, &err));
   CHECK(out == old);
   CHECK(check(out, &head) == SidecarCheck::Ok);

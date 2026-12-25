@@ -31,6 +31,7 @@
 #include "engine/color/color_pass.hpp"
 #include "engine/color/curves.hpp"
 #include "engine/color/lut3d.hpp"
+#include "engine/color/point_color.hpp"
 #include "engine/core/adjustments.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/detail/neighbor_fx.hpp"
@@ -282,6 +283,34 @@ public:
       lastEdited_ = AdjId::Count;
   }
 
+  // ---- Point Color ----
+  const PointColorList &pointColors() const { return cur_.points; }
+  // Commits a new list. `key` names the slider being dragged, as in setGrade; -1 = a discrete
+  // action (pick, delete, reset): always its own step.
+  void setPointColors(const PointColorList &list, int key)
+  {
+    const PointColorList clean = pointSanitize(list);
+    if (clean == cur_.points)
+      return;
+    cur_.points = clean;
+    if (key >= 0 && lastEdited_ == kEditPoint && lastPointKey_ == key && history_.atNewest())
+    {
+      history_.replaceCurrent(capture()); // still the same drag
+      return;
+    }
+    pushStep();
+    if (key >= 0)
+    {
+      lastEdited_ = kEditPoint;
+      lastPointKey_ = key;
+    }
+  }
+  void endPointEdit()
+  {
+    if (lastEdited_ == kEditPoint)
+      lastEdited_ = AdjId::Count;
+  }
+
   // ---- Masks ----
   // The untouched picture's size: masks are stored against it, and mapped
   // into the current orient / straighten / crop through geoFrame(). Set once
@@ -383,6 +412,7 @@ public:
     p.mix = cur_.mix;
     p.grade = cur_.grade;
     p.lut = cur_.lut;
+    p.points = cur_.points;
     return p;
   }
   // Replaces the whole look with `p` as ONE undo step labelled "Preset: <name>".
@@ -400,13 +430,14 @@ public:
     const LutRef lut = cleanLut(p.lut);
     if (v == cur_.values && p.curves == cur_.curves && p.mix == cur_.mix &&
         p.grade == cur_.grade && lut == cur_.lut &&
-        paramSanitize(p.parametric) == cur_.parametric)
+        paramSanitize(p.parametric) == cur_.parametric && pointSanitize(p.points) == cur_.points)
       return false;
     cur_.values = v;
     cur_.curves = p.curves;
     cur_.parametric = paramSanitize(p.parametric);
     cur_.mix = p.mix;
     cur_.grade = p.grade;
+    cur_.points = pointSanitize(p.points);
     cur_.lut = lut; // a preset without a LUT clears the picture's LUT
     pushStep(history_label::preset(sanitizePresetName(p.name)));
     return true;
@@ -464,7 +495,7 @@ public:
     if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
         e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
         e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut &&
-        e.parametric == cur_.parametric)
+        e.parametric == cur_.parametric && e.points == cur_.points)
       return false;
     cur_ = e;
     cur_.values = v;
@@ -649,7 +680,8 @@ public:
                                  cur_.grade, get(AdjId::Hue), get(AdjId::ColorizeHue),
                                  get(AdjId::ColorizeAmount),
                                  filterValuesFromAdj(cur_.values),
-                                 makeLutPass(std::move(lut), get(AdjId::LutAmount)));
+                                 makeLutPass(std::move(lut), get(AdjId::LutAmount)),
+                                 cur_.points);
     cp.lutSpace = space; // kept even when no LUT is on: a LUT preview swaps one in later
     return cp;
   }
@@ -735,6 +767,9 @@ private:
   static constexpr AdjId kEditParam =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 6);
 
+  static constexpr AdjId kEditPoint =
+      static_cast<AdjId>(static_cast<int>(AdjId::Count) + 7);
+
   SidecarEdits cur_;                          // the live value of every edit
   UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
@@ -743,6 +778,7 @@ private:
   size_t lastMixIdx_ = 0;   // slider of the open Color Mixer drag
   int lastGradeKey_ = -1;   // control of the open Color Grading drag
   int lastMaskKey_ = -1;    // control of the open mask drag
+  int lastPointKey_ = -1;   // control of the open Point Color drag
   int origW_ = 0, origH_ = 0; // see setOriginalSize
   mutable uint64_t version_ = 0;
   mutable std::vector<std::string> labels_; // historyLabel() cache

@@ -341,6 +341,41 @@ public:
     state_.editor.chain.adjustDirty = true;
   }
 
+  // ---------------- Point Color ----------------
+  // Changes one field of the selected color (one undo step per slider drag).
+  void editPoint(float PointColor::*field, float v, int fieldKey) {
+    EditorState &e = state_.editor;
+    const int i = e.pointSelected();
+    if (i < 0)
+      return;
+    PointColorList list = e.adjust.pointColors();
+    list[static_cast<size_t>(i)].*field = std::round(v);
+    e.adjust.setPointColors(list, i * 4 + fieldKey);
+    e.chain.adjustDirty = true;
+  }
+  void endPointEdit() { state_.editor.adjust.endPointEdit(); }
+  void selectPoint(int i) {
+    state_.editor.pointSel = i;
+    state_.editor.invalidate();
+  }
+  void deleteSelectedPoint() {
+    EditorState &e = state_.editor;
+    const int i = e.pointSelected();
+    if (i < 0 || e.chain.dragging)
+      return;
+    PointColorList list = e.adjust.pointColors();
+    list.erase(list.begin() + i);
+    e.adjust.setPointColors(list, -1);
+    e.pointSel = i > 0 ? i - 1 : 0;
+    e.chain.adjustDirty = true;
+  }
+  void resetPointColors() {
+    if (state_.editor.chain.dragging)
+      return;
+    state_.editor.adjust.setPointColors({}, -1);
+    state_.editor.chain.adjustDirty = true;
+  }
+
   // Applies `fn` to a copy of the current grade and commits it (key: see
   // AdjustmentSet::setGrade).
   void editGrade(const std::function<void(ColorGrade &)> &fn, int key) {

@@ -130,6 +130,7 @@ inline SyncOutcome syncOne(SyncJob &job, const std::string &path) {
           : sidecarSyncLook(old, baseName(vcImageOf(path)), w, h,
                             job.look.values, job.look.curves, job.look.mix,
                             job.look.grade, job.look.lut, job.look.parametric,
+                            job.look.points,
                             &text, &o.error);
   if (built)
     o.ok = writeTextAtomic(sidecarFilePath(path), text, &o.error);

@@ -40,7 +40,7 @@ TEST_CASE("color_assign: syncAndBatchRatingKeepIt", "[color_assign]")
   const std::string old = fileWith(Assign::AdobeRgb);
   std::string out, err;
   const SidecarEdits look;
-  REQUIRE(sidecarSyncLook(old, "p.jpg", 100, 80, look.values, look.curves, look.mix, look.grade, look.lut, look.parametric, &out, &err));
+  REQUIRE(sidecarSyncLook(old, "p.jpg", 100, 80, look.values, look.curves, look.mix, look.grade, look.lut, look.parametric, look.points, &out, &err));
   CHECK(assignIn(out) == Assign::AdobeRgb);
   MetaPatch patch;
   patch.rating = 4;

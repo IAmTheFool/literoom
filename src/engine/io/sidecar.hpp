@@ -21,6 +21,7 @@
 #include "engine/color/color_mix.hpp"
 #include "engine/color/curves.hpp"
 #include "engine/color/lut3d.hpp"
+#include "engine/color/point_color.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/mask/mask.hpp"
 #include "engine/io/minijson.hpp"
@@ -72,6 +73,7 @@ struct SidecarEdits
   CurveSet curves = identityCurves();
   MixValues mix{};
   ColorGrade grade;
+  PointColorList points; // Point Color; part of the look
   MaskSet masks;
   LutRef lut; // the 3D LUT (empty = none); part of the look, with its amount in `values`
   ParamCurve parametric; // the parametric tone curve
@@ -275,6 +277,48 @@ inline ColorGrade sidecarGradeFromJson(const mj::Json *j)
   g.blending = sidecarNum(*j, "blending", g.blending, 0.0f, 100.0f);
   g.balance = sidecarNum(*j, "balance", g.balance, -100.0f, 100.0f);
   return g;
+}
+
+// ---- Point Color ----
+inline mj::Json sidecarPointsToJson(const PointColorList &list)
+{
+  mj::Json a = mj::Json::array();
+  for (const PointColor &p : list)
+  {
+    mj::Json j = mj::Json::object();
+    j.set("hue", mj::Json::num(p.hue));
+    j.set("sat", mj::Json::num(p.sat));
+    j.set("lum", mj::Json::num(p.lum));
+    j.set("hueShift", mj::Json::num(p.hueShift));
+    j.set("satShift", mj::Json::num(p.satShift));
+    j.set("lumShift", mj::Json::num(p.lumShift));
+    j.set("range", mj::Json::num(p.range));
+    a.push(std::move(j));
+  }
+  return a;
+}
+inline PointColorList sidecarPointsFromJson(const mj::Json *j)
+{
+  PointColorList out;
+  if (!j || !j->isArray())
+    return out;
+  for (const mj::Json &o : j->items())
+  {
+    if (out.size() >= kMaxPointColors)
+      break;
+    if (!o.isObject())
+      continue;
+    PointColor p;
+    p.hue = sidecarNum(o, "hue", 0.0f, 0.0f, 360.0f);
+    p.sat = sidecarNum(o, "sat", 0.0f, 0.0f, 1.0f);
+    p.lum = sidecarNum(o, "lum", 0.0f, 0.0f, 1.0f);
+    p.hueShift = sidecarNum(o, "hueShift", 0.0f, -100.0f, 100.0f);
+    p.satShift = sidecarNum(o, "satShift", 0.0f, -100.0f, 100.0f);
+    p.lumShift = sidecarNum(o, "lumShift", 0.0f, -100.0f, 100.0f);
+    p.range = sidecarNum(o, "range", kPointRangeDefault, 0.0f, 100.0f);
+    out.push_back(p);
+  }
+  return out;
 }
 
 // ---- masks ----
@@ -680,6 +724,8 @@ inline mj::Json sidecarEditsToJson(const SidecarEdits &e)
   o.set("colorGrading", sidecarGradeToJson(e.grade));
   if (!(e.parametric == ParamCurve{}))
     o.set("parametricCurve", sidecarParamCurveToJson(e.parametric));
+  if (!e.points.empty()) // left out when empty, so older files do not change
+    o.set("pointColor", sidecarPointsToJson(e.points));
   if (!e.lut.empty())
     o.set("lut", sidecarLutToJson(e.lut));
   Json g = Json::object();
@@ -719,6 +765,7 @@ inline bool sidecarEditsFromJson(const mj::Json &o, int origW, int origH,
   e.mix = sidecarMixFromJson(o.find("colorMix"));
   e.grade = sidecarGradeFromJson(o.find("colorGrading"));
   e.lut = sidecarLutFromJson(o.find("lut"));
+  e.points = sidecarPointsFromJson(o.find("pointColor"));
   e.parametric = sidecarParamCurveFromJson(o.find("parametricCurve"));
 
   if (const mj::Json *g = o.find("geometry"); g && g->isObject())
@@ -1101,6 +1148,7 @@ inline bool sidecarSyncLook(const std::string &oldText,
                             const AdjValues &values, const CurveSet &curves,
                             const MixValues &mix, const ColorGrade &grade,
                             const LutRef &lut, const ParamCurve &parametric,
+                            const PointColorList &points,
                             std::string *outText, std::string *err)
 {
   SidecarEdits e;
@@ -1118,6 +1166,7 @@ inline bool sidecarSyncLook(const std::string &oldText,
   e.parametric = parametric;
   e.mix = mix;
   e.grade = grade;
+  e.points = points;
   e.lut = lut; // a look without a LUT clears the picture's LUT, like any other part of it
 
   if (outText)

@@ -299,3 +299,7 @@ How the UI treats them (`main.cpp`):
 - A new field of `SidecarEdits` is saved in snapshots automatically, but `AdjustmentSet::currentEdits()` and `restoreEdits()` must handle it too (see [extending.md](extending.md#things-to-watch)).
 - The copy marker (`|vc`) and the `.vc<n>` part of the file name are part of the format now: changing either orphans existing virtual copies.
 - A change to the slider, curve, Mixer or grading forms reaches presets too, because they share the same functions. Presets have their own `kPresetVersion`; bump it only for a change an older reader could not handle safely.
+
+## `pointColor`
+
+Point Color, inside `edits` (and a preset file). Written only when the list is not empty. An array of at most 8 objects: `hue` (0..360), `sat` and `lum` (0..1) are the picked color; `hueShift`, `satShift`, `lumShift` (-100..100) and `range` (0..100, default 50) are its sliders. Bad entries are skipped and numbers are clamped.

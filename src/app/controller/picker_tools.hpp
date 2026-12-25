@@ -16,17 +16,20 @@
 #pragma once
 
 #include <algorithm> // std::clamp, std::min, std::max
+#include <memory>    // std::shared_ptr
 #include <cmath>     // std::lround
 #include <cstddef>   // size_t
 #include <cstdint>   // uint16_t
 #include <string>    // std::string, std::to_string
 
 #include "engine/color/color_pass.hpp"       // solveWhiteBalance, WbPick, WbPickStatus
+#include "engine/color/point_color.hpp"      // PointColor, pointRgbToHsl
 #include "engine/core/auto_tone.hpp"         // AutoTone, AutoToneStatus, solveAutoTone
 #include "engine/core/image16.hpp"           // Image16, narrow16
 #include "engine/render/histogram.hpp"       // histogram::compute
+#include "engine/render/pv2_adjust.hpp"      // pv2ParamsFromAdj
 
-#include "app/constants/activity.hpp"        // kAdjustActivity
+#include "app/constants/activity.hpp"        // kAdjustActivity, kColorMixActivity
 #include "app/controller/picture_chain.hpp" // PictureChain::geometryBusy
 #include "app/controller/ui_controller.hpp"  // UiController
 #include "app/state/state.hpp"               // State
@@ -228,6 +231,135 @@ public:
                        ? " (that spot cannot be made fully gray)"
                        : ""),
               false);
+    return true;
+  }
+
+  // ---------------- Point Color picker ----------------
+  // Armed from the Color Mix pane. One click adds the color under it to the list.
+
+  bool pointPickerActive() {
+    EditorState &e = state_.editor;
+    if (!e.pointPicking)
+      return false;
+    if (state_.ui.activeActivity != kColorMixActivity || !e.chain.image ||
+        e.view.compare != CompareMode::Off) {
+      e.pointPicking = false;
+      return false;
+    }
+    return true;
+  }
+
+  void togglePointPicker() {
+    EditorState &e = state_.editor;
+    if (e.chain.dragging)
+      return;
+    if (e.pointPicking) {
+      cancelPointPicker();
+      return;
+    }
+    if (!e.chain.image)
+      return;
+    if (e.view.compare != CompareMode::Off) {
+      ui_.setStatus("Leave Before / After to pick a color", true);
+      return;
+    }
+    if (e.adjust.pointColors().size() >= kMaxPointColors) {
+      ui_.setStatus("Point Color holds " + std::to_string(kMaxPointColors) +
+                        " colors: delete one first",
+                    true);
+      return;
+    }
+    ui_.showActivity(kColorMixActivity);
+    e.pointPicking = true;
+    ui_.setStatus("Point Color: click a color in the picture (Esc cancels)", false);
+    e.invalidate();
+  }
+
+  void cancelPointPicker() {
+    EditorState &e = state_.editor;
+    if (!e.pointPicking)
+      return;
+    e.pointPicking = false;
+    ui_.clearStatus();
+    e.invalidate();
+  }
+
+  // The average color of the patch under canvas point (lx, ly) as the Point Color stage
+  // receives it: tone tables, then the color pass up to and including the Color Mixer.
+  // A RAW is developed with the current settings first. False outside the picture.
+  bool pointSampleSpot(float lx, float ly, float out[3]) const {
+    const EditorState &e = state_.editor;
+    const float docW = e.docWidth(), docH = e.docHeight();
+    if (docW <= 0.0f || docH <= 0.0f || e.view.zoom <= 0.0f)
+      return false;
+    const float fx = lx / e.view.zoom / docW, fy = ly / e.view.zoom / docH;
+    if (!(fx >= 0.0f && fy >= 0.0f && fx < 1.0f && fy < 1.0f))
+      return false;
+    std::shared_ptr<const Image16> src = e.chain.source;
+    if (e.chain.pv2)
+      src = e.chain.pv2->render(true, pv2ParamsFromAdj(e.adjust.values(), *e.chain.pv2));
+    if (!src || src->width <= 0 || src->height <= 0)
+      return false;
+    const int cx = std::min(static_cast<int>(fx * src->width), src->width - 1);
+    const int cy = std::min(static_cast<int>(fy * src->height), src->height - 1);
+    const auto luts = e.adjust.buildChannelLuts();
+    double sum[3] = {0, 0, 0};
+    int count = 0;
+    for (int y = std::max(0, cy - kWbPatchRadius);
+         y <= std::min(src->height - 1, cy + kWbPatchRadius); ++y)
+      for (int x = std::max(0, cx - kWbPatchRadius);
+           x <= std::min(src->width - 1, cx + kWbPatchRadius); ++x) {
+        const uint16_t *p =
+            src->pixels.data() + (static_cast<size_t>(y) * src->width + x) * 4;
+        if (p[3] == 0)
+          continue;
+        for (int c = 0; c < 3; ++c)
+          sum[c] += luts[static_cast<size_t>(c)][narrow16(p[c])];
+        ++count;
+      }
+    if (count == 0)
+      return false;
+    float px[4] = {0, 0, 0, 255};
+    for (int c = 0; c < 3; ++c)
+      px[c] = static_cast<float>(sum[c] / count);
+    // The global pass with everything from Point Color onwards switched off.
+    ColorPass before = e.adjust.buildColorPass(nullptr);
+    before.points = PointColorPass{};
+    before.colorize = false;
+    before.grade = false;
+    before.filters = FilterPass{};
+    applyColorPassF(before, px, 4); // does nothing when no color slider is set
+    for (int c = 0; c < 3; ++c)
+      out[c] = std::clamp(px[c], 0.0f, 255.0f);
+    return true;
+  }
+
+  bool pointPress(float lx, float ly) {
+    if (!pointPickerActive())
+      return false;
+    if (chain_.geometryBusy()) {
+      ui_.setStatus("Wait for the changes to finish applying", true);
+      return true;
+    }
+    float c[3];
+    if (!pointSampleSpot(lx, ly, c))
+      return true;
+    PointColor p;
+    pointRgbToHsl(c[0], c[1], c[2], p.hue, p.sat, p.lum);
+    if ((std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]})) / 255.0f < kPointMinChroma) {
+      ui_.setStatus("That spot is nearly gray: pick a more colorful one", true);
+      return true;
+    }
+    EditorState &e = state_.editor;
+    PointColorList list = e.adjust.pointColors();
+    if (list.size() >= kMaxPointColors)
+      return true;
+    list.push_back(p); // no shifts yet, so the picture does not change
+    e.adjust.setPointColors(list, -1);
+    e.pointSel = static_cast<int>(list.size()) - 1;
+    e.pointPicking = false;
+    e.invalidate();
+    ui_.setStatus("Point Color: color picked, now move its sliders", false);
     return true;
   }
 
