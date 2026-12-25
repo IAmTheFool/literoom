@@ -60,7 +60,8 @@ TEST_CASE("adjustments: ranges", "[adjustments]")
   CHECK((spec(AdjId::ColorizeHue).min == 0.0f && spec(AdjId::ColorizeHue).max == 360.0f));
   CHECK((spec(AdjId::ColorizeAmount).min == 0.0f && spec(AdjId::ColorizeAmount).max == 100.0f));
   // One-sided sliders: they only add an effect.
-  for (AdjId id : {AdjId::Sharpness, AdjId::NoiseLuma, AdjId::NoiseColor, AdjId::Blur})
+  for (AdjId id : {AdjId::Sharpness, AdjId::NoiseLuma, AdjId::NoiseColor, AdjId::Blur,
+                   AdjId::SharpenMasking, AdjId::NoiseContrast})
     CHECK((spec(id).min == 0.0f && spec(id).max == 100.0f));
   // The Filters are strengths too: 0 (off) to 100.
   for (AdjId id : {AdjId::Greyscale, AdjId::Sepia, AdjId::Vintage, AdjId::Fade, AdjId::Negative, AdjId::Posterize, AdjId::Solarize,
@@ -69,7 +70,8 @@ TEST_CASE("adjustments: ranges", "[adjustments]")
   // Two-sided ones are symmetric.
   for (AdjId id : {AdjId::Contrast, AdjId::Highlights, AdjId::Shadows, AdjId::Whites, AdjId::Blacks,
                    AdjId::Gamma, AdjId::Temperature, AdjId::Tint, AdjId::Vibrance, AdjId::Saturation, AdjId::Hue,
-                   AdjId::Texture, AdjId::Clarity, AdjId::Dehaze})
+                   AdjId::Texture, AdjId::Clarity, AdjId::Dehaze,
+                   AdjId::SharpenRadius, AdjId::SharpenDetail, AdjId::NoiseDetail})
     CHECK(spec(id).min == -spec(id).max);
 }
 

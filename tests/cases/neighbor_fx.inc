@@ -630,4 +630,59 @@ TEST_CASE("neighbor_fx: floatKeepsPrecisionAndClamps", "[neighbor_fx]")
 }
 
 
+// Radius, Detail, Masking and the noise refinements.
+TEST_CASE("neighbor_fx: detailRefinements", "[neighbor_fx]")
+{
+  const int w = 96, h = 64;
+  const size_t n = static_cast<size_t>(w) * h;
+  // A faint checker (texture) on the left, a hard step on the right.
+  Img img(n * 4);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+    {
+      uint8_t *q = &img[(static_cast<size_t>(y) * w + x) * 4];
+      const int v = x < 48 ? 100 + (((x + y) & 1) ? 3 : -3) : (x < 72 ? 60 : 200);
+      q[0] = q[1] = q[2] = static_cast<uint8_t>(v);
+      q[3] = 255;
+    }
+  const uint64_t serial = nextImageSerial();
+  clearCaches();
+  auto run = [&](const Gains &g)
+  {
+    Planes pl;
+    CHECK(acquire(pl, img.data(), serial, w, h, g.need(), nullptr, 0));
+    std::vector<float> f(img.begin(), img.end());
+    apply(pl, g, img.data(), f.data(), n, 0, w);
+    return f;
+  };
+  auto moved = [&](const std::vector<float> &f, int x)
+  { return std::fabs(f[(32 * w + x) * 4] - static_cast<float>(img[(32 * w + x) * 4])); };
+  auto sharp = [](float radius, float detail, float masking)
+  { return gainsFromValues(0, 0, 80, 0, 0, 0, 0, radius, detail, masking); };
+
+  // Alone they do nothing and need no planes.
+  const Gains alone = gainsFromValues(0, 0, 0, 0, 0, 0, 0, 50, 50, 50, 50, 50);
+  CHECK((!alone.any() && alone.need() == 0u));
+
+  const auto plain = run(sharp(0, 0, 0));
+  // Masking: flat texture is left alone, the hard edge is still sharpened.
+  const auto masked = run(sharp(0, 0, 100));
+  CHECK(moved(masked, 20) < 0.25f * moved(plain, 20));
+  CHECK(moved(masked, 72) > 0.8f * moved(plain, 72));
+  // Detail: negative holds back the halo, positive lifts the faint texture.
+  CHECK(moved(run(sharp(0, -100, 0)), 72) < 0.5f * moved(plain, 72));
+  CHECK(moved(run(sharp(0, 100, 0)), 20) > 1.5f * moved(plain, 20));
+  // Radius: wider reaches further from the edge, finer less far.
+  CHECK(moved(run(sharp(100, 0, 0)), 76) > moved(plain, 76));
+  CHECK(moved(run(sharp(-100, 0, 0)), 74) < moved(plain, 74));
+
+  auto nr = [](float detail, float contrast)
+  { return gainsFromValues(0, 0, 0, 0, 60, 0, 0, 0, 0, 0, detail, contrast); };
+  const float base = moved(run(nr(0, 0)), 20);
+  CHECK(moved(run(nr(100, 0)), 20) < base); // more detail kept
+  CHECK(moved(run(nr(-100, 0)), 20) >= base);
+  CHECK(run(nr(0, 100)) != run(nr(0, 0)));
+  clearCaches();
+}
+
 } // namespace neighbor_fx_cases

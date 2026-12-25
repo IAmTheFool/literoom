@@ -94,8 +94,15 @@ enum class AdjId : int
   Texture,
   Clarity,
   Sharpness,
+  // Shape Sharpness (neighbor_fx.hpp). 0 = the plain sharpening; alone they do nothing.
+  SharpenRadius,
+  SharpenDetail,
+  SharpenMasking,
   Dehaze,
   NoiseLuma,
+  // Shape Noise Reduction. 0 = the plain reduction; alone they do nothing.
+  NoiseDetail,
+  NoiseContrast,
   NoiseColor,
   Blur,
   // Effects (Stage::Effects, see engine/detail/film_fx.hpp): Vignette and Grain, the
@@ -311,11 +318,26 @@ inline constexpr std::array<AdjustmentSpec, adjIndex(AdjId::Count)>
          static_cast<float>(kBipolarMax), nullptr, AdjustmentSpec::Stage::Detail},
         {AdjId::Sharpness, "Sharpness", 0.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Detail},
+        // How Sharpness works. Radius: -100 = finer edges, +100 = wider. Detail:
+        // negative holds back halos, positive brings up faint texture. Masking:
+        // limits sharpening to edges. NOTE: labels are sidecar keys.
+        {AdjId::SharpenRadius, "Sharpen Radius", static_cast<float>(kBipolarMin),
+         static_cast<float>(kBipolarMax), nullptr, AdjustmentSpec::Stage::Detail},
+        {AdjId::SharpenDetail, "Sharpen Detail", static_cast<float>(kBipolarMin),
+         static_cast<float>(kBipolarMax), nullptr, AdjustmentSpec::Stage::Detail},
+        {AdjId::SharpenMasking, "Sharpen Masking", 0.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Detail},
         // Dehaze removes (+) or adds (-) atmospheric haze; see neighbor_fx.hpp.
         {AdjId::Dehaze, "Dehaze", static_cast<float>(kBipolarMin),
          static_cast<float>(kBipolarMax), nullptr, AdjustmentSpec::Stage::Detail},
         // Noise reduction: luminance (grain) and color (blotches), 0..100.
         {AdjId::NoiseLuma, "Noise Reduction", 0.0f, 100.0f, nullptr,
+         AdjustmentSpec::Stage::Detail},
+        // Noise Detail: positive keeps more fine detail, negative smooths more.
+        // Noise Contrast: gives back local contrast around what was smoothed.
+        {AdjId::NoiseDetail, "Noise Detail", static_cast<float>(kBipolarMin),
+         static_cast<float>(kBipolarMax), nullptr, AdjustmentSpec::Stage::Detail},
+        {AdjId::NoiseContrast, "Noise Contrast", 0.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Detail},
         {AdjId::NoiseColor, "Color Noise", 0.0f, 100.0f, nullptr,
          AdjustmentSpec::Stage::Detail},

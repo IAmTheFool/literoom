@@ -355,6 +355,10 @@ namespace golden
       pos -= count;
     if (i > idx(AdjId::LutAmount)) // the LUT's strength sits right after the Filters
       pos -= 1;
+    for (AdjId id : {AdjId::SharpenRadius, AdjId::SharpenDetail, AdjId::SharpenMasking,
+                     AdjId::NoiseDetail, AdjId::NoiseContrast})
+      if (i > idx(id))
+        pos -= 1;
     return pos;
   }
   // The Levels sliders (Black Point ... Gamma) are one contiguous block too.
@@ -377,7 +381,14 @@ namespace golden
   // LUT Amount scales a LUT, and the kitchen-sink scenarios have none (the lut/ scenarios do), so
   // it gets a fixed value and shifts no other slider's sinkPos.
   static bool isLut(AdjId id) { return id == AdjId::LutAmount; }
-  static bool isFixedSink(AdjId id) { return isFilter(id) || isLevels(id) || isEffects(id) || isLut(id); }
+  // Shape Sharpness / Noise Reduction. 0 in every older scenario, so no fingerprint moves;
+  // cases/neighbor_fx.inc tests them.
+  static bool isRefinement(AdjId id)
+  {
+    return (id >= AdjId::SharpenRadius && id <= AdjId::SharpenMasking) ||
+           id == AdjId::NoiseDetail || id == AdjId::NoiseContrast;
+  }
+  static bool isFixedSink(AdjId id) { return isFilter(id) || isLevels(id) || isEffects(id) || isLut(id) || isRefinement(id); }
   static float fixedSinkValue(AdjId id)
   {
     switch (id)
@@ -391,7 +402,12 @@ namespace golden
     case AdjId::Grain: return 22.0f;
     case AdjId::GrainSize: return 30.0f;
     case AdjId::GrainRoughness: return 20.0f;
-    case AdjId::LutAmount: return 0.0f;
+    case AdjId::LutAmount:
+    case AdjId::SharpenRadius:
+    case AdjId::SharpenDetail:
+    case AdjId::SharpenMasking:
+    case AdjId::NoiseDetail:
+    case AdjId::NoiseContrast: return 0.0f;
     default: return kSinkFilterStrength;
     }
   }
@@ -579,8 +595,8 @@ namespace golden
     for (size_t i = 0; i < kAdjustmentSpecs.size(); ++i)
     {
       const AdjustmentSpec &sp = kAdjustmentSpecs[i];
-      if (sp.id == AdjId::LutAmount)
-        continue; // only scales a LUT: with none chosen it does nothing (see lut/ below)
+      if (sp.id == AdjId::LutAmount || isRefinement(sp.id))
+        continue; // does nothing alone: scales a LUT, or shapes another slider
       std::string label(sp.label);
       std::replace(label.begin(), label.end(), ' ', '_');
       // dir 0: up, 1: down, 2: barely moved, 3: full range both ends. Small

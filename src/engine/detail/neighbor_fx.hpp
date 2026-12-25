@@ -58,6 +58,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -73,6 +74,14 @@ constexpr float kChromaSigmaMin = 2.0f;     // ...but never below this (px)
 constexpr float kNrLumaTMin = 2.0f;         // luminance NR threshold, levels,
 constexpr float kNrLumaTMax = 16.0f;        //   at slider 0 / 100
 constexpr float kNrColorT = 20.0f;          // chroma move that gets half weight
+constexpr float kNrDetailOctaves = 1.5f;    // Noise Detail +-100 moves the threshold this far
+constexpr float kNrContrastGain = 0.8f;     // Noise Contrast 100 at full Noise Reduction
+constexpr float kNrContrastLimit = 32.0f;   // soft limit of the band it boosts, levels
+
+constexpr float kHaloLimit = 8.0f;  // Sharpen Detail -100: detail saturates toward this
+constexpr float kFineBoost = 1.5f;  // Sharpen Detail +100: faint detail x (1 + this)
+constexpr float kFineT = 6.0f;      // ...fading out around this many levels
+constexpr float kMaskEdge = 24.0f;  // Sharpen Masking 100: gradient that gets half weight
 
 constexpr int kVeilEdge = 384;           // long edge of the veil map, px
 constexpr int kVeilPatch = 3;            // erosion radius on that map (also the radius of its smoothing blur)
@@ -203,8 +212,14 @@ inline Store<Map> &mapStore()
   static Store<Map> s(64u * 1024u * 1024u, 40); // reduced-size maps
   return s;
 }
+inline Store<dl::Plane> &sharpenStore() // fine, wide and edge planes (full size)
+{
+  static Store<dl::Plane> s(256u * 1024u * 1024u, 6);
+  return s;
+}
 inline void clearCaches()
 {
+  sharpenStore().clear();
   dl::cache().clear();
   chromaStore().clear();
   mapStore().clear();
@@ -276,6 +291,70 @@ inline bool buildChroma(const S *rgba, int w, int h, int which,
     }
   }
   return blurPlane(out, W, H, boxRadiusForSigma(chromaSigma(w, h)), latest, gen);
+}
+
+// ---- sharpening planes (Radius, Masking; Radius's wide plane also serves Noise Contrast) ----
+//
+// Sharpness reads the luma minus a box blur (detail_layer::Sharpness). Radius does not change
+// that blur, which would mean rebuilding it on every slider step: it blends it with one of two
+// fixed neighbors, a finer and a wider blur, so dragging only changes a weight.
+
+// 3x3 binomial [1 2 1] blur of the luma, edges clamped: finer than the smallest box blur.
+template <class S>
+inline bool buildFine(const S *rgba, int w, int h, dl::Plane &out,
+                      const std::atomic<uint64_t> *latest, uint64_t gen)
+{
+  using T = dl::SrcTraits<S>;
+  const size_t W = static_cast<size_t>(w), H = static_cast<size_t>(h);
+  dl::Plane luma(W * H);
+  for (size_t i = 0; i < W * H; ++i)
+    luma[i] = static_cast<uint16_t>(T::lumaFix(rgba + i * 4) + 0.5f);
+  out.resize(W * H);
+  for (size_t y = 0; y < H; ++y)
+  {
+    if ((y & 15) == 0 && dl::cancelled(latest, gen))
+      return false;
+    const uint16_t *m = luma.data() + y * W;
+    const uint16_t *u = y > 0 ? m - W : m;
+    const uint16_t *d = y + 1 < H ? m + W : m;
+    for (size_t x = 0; x < W; ++x)
+    {
+      const size_t l = x > 0 ? x - 1 : 0, r = x + 1 < W ? x + 1 : x;
+      const uint32_t sum = u[l] + 2u * u[x] + u[r] + 2u * (m[l] + 2u * m[x] + m[r]) +
+                           d[l] + 2u * d[x] + d[r];
+      out[y * W + x] = static_cast<uint16_t>((sum + 8u) / 16u);
+    }
+  }
+  return true;
+}
+
+inline int wideRadius(int w, int h)
+{
+  return std::min(2 * dl::boxRadius(dl::Sharpness, w, h) + 1, dl::kMaxBoxRadius);
+}
+
+// Where the edges are: |dx| + |dy| of the Sharpness blur (so single noisy pixels hardly
+// count), then smoothed so the weight does not flicker from pixel to pixel.
+inline bool buildEdge(const dl::Plane &base, int w, int h, dl::Plane &out,
+                      const std::atomic<uint64_t> *latest, uint64_t gen)
+{
+  const int r = dl::boxRadius(dl::Sharpness, w, h);
+  out.resize(base.size());
+  for (int y = 0; y < h; ++y)
+  {
+    if ((y & 15) == 0 && dl::cancelled(latest, gen))
+      return false;
+    const size_t row = static_cast<size_t>(y) * w;
+    const size_t up = static_cast<size_t>(std::max(0, y - r)) * w;
+    const size_t down = static_cast<size_t>(std::min(h - 1, y + r)) * w;
+    for (int x = 0; x < w; ++x)
+    {
+      const int dx = int(base[row + std::min(w - 1, x + r)]) - int(base[row + std::max(0, x - r)]);
+      const int dy = int(base[down + x]) - int(base[up + x]);
+      out[row + x] = static_cast<uint16_t>(std::min(std::abs(dx) + std::abs(dy), 65535));
+    }
+  }
+  return blurPlane(out, static_cast<size_t>(w), static_cast<size_t>(h), r, latest, gen);
 }
 
 // ---- veil map (dehaze) ----
@@ -456,6 +535,17 @@ struct Gains
   float nrLuma = 0.0f;  // 0..1
   float nrColor = 0.0f; // 0..1
   float blur = 0.0f;    // 0..1
+  // These only shape Sharpness and Noise Reduction, so any() ignores them.
+  float shRadius = 0.0f;   // -1 (finer) .. +1 (wider)
+  float shDetail = 0.0f;   // -1 (hold back halos) .. +1 (bring up faint texture)
+  float shMasking = 0.0f;  // 0..1
+  float nrDetail = 0.0f;   // -1 .. +1
+  float nrContrast = 0.0f; // 0..1
+  bool sharpenShaped() const
+  {
+    return detail.g[dl::Sharpness] != 0.0f &&
+           (shRadius != 0.0f || shDetail != 0.0f || shMasking != 0.0f);
+  }
   bool any() const
   {
     return detail.any() || dehaze != 0.0f || nrLuma != 0.0f ||
@@ -474,7 +564,8 @@ struct Gains
   }
 
   // Bits: 0..2 the luma detail planes (Texture, Clarity, Sharpness; noise
-  // reduction reads Sharpness's), 3 chroma planes, 4 veil, 5..7 blur levels.
+  // reduction reads Sharpness's), 3 chroma planes, 4 veil, 5..7 blur levels,
+  // 8 fine, 9 wide, 10 edge.
   uint32_t need() const
   {
     uint32_t n = detail.need();
@@ -485,6 +576,17 @@ struct Gains
     if (dehaze > 0.0f)
       n |= 1u << 4;
     n |= blurLevels() << 5;
+    if (sharpenShaped())
+    {
+      if (shRadius < 0.0f)
+        n |= 1u << 8;
+      if (shRadius > 0.0f)
+        n |= 1u << 9;
+      if (shMasking > 0.0f)
+        n |= 1u << 10;
+    }
+    if (nrLuma > 0.0f && nrContrast > 0.0f)
+      n |= 1u << 9;
     return n;
   }
   bool operator==(const Gains &) const = default;
@@ -495,7 +597,10 @@ struct Gains
 // finite: a NaN would otherwise turn into a NaN pixel and an undefined cast.
 inline Gains gainsFromValues(float texture, float clarity, float sharpness,
                              float dehaze = 0.0f, float noiseLuma = 0.0f,
-                             float noiseColor = 0.0f, float blur = 0.0f)
+                             float noiseColor = 0.0f, float blur = 0.0f,
+                             float sharpenRadius = 0.0f, float sharpenDetail = 0.0f,
+                             float sharpenMasking = 0.0f, float noiseDetail = 0.0f,
+                             float noiseContrast = 0.0f)
 {
   auto sane = [](float v, float lo, float hi)
   { return std::isfinite(v) ? std::clamp(v, lo, hi) : 0.0f; };
@@ -505,6 +610,11 @@ inline Gains gainsFromValues(float texture, float clarity, float sharpness,
   g.nrLuma = sane(noiseLuma, 0.0f, 100.0f) / 100.0f;
   g.nrColor = sane(noiseColor, 0.0f, 100.0f) / 100.0f;
   g.blur = sane(blur, 0.0f, 100.0f) / 100.0f;
+  g.shRadius = sane(sharpenRadius, -100.0f, 100.0f) / 100.0f;
+  g.shDetail = sane(sharpenDetail, -100.0f, 100.0f) / 100.0f;
+  g.shMasking = sane(sharpenMasking, 0.0f, 100.0f) / 100.0f;
+  g.nrDetail = sane(noiseDetail, -100.0f, 100.0f) / 100.0f;
+  g.nrContrast = sane(noiseContrast, 0.0f, 100.0f) / 100.0f;
   return g;
 }
 
@@ -516,6 +626,7 @@ struct Planes
   dl::Cache::PlanePtr chroma[2];
   MapPtr veil;
   MapPtr blur[3];
+  dl::Cache::PlanePtr fine, wide, edge;
 };
 
 // Fetches (or builds, the first time) what `need` asks for, from the RGBA8 or the 16-bit source
@@ -561,6 +672,27 @@ inline bool acquireT(Planes &out, const S *rgba, uint64_t serial, int w, int h,
       if (!out.blur[k])
         return false;
     }
+  auto sharpenPlane = [&](dl::Cache::PlanePtr &dst, int kind, auto &&fill)
+  {
+    dst = sharpenStore().get(serial, w, h, kind,
+                             [&]() -> std::shared_ptr<dl::Plane>
+                             {
+                               auto p = std::make_shared<dl::Plane>();
+                               return fill(*p) ? p : nullptr;
+                             });
+    return dst != nullptr;
+  };
+  if ((need & (1u << 8)) && !sharpenPlane(out.fine, 40, [&](dl::Plane &p)
+                                          { return buildFine(rgba, w, h, p, latest, gen); }))
+    return false;
+  if ((need & (1u << 9)) && !sharpenPlane(out.wide, 41, [&](dl::Plane &p)
+                                          { return dl::blurLumaT<S>(rgba, w, h, wideRadius(w, h), p, latest, gen); }))
+    return false;
+  // (The edge map is made from the Sharpness plane, which every Masking render also needs.)
+  if ((need & (1u << 10)) && out.luma.p[dl::Sharpness] &&
+      !sharpenPlane(out.edge, 42, [&](dl::Plane &p)
+                    { return buildEdge(*out.luma.p[dl::Sharpness], w, h, p, latest, gen); }))
+    return false;
   return true;
 }
 // The 8-bit one is a plain function (a null pointer still finds it); the 16-bit one is its twin.
@@ -658,21 +790,78 @@ inline void dehazePass(const Map *veil, float amount, Dst *dst,
   }
 }
 
+// Sharpness with Radius, Detail and / or Masking moved. (With all three at 0 the render uses
+// detail_layer::addPixels, as it always did.) A missing plane skips what needs it.
 template <class Dst, class S>
-inline void nrLumaPass(const dl::Plane *sharp, float s, const S *src,
+inline void sharpenPass(const Planes &pl, const Gains &g, const S *src,
+                        Dst *dst, size_t count, size_t first)
+{
+  using Tr = dl::SrcTraits<S>;
+  const dl::Plane *base = pl.luma.p[dl::Sharpness].get();
+  if (!covers(base, first, count))
+    return;
+  const dl::Plane *other = g.shRadius < 0.0f ? pl.fine.get() : pl.wide.get();
+  const float mix = covers(other, first, count) ? std::fabs(g.shRadius) : 0.0f;
+  const uint16_t *b = base->data() + first;
+  const uint16_t *o2 = mix > 0.0f ? other->data() + first : nullptr;
+  const bool masked = g.shMasking > 0.0f && covers(pl.edge.get(), first, count);
+  const uint16_t *e = masked ? pl.edge->data() + first : nullptr;
+  const float invT = masked ? 1.0f / (kMaskEdge * g.shMasking) : 0.0f;
+  const float halo = g.shDetail < 0.0f ? -g.shDetail / kHaloLimit : 0.0f;
+  const float fine = g.shDetail > 0.0f ? g.shDetail * kFineBoost : 0.0f;
+  const float invFineT2 = 1.0f / (kFineT * kFineT);
+  for (size_t i = 0; i < count; ++i)
+  {
+    float blurred = static_cast<float>(b[i]);
+    if (o2)
+      blurred += (static_cast<float>(o2[i]) - blurred) * mix;
+    float d = (Tr::lumaFix(src + i * 4) - blurred) * Tr::kInvFix;
+    if (halo > 0.0f)
+      d = d / (1.0f + (d < 0.0f ? -d : d) * halo);
+    else if (fine > 0.0f)
+      d *= 1.0f + fine / (1.0f + d * d * invFineT2);
+    float k = g.detail.g[dl::Sharpness] * d;
+    if (e)
+    {
+      const float r = static_cast<float>(e[i]) * Tr::kInvFix * invT;
+      const float r4 = r * r * r * r;
+      k *= r4 / (1.0f + r4);
+    }
+    Dst *o = dst + i * 4;
+    for (int c = 0; c < 3; ++c)
+      put(&o[c], static_cast<float>(o[c]) + k);
+  }
+}
+
+template <class Dst, class S>
+inline void nrLumaPass(const Planes &pl, const Gains &g, const S *src,
                        Dst *dst, size_t count, size_t first)
 {
+  const dl::Plane *sharp = pl.luma.p[dl::Sharpness].get();
+  const float s = g.nrLuma;
   using Tr = dl::SrcTraits<S>;
   if (!covers(sharp, first, count))
     return;
   const uint16_t *b = sharp->data() + first;
-  const float T = kNrLumaTMin + (kNrLumaTMax - kNrLumaTMin) * s;
+  float T = kNrLumaTMin + (kNrLumaTMax - kNrLumaTMin) * s;
+  if (g.nrDetail != 0.0f)
+    T *= std::exp2(-g.nrDetail * kNrDetailOctaves);
+  // Noise Contrast: the band between the fine blur and the wide one, one size up from the
+  // noise that is being removed.
+  const bool contrast = g.nrContrast > 0.0f && covers(pl.wide.get(), first, count);
+  const uint16_t *wide = contrast ? pl.wide->data() + first : nullptr;
+  const float cGain = g.nrContrast * s * kNrContrastGain;
   const float invT2 = 1.0f / (T * T);
   for (size_t i = 0; i < count; ++i)
   {
     const S *p = src + i * 4;
     const float d = (Tr::lumaFix(p) - static_cast<float>(b[i])) * Tr::kInvFix;
-    const float k = -s * d / (1.0f + d * d * invT2);
+    float k = -s * d / (1.0f + d * d * invT2);
+    if (wide)
+    {
+      const float m = (static_cast<float>(b[i]) - static_cast<float>(wide[i])) * Tr::kInvFix;
+      k += cGain * m / (1.0f + (m < 0.0f ? -m : m) * (1.0f / kNrContrastLimit));
+    }
     Dst *o = dst + i * 4;
     put(&o[0], static_cast<float>(o[0]) + k);
     put(&o[1], static_cast<float>(o[1]) + k);
@@ -758,9 +947,17 @@ inline void apply(const Planes &pl, const Gains &g, const S *src,
     return;
   if (g.dehaze != 0.0f)
     dehazePass(pl.veil.get(), g.dehaze, dst, count, first, W);
-  dl::addPixels(pl.luma, g.detail, src, dst, count, first);
+  if (g.sharpenShaped())
+  {
+    dl::Gains rest = g.detail; // Texture and Clarity as usual
+    rest.g[dl::Sharpness] = 0.0f;
+    dl::addPixels(pl.luma, rest, src, dst, count, first);
+    sharpenPass(pl, g, src, dst, count, first);
+  }
+  else
+    dl::addPixels(pl.luma, g.detail, src, dst, count, first);
   if (g.nrLuma > 0.0f)
-    nrLumaPass(pl.luma.p[dl::Sharpness].get(), g.nrLuma, src, dst, count, first);
+    nrLumaPass(pl, g, src, dst, count, first);
   if (g.nrColor > 0.0f)
     nrColorPass(pl.chroma[0].get(), pl.chroma[1].get(), g.nrColor, src, dst,
                 count, first);

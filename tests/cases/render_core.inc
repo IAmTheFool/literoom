@@ -76,7 +76,8 @@ static RenderParams makeParams(const AdjValues &a, const CurveSet &curves = iden
                            a[adjIndex(AdjId::ColorizeHue)], a[adjIndex(AdjId::ColorizeAmount)], filterValuesFromAdj(a));
   rp.fx = neighbor_fx::gainsFromValues(a[adjIndex(AdjId::Texture)], a[adjIndex(AdjId::Clarity)], a[adjIndex(AdjId::Sharpness)],
                                        a[adjIndex(AdjId::Dehaze)], a[adjIndex(AdjId::NoiseLuma)], a[adjIndex(AdjId::NoiseColor)],
-                                       a[adjIndex(AdjId::Blur)]);
+                                       a[adjIndex(AdjId::Blur)], a[adjIndex(AdjId::SharpenRadius)], a[adjIndex(AdjId::SharpenDetail)],
+                                       a[adjIndex(AdjId::SharpenMasking)], a[adjIndex(AdjId::NoiseDetail)], a[adjIndex(AdjId::NoiseContrast)]);
   if (!masks.empty())
     rp.masks = buildMaskPasses(masks, GeoFrame{});
   rp.film = filmFromAdj(a);

@@ -57,6 +57,8 @@ For a Tone slider, also add:
 5. Not automatic, the tests: add the filter to `kFilterFields` and give it a case in `cases/color_pass.inc`, to the label list in `filterBlock` (`cases/adjustments.inc`), to `filterValuesFromAdj`'s check in `cases/render_params.inc`, and to the filter lists in `cases/adjustment_set.inc`. If it goes after `Cross Process` (so before `LUT Amount`), move the upper bound of `isFilter` and the end of the range in `sinkPos` in `golden_render_test.cpp`, and the `LUT Amount`-follows-`Cross Process` check in `filterBlock`.
 6. Re-record the golden file and check it as described in [testing.md](testing.md#checking-a-re-record). Give the new filter a strength in the kitchen-sink scenarios that keeps the picture's information (see `kSinkFilterStrength`).
 
+A slider can also only **shape** another one (Sharpen Radius, Detail and Masking shape Sharpness; Noise Detail and Contrast shape Noise Reduction). Leave it out of `Gains::any()`, so it costs nothing alone, and list it in `isRefinement` in `golden_render_test.cpp`, so no old fingerprint moves.
+
 **Detail sliders** also need:
 
 1. A new gain in `neighbor_fx::Gains` and the math in `detail/neighbor_fx.hpp` (or `detail/detail_layer.hpp`). The effects read the **source** at its own precision, 8-bit or 16-bit, through `SrcTraits<S>`, so any new plane or per-pixel read must work for both sample types (a unit test for each; a 16-bit source must not be rounded to levels before it is measured). Include it in `Gains::any()`: when `any()` is false the effects are skipped, and a mask with only that slider set is dropped by `buildMaskPasses`. If your effect needs a new blurred plane, add it to the set that `acquire` builds, and to `need()`.

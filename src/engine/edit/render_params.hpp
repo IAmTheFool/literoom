@@ -114,7 +114,12 @@ inline std::vector<MaskPass> buildMaskPasses(const MaskSet &masks,
         m.adj[static_cast<size_t>(AdjId::Dehaze)],
         m.adj[static_cast<size_t>(AdjId::NoiseLuma)],
         m.adj[static_cast<size_t>(AdjId::NoiseColor)],
-        m.adj[static_cast<size_t>(AdjId::Blur)]);
+        m.adj[static_cast<size_t>(AdjId::Blur)],
+        m.adj[static_cast<size_t>(AdjId::SharpenRadius)],
+        m.adj[static_cast<size_t>(AdjId::SharpenDetail)],
+        m.adj[static_cast<size_t>(AdjId::SharpenMasking)],
+        m.adj[static_cast<size_t>(AdjId::NoiseDetail)],
+        m.adj[static_cast<size_t>(AdjId::NoiseContrast)]);
     if (!mp.tone && !mp.color.active && !mp.fx.any())
       continue; // a mask with no adjustments does nothing
     if (mp.tone)

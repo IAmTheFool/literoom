@@ -595,7 +595,12 @@ public:
                                          get(AdjId::Sharpness), get(AdjId::Dehaze),
                                          get(AdjId::NoiseLuma),
                                          get(AdjId::NoiseColor),
-                                         get(AdjId::Blur));
+                                         get(AdjId::Blur),
+                                         get(AdjId::SharpenRadius),
+                                         get(AdjId::SharpenDetail),
+                                         get(AdjId::SharpenMasking),
+                                         get(AdjId::NoiseDetail),
+                                         get(AdjId::NoiseContrast));
     if (!cur_.masks.empty())
       rp.masks = buildMaskPasses(cur_.masks, geoFrame());
     rp.film = filmFromAdj(cur_.values); // Vignette / Grain: global, after the masks
