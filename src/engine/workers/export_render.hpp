@@ -54,6 +54,7 @@ struct ExportGeometry
   CropRect crop;
   CloneList spots{}; // applied to the original, before the rest
   LensFix lens{};    // ...and this before the spots
+  Perspective persp{}; // Transform, resampled together with the angle
 };
 
 namespace export_render_detail
@@ -66,13 +67,10 @@ namespace export_render_detail
     original = applyCloneSpots(original, g.spots);
     std::shared_ptr<Image16> oriented = orientImage(original, g.orient);
     original.reset(); // keep the peak low: only what the next step needs stays
-    std::shared_ptr<Image16> rotated = oriented;
-    if (g.angle != 0.0f)
-    {
-      rotated = rotateArbitrary(*oriented, g.angle, g.expand, latest, gen);
-      if (!rotated)
-        return nullptr;
-    }
+    std::shared_ptr<Image16> rotated =
+        straightenImage(oriented, g.angle, g.expand, g.persp, latest, gen);
+    if (!rotated)
+      return nullptr;
     oriented.reset();
     return g.crop.empty() ? rotated : cropImage(*rotated, g.crop);
   }

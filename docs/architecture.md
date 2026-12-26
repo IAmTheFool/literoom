@@ -251,6 +251,8 @@ A rule that holds everywhere: **images are replaced, never edited in place.** A 
 
 The order of geometry is always **orient → straighten → crop**. Instead of tracking each step separately, `geometry.hpp` folds them into a single `GeoFrame`: one rotation/mirror plus an offset that maps any point of the *original* picture to where it sits in the *current* one.
 
+**Transform** (perspective) is applied with the straighten angle, after orient and before crop, as one resample (`perspectiveMatrix`, `warpPerspective`). The canvas keeps the size it would have without it, so crops keep their meaning. Under a Transform the `GeoFrame` is a homography: points map exactly; radial, rectangle and linear masks and brush sizes are mapped through the local derivative at their position (shear is not expressed). **Upright** (`detail/upright.hpp`) finds line segments and solves for Vertical, Horizontal and Angle.
+
 This matters for masks. Masks are stored against the original picture (see below), and the `GeoFrame` maps them into the picture on screen whenever one is drawn, edited or rendered. So rotating, flipping, straightening or cropping **never has to touch a mask**. Undo and redo stay consistent for free, and removing a crop brings back a mask that was outside it.
 
 ## From sliders to pixels

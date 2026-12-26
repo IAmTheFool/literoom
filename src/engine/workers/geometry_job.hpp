@@ -44,6 +44,7 @@ struct GeometryBundle {
   std::shared_ptr<Image16> rotated;
   float rotatedAngle = 0.0f;
   bool rotatedExpand = false;
+  Perspective rotatedPersp;
   std::shared_ptr<Image16> source;
   CropRect sourceCrop;
   std::shared_ptr<Image16> previewBase;
@@ -77,6 +78,7 @@ struct GeometryJob {
   std::shared_ptr<Pv2Source> pv2Raw{}; // a RAW: as decoded
   pv2::Params pv2Params{};
   RawRetouch rawRetouch{};
+  Perspective persp{};
 };
 
 // The pipeline itself (worker thread only). Checked for cancellation between
@@ -105,16 +107,12 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   b.orientedPreview = makePreviewBase(*b.oriented);
   if (c.cancelled())
     return std::nullopt;
-  if (job.angle == 0.0f) {
-    b.rotated = b.oriented;
-  } else {
-    b.rotated =
-        rotateArbitrary(*b.oriented, job.angle, job.expand, c.latest, c.gen);
-    if (!b.rotated)
-      return std::nullopt; // abandoned mid-straighten
-  }
+  b.rotated = straightenImage(b.oriented, job.angle, job.expand, job.persp, c.latest, c.gen);
+  if (!b.rotated)
+    return std::nullopt; // abandoned mid-straighten
   b.rotatedAngle = job.angle;
   b.rotatedExpand = job.expand;
+  b.rotatedPersp = job.persp;
   if (c.cancelled())
     return std::nullopt;
   b.sourceCrop = job.crop;
@@ -129,7 +127,8 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
     b.pv2Retouched = retouchPv2(job.pv2Raw, job.lens, job.spots, &b.rawRetouch);
     if (c.cancelled())
       return std::nullopt;
-    b.pv2 = framePv2(b.pv2Retouched, job.orient, job.angle, job.expand, job.crop, c.latest, c.gen);
+    b.pv2 = framePv2(b.pv2Retouched, job.orient, job.angle, job.expand, job.crop, c.latest, c.gen,
+                     job.persp);
     if (!b.pv2 || c.cancelled())
       return std::nullopt;
     shown = b.pv2->render(false, job.pv2Params);

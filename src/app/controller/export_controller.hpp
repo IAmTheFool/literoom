@@ -334,6 +334,7 @@ public:
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop(),
                                   e.adjust.spots(), e.adjust.lens()};
+      mem.geometry.persp = e.adjust.perspective();
     mem.params = e.adjust.buildRenderParams(lutNow.table);
     if (e.chain.pv2) { // a RAW: the worker renders the linear picture with these settings first
       mem.pv2 = e.chain.pv2Raw; // the worker applies lens and spots itself

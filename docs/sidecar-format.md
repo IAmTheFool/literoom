@@ -311,3 +311,7 @@ Clone spots, inside `edits`, written only when there are any (at most 64). Each:
 ## `lens`
 
 Manual lens correction, inside `edits`, written only when not neutral: `distortion`, `vignetting`, `redCyan`, `blueYellow` (each -100..100). Applied to the original before clone spots and geometry. Not part of presets or sync.
+
+## Transform
+
+`geometry.transform` holds `vertical`, `horizontal`, `aspect`, `x`, `y` (-100..100) and `scale` (-50..50). It is written only when one of them is non-zero. A build from before Transform ignores it, and drops it if it saves the picture again.

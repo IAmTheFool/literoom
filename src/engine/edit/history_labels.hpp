@@ -74,6 +74,8 @@ namespace history_label
     }
     if (!(a.orient == b.orient))
       return "Rotate / Flip";
+    if (!(a.persp == b.persp))
+      return b.persp.neutral() ? "Reset Transform" : "Transform";
     if (a.angle != b.angle)
     {
       char buf[40];

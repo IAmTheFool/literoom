@@ -95,10 +95,7 @@ struct RadialShape {
     f.toSrc(cx * f.origW, cy * f.origH, px, py);
     s.cx = static_cast<float>(px / f.srcW);
     s.cy = static_cast<float>(py / f.srcH);
-    const double k = f.radiusScale();
-    s.rx = static_cast<float>(rx * k);
-    s.ry = static_cast<float>(ry * k);
-    s.angle = f.axisToSrc(angle);
+    f.shapeToSrc(cx * f.origW, cy * f.origH, s.angle, s.rx, s.ry);
     return s;
   }
   // The inverse: a shape drawn on the current picture -> stored form.
@@ -108,10 +105,7 @@ struct RadialShape {
     f.toOrig(s.cx * f.srcW, s.cy * f.srcH, ox, oy);
     r.cx = static_cast<float>(ox / f.origW);
     r.cy = static_cast<float>(oy / f.origH);
-    const double k = f.radiusScale();
-    r.rx = static_cast<float>(s.rx / k);
-    r.ry = static_cast<float>(s.ry / k);
-    r.angle = f.axisToOrig(s.angle);
+    f.shapeToOrig(ox, oy, r.angle, r.rx, r.ry);
     return r;
   }
   // Folds an edit made on the source form (`before` -> `after`) into this
@@ -125,13 +119,16 @@ struct RadialShape {
       cx = p.cx;
       cy = p.cy;
     }
-    const double k = f.radiusScale();
-    if (after.rx != before.rx)
-      rx = static_cast<float>(after.rx / k);
-    if (after.ry != before.ry)
-      ry = static_cast<float>(after.ry / k);
-    if (after.angle != before.angle)
-      angle = f.axisToOrig(after.angle);
+    if (after.rx != before.rx || after.ry != before.ry || after.angle != before.angle)
+    {
+      const RadialShape q = fromSource(after, f);
+      if (after.rx != before.rx)
+        rx = q.rx;
+      if (after.ry != before.ry)
+        ry = q.ry;
+      if (after.angle != before.angle)
+        angle = q.angle;
+    }
     if (after.feather != before.feather)
       feather = after.feather;
   }
@@ -225,8 +222,7 @@ struct LinearShape {
     f.toSrc(cx * f.origW, cy * f.origH, px, py);
     s.cx = static_cast<float>(px / f.srcW);
     s.cy = static_cast<float>(py / f.srcH);
-    s.len = static_cast<float>(len * f.radiusScale());
-    s.angle = f.dirToSrc(angle);
+    f.rampToSrc(cx * f.origW, cy * f.origH, s.angle, s.len);
     return s;
   }
   static LinearShape fromSource(const LinearShape &s, const GeoFrame &f) {
@@ -235,8 +231,7 @@ struct LinearShape {
     f.toOrig(s.cx * f.srcW, s.cy * f.srcH, ox, oy);
     r.cx = static_cast<float>(ox / f.origW);
     r.cy = static_cast<float>(oy / f.origH);
-    r.len = static_cast<float>(s.len / f.radiusScale());
-    r.angle = f.dirToOrig(s.angle);
+    f.rampToOrig(ox, oy, r.angle, r.len);
     return r;
   }
   // Same contract as RadialShape::applySourceEdit: only changed fields.
@@ -247,10 +242,14 @@ struct LinearShape {
       cx = p.cx;
       cy = p.cy;
     }
-    if (after.len != before.len)
-      len = static_cast<float>(after.len / f.radiusScale());
-    if (after.angle != before.angle)
-      angle = f.dirToOrig(after.angle);
+    if (after.len != before.len || after.angle != before.angle)
+    {
+      const LinearShape q = fromSource(after, f);
+      if (after.len != before.len)
+        len = q.len;
+      if (after.angle != before.angle)
+        angle = q.angle;
+    }
   }
 
   LinearEval prepare(int W, int H) const {

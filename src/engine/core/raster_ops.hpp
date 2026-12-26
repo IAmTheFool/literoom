@@ -47,6 +47,50 @@ namespace raster_detail
     else
       return static_cast<S>(std::clamp(v + 0.5f, 0.0f, static_cast<float>(std::numeric_limits<S>::max())));
   }
+
+  // One output pixel: the bilinear sample of the sw x sh picture at (sx, sy),
+  // weighted by alpha. With `expand` a point outside leaves `o` untouched
+  // (transparent) and the edge gets a one-pixel coverage falloff.
+  template <class S>
+  inline void bilinearTap(const S *sp, int sw, int sh, double sx, double sy, bool expand, S *o)
+  {
+    auto clampi = [](int v, int hi)
+    { return v < 0 ? 0 : (v > hi ? hi : v); };
+    float cov = 1.0f;
+    if (expand)
+    {
+      const double edge = std::min(std::min(sx, sw - sx), std::min(sy, sh - sy));
+      if (edge <= -0.5)
+        return; // fully outside the picture: stays transparent
+      cov = static_cast<float>(std::min(1.0, edge + 0.5));
+    }
+
+    const double u = sx - 0.5, v = sy - 0.5; // pixel centers sit at +0.5
+    const int x0 = static_cast<int>(std::floor(u));
+    const int y0 = static_cast<int>(std::floor(v));
+    const float fx = static_cast<float>(u - x0), fy = static_cast<float>(v - y0);
+    const int xa = clampi(x0, sw - 1), xb = clampi(x0 + 1, sw - 1);
+    const int ya = clampi(y0, sh - 1), yb = clampi(y0 + 1, sh - 1);
+    const S *p00 = sp + (static_cast<size_t>(ya) * sw + xa) * 4;
+    const S *p10 = sp + (static_cast<size_t>(ya) * sw + xb) * 4;
+    const S *p01 = sp + (static_cast<size_t>(yb) * sw + xa) * 4;
+    const S *p11 = sp + (static_cast<size_t>(yb) * sw + xb) * 4;
+    const float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
+    const float w01 = (1 - fx) * fy, w11 = fx * fy;
+    // Alpha-weighted taps: transparent pixels contribute no color.
+    const float a00 = sampleToFloat(p00[3]) * w00, a10 = sampleToFloat(p10[3]) * w10;
+    const float a01 = sampleToFloat(p01[3]) * w01, a11 = sampleToFloat(p11[3]) * w11;
+    const float A = a00 + a10 + a01 + a11;
+    if (A <= 0.0f)
+      return;
+    for (int ch = 0; ch < 3; ++ch)
+    {
+      const float c = (sampleToFloat(p00[ch]) * a00 + sampleToFloat(p10[ch]) * a10 +
+                       sampleToFloat(p01[ch]) * a01 + sampleToFloat(p11[ch]) * a11) / A;
+      o[ch] = sampleFromFloat<S>(c);
+    }
+    o[3] = sampleFromFloat<S>(A * cov);
+  }
 } // namespace raster_detail
 
 // Interactive-preview sizing (see EditorState::previewBase): the preview's
@@ -347,9 +391,6 @@ rotateArbitrary(const Img &src, float deg, bool expand,
   const double dcx = d.w / 2.0, dcy = d.h / 2.0; // output center
   const S *sp = src.pixels.data();
   S *op = out->pixels.data();
-  auto clampi = [](int v, int hi)
-  { return v < 0 ? 0 : (v > hi ? hi : v); };
-
   for (int y = 0; y < d.h; ++y)
   {
     if (latest && (y % kRotateCheckRows) == 0 &&
@@ -364,45 +405,59 @@ rotateArbitrary(const Img &src, float deg, bool expand,
       const double sx = ox * cs + oy * sn + scx;
       const double sy = -ox * sn + oy * cs + scy;
 
-      float cov = 1.0f;
-      if (expand)
-      {
-        const double edge =
-            std::min(std::min(sx, sw - sx), std::min(sy, sh - sy));
-        if (edge <= -0.5)
-          continue; // fully outside the picture: stays transparent
-        cov = static_cast<float>(std::min(1.0, edge + 0.5));
-      }
-
-      const double u = sx - 0.5, v = sy - 0.5; // pixel centers sit at +0.5
-      const int x0 = static_cast<int>(std::floor(u));
-      const int y0 = static_cast<int>(std::floor(v));
-      const float fx = static_cast<float>(u - x0),
-                  fy = static_cast<float>(v - y0);
-      const int xa = clampi(x0, sw - 1), xb = clampi(x0 + 1, sw - 1);
-      const int ya = clampi(y0, sh - 1), yb = clampi(y0 + 1, sh - 1);
-      const S *p00 = sp + (static_cast<size_t>(ya) * sw + xa) * 4;
-      const S *p10 = sp + (static_cast<size_t>(ya) * sw + xb) * 4;
-      const S *p01 = sp + (static_cast<size_t>(yb) * sw + xa) * 4;
-      const S *p11 = sp + (static_cast<size_t>(yb) * sw + xb) * 4;
-      const float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
-      const float w01 = (1 - fx) * fy, w11 = fx * fy;
-      // Alpha-weighted taps: transparent pixels contribute no color.
-      const float a00 = sampleToFloat(p00[3]) * w00, a10 = sampleToFloat(p10[3]) * w10;
-      const float a01 = sampleToFloat(p01[3]) * w01, a11 = sampleToFloat(p11[3]) * w11;
-      const float A = a00 + a10 + a01 + a11;
-      if (A <= 0.0f)
-        continue;
-      S *o = op + (static_cast<size_t>(y) * d.w + x) * 4;
-      for (int ch = 0; ch < 3; ++ch)
-      {
-        const float c =
-            (sampleToFloat(p00[ch]) * a00 + sampleToFloat(p10[ch]) * a10 +
-             sampleToFloat(p01[ch]) * a01 + sampleToFloat(p11[ch]) * a11) / A;
-        o[ch] = sampleFromFloat<S>(c);
-      }
-      o[3] = sampleFromFloat<S>(A * cov);
+      raster_detail::bilinearTap(sp, sw, sh, sx, sy, expand,
+                                 op + (static_cast<size_t>(y) * d.w + x) * 4);
     }
   }
   return out;
+}
+
+// `src` straightened by `deg` and Transform-corrected in one bilinear resample
+// (perspectiveMatrix), at rotatedDims() size. With `expand`, parts of the canvas
+// the picture does not reach are transparent; without it the matrix has already
+// zoomed so there are none. Same cancellation contract as rotateArbitrary.
+template <class Img>
+inline std::shared_ptr<Img>
+warpPerspective(const Img &src, const Perspective &persp, float deg, bool expand,
+                const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)
+{
+  using S = raster_detail::Sample<Img>;
+  if (!std::isfinite(deg))
+    deg = 0.0f;
+  const Dims d = rotatedDims(src.width, src.height, deg, expand);
+  auto out = std::make_shared<Img>(d.w, d.h);
+  if (src.width <= 0 || src.height <= 0)
+    return out;
+  const Homography back = perspectiveMatrix(src.width, src.height, persp, deg, expand).inverse();
+  const S *sp = src.pixels.data();
+  S *op = out->pixels.data();
+  for (int y = 0; y < d.h; ++y)
+  {
+    if (latest && (y % 64) == 0 && latest->load(std::memory_order_relaxed) != gen)
+      return nullptr; // superseded: abandon
+    for (int x = 0; x < d.w; ++x)
+    {
+      double sx, sy;
+      if (back.map(x + 0.5, y + 0.5, sx, sy))
+        raster_detail::bilinearTap(sp, src.width, src.height, sx, sy, expand,
+                                   op + (static_cast<size_t>(y) * d.w + x) * 4);
+    }
+  }
+  return out;
+}
+
+// The straighten step of the picture chain. `src` itself when there is nothing
+// to do; without a Transform exactly rotateArbitrary. Null = superseded.
+template <class Img>
+inline std::shared_ptr<Img>
+straightenImage(const std::shared_ptr<Img> &src, float deg, bool expand, const Perspective &persp,
+                const std::atomic<uint64_t> *latest = nullptr, uint64_t gen = 0)
+{
+  if (!src)
+    return src;
+  if (!persp.neutral())
+    return warpPerspective(*src, persp, deg, expand, latest, gen);
+  if (deg == 0.0f)
+    return src;
+  return rotateArbitrary(*src, deg, expand, latest, gen);
 }

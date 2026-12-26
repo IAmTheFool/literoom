@@ -101,7 +101,8 @@ inline void paintCanvas(const App &app, CanvasContext &ctx) {
   ctx.fillRect(ox, oy, vg.W, vg.H);
   // A straightened image with "Keep full canvas" has transparent corners;
   // a neutral backdrop keeps them from reading as part of a white picture.
-  if (app.state.editor.adjust.expand() && app.state.editor.adjust.angle() != 0.0f) {
+  if (app.state.editor.adjust.expand() &&
+      (app.state.editor.adjust.angle() != 0.0f || !app.state.editor.adjust.perspective().neutral())) {
     ctx.setFillColor(kColorEmptyCorner);
     ctx.fillRect(ox, oy, vg.W, vg.H);
   }

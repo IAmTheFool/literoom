@@ -74,9 +74,10 @@ public:
     if (orient != e.chain.orientedFor || e.adjust.spots() != e.chain.spotsFor ||
         e.adjust.lens() != e.chain.lensFor)
       return true;
-    if (angle != e.chain.rotatedAngle)
+    const Perspective persp = e.adjust.perspective();
+    if (angle != e.chain.rotatedAngle || persp != e.chain.rotatedPersp)
       return true;
-    if (angle != 0.0f && expand != e.chain.rotatedExpand)
+    if ((angle != 0.0f || !persp.neutral()) && expand != e.chain.rotatedExpand)
       return true;
     return e.adjust.crop() != e.chain.sourceCrop;
   }
@@ -208,9 +209,13 @@ public:
       auto reduced = std::make_shared<Pv2Source>(*e.chain.pv2Retouched);
       if (reduced->preview)
         reduced->full = reduced->preview;
-      turned = framePv2(reduced, e.adjust.orient(), a, ex, CropRect{})->render(false, pv2Params());
+      turned = framePv2(reduced, e.adjust.orient(), a, ex, CropRect{}, nullptr, 0,
+                        e.adjust.perspective())
+                   ->render(false, pv2Params());
     } else {
-      turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
+      turned = e.adjust.perspective().neutral()
+                   ? rotateArbitrary(*e.chain.orientedPreview, a, ex)
+                   : warpPerspective(*e.chain.orientedPreview, e.adjust.perspective(), a, ex);
     }
     DisplayRender r = renderAdjustedEx(e.adjust, *turned, lutTable(), displayOutput(e), lutSpaceOf(e));
     e.chain.setPreview(std::move(r.display), std::move(r.analysis));
@@ -240,7 +245,7 @@ public:
         e.adjust.crop(), e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e),
         e.adjust.spots(), e.adjust.lens(),
         e.adjust.lens() == e.chain.lensFor ? e.chain.lensed : nullptr,
-        e.chain.pv2Raw, pv2Params(), e.chain.rawRetouch});
+        e.chain.pv2Raw, pv2Params(), e.chain.rawRetouch, e.adjust.perspective()});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -268,14 +273,15 @@ public:
     const Orient orient = e.adjust.orient();
     const float angle = e.adjust.angle();
     const bool expand = e.adjust.expand();
+    const Perspective persp = e.adjust.perspective();
 
     const bool orientChanged = force || !e.chain.oriented || orient != e.chain.orientedFor ||
                                e.adjust.spots() != e.chain.spotsFor ||
                                e.adjust.lens() != e.chain.lensFor;
-    // The corner mode only matters while there is an angle to straighten.
+    // The corner mode only matters while there is an angle or a Transform.
     const bool rotateChanged = orientChanged || !e.chain.rotated ||
-                               angle != e.chain.rotatedAngle ||
-                               (angle != 0.0f && expand != e.chain.rotatedExpand);
+                               angle != e.chain.rotatedAngle || persp != e.chain.rotatedPersp ||
+                               ((angle != 0.0f || !persp.neutral()) && expand != e.chain.rotatedExpand);
     if (!force && e.chain.source && !rotateChanged && crop == e.chain.sourceCrop)
       return;
 
@@ -293,16 +299,16 @@ public:
                                           &e.chain.rawRetouch);
     }
     if (rotateChanged) {
-      e.chain.rotated = angle == 0.0f ? e.chain.oriented
-                                : rotateArbitrary(*e.chain.oriented, angle, expand);
+      e.chain.rotated = straightenImage(e.chain.oriented, angle, expand, persp);
       e.chain.rotatedAngle = angle;
       e.chain.rotatedExpand = expand;
+      e.chain.rotatedPersp = persp;
     }
     e.chain.sourceCrop = crop;
     e.chain.source = crop.empty() ? e.chain.rotated : cropImage(*e.chain.rotated, crop);
     e.chain.previewBase = makePreviewBase(*e.chain.source);
     if (e.chain.pv2Raw) // ...and the same geometry as `source`
-      e.chain.pv2 = framePv2(e.chain.pv2Retouched, orient, angle, expand, crop);
+      e.chain.pv2 = framePv2(e.chain.pv2Retouched, orient, angle, expand, crop, nullptr, 0, persp);
     e.chain.dropPreview();
     crop_.resetSelection();
   }
@@ -377,6 +383,7 @@ private:
     e.chain.rotated = std::move(b.rotated);
     e.chain.rotatedAngle = b.rotatedAngle;
     e.chain.rotatedExpand = b.rotatedExpand;
+    e.chain.rotatedPersp = b.rotatedPersp;
     e.chain.source = std::move(b.source);
     e.chain.sourceCrop = b.sourceCrop;
     e.chain.previewBase = std::move(b.previewBase);

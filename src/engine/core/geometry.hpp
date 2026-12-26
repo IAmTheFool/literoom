@@ -68,14 +68,198 @@ inline Dims rotatedDims(int w, int h, float deg, bool expand)
           std::max(1, static_cast<int>(std::floor(sc * dh + eps)))};
 }
 
+// ---- Transform (perspective) ----------------------------------------------
+// Manual perspective correction, applied to the oriented picture together with
+// the straighten angle (one resample). All zero = off. Every value is relative
+// to the oriented picture, so it does not depend on the pixel size (a small
+// preview frames exactly like the full picture).
+constexpr float kPerspMax = 100.0f;      // vertical, horizontal, aspect, x, y
+constexpr float kPerspScaleMax = 50.0f;  // scale: 50% .. 150%
+constexpr double kPerspTiltDeg = 30.0;   // camera tilt at vertical / horizontal +/-100
+
+struct Perspective
+{
+  float vertical = 0.0f;   // - widens the top (buildings that lean back), + the bottom
+  float horizontal = 0.0f; // - widens the left, + the right
+  float aspect = 0.0f;     // + wider, - taller (100 = a factor of sqrt 2 in width)
+  float scale = 0.0f;      // percent added to 100%
+  float x = 0.0f;          // offset, 100 = half the picture's width
+  float y = 0.0f;          // offset, 100 = half the picture's height
+  bool operator==(const Perspective &) const = default;
+  bool neutral() const { return *this == Perspective{}; }
+};
+
+inline Perspective perspSanitize(Perspective p)
+{
+  auto sane = [](float v, float m)
+  { return std::isfinite(v) && v != 0.0f ? std::clamp(v, -m, m) : 0.0f; };
+  return {sane(p.vertical, kPerspMax), sane(p.horizontal, kPerspMax), sane(p.aspect, kPerspMax),
+          sane(p.scale, kPerspScaleMax), sane(p.x, kPerspMax), sane(p.y, kPerspMax)};
+}
+
+// A 3 x 3 projective map in continuous pixel coordinates (row major).
+struct Homography
+{
+  double m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  // False (and ox, oy untouched) for a point on or behind the horizon.
+  bool map(double x, double y, double &ox, double &oy) const
+  {
+    const double w = m[6] * x + m[7] * y + m[8];
+    if (!(w > 1e-9))
+      return false;
+    ox = (m[0] * x + m[1] * y + m[2]) / w;
+    oy = (m[3] * x + m[4] * y + m[5]) / w;
+    return true;
+  }
+  // this AFTER b
+  Homography after(const Homography &b) const
+  {
+    Homography r;
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j)
+        r.m[i * 3 + j] = m[i * 3] * b.m[j] + m[i * 3 + 1] * b.m[3 + j] + m[i * 3 + 2] * b.m[6 + j];
+    return r;
+  }
+  // The adjugate: the inverse up to a positive factor when det > 0, which holds
+  // for every map built here (no mirroring).
+  Homography inverse() const
+  {
+    Homography r;
+    r.m[0] = m[4] * m[8] - m[5] * m[7];
+    r.m[1] = m[2] * m[7] - m[1] * m[8];
+    r.m[2] = m[1] * m[5] - m[2] * m[4];
+    r.m[3] = m[5] * m[6] - m[3] * m[8];
+    r.m[4] = m[0] * m[8] - m[2] * m[6];
+    r.m[5] = m[2] * m[3] - m[0] * m[5];
+    r.m[6] = m[3] * m[7] - m[4] * m[6];
+    r.m[7] = m[1] * m[6] - m[0] * m[7];
+    r.m[8] = m[0] * m[4] - m[1] * m[3];
+    const double det = m[0] * r.m[0] + m[1] * r.m[3] + m[2] * r.m[6];
+    if (std::abs(det) > 1e-300)
+      for (double &v : r.m)
+        v /= det;
+    return r;
+  }
+};
+
+// The map from a w x h (oriented) picture to the straightened, perspective
+// corrected one, whose size is rotatedDims(w, h, angle, expand) - the same as
+// without a transform, so crops keep their meaning.
+//
+// The keystone sliders tilt a pinhole camera (focal length = the long side),
+// by one rotation about an in-plane axis, so a quarter turn or a mirror of the
+// picture only permutes / negates the sliders. The picture's center stays put
+// and keeps its size there; then aspect, scale, offset and straighten follow.
+// With `expand` false the result is finally zoomed until no corner is empty.
+inline Homography perspectiveMatrix(int w, int h, const Perspective &raw, float angle, bool expand)
+{
+  Homography out;
+  if (w <= 0 || h <= 0)
+    return out;
+  const Perspective p = perspSanitize(raw);
+  if (!std::isfinite(angle))
+    angle = 0.0f;
+  const double f = std::max(w, h);
+  const double unit = kPerspTiltDeg * kDegToRad / kPerspMax;
+  const double rx = -static_cast<double>(p.vertical) * unit;
+  const double ry = static_cast<double>(p.horizontal) * unit;
+  // Rodrigues' formula for the axis (rx, ry, 0).
+  const double t = std::hypot(rx, ry);
+  double R[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  if (t > 1e-12)
+  {
+    const double ax = rx / t, ay = ry / t, c = std::cos(t), s = std::sin(t), C = 1 - c;
+    const double r[9] = {c + ax * ax * C, ax * ay * C, ay * s,
+                         ax * ay * C, c + ay * ay * C, -ax * s,
+                         -ay * s, ax * s, c};
+    std::copy_n(r, 9, R);
+  }
+  // K R K^-1, with coordinates measured from the center.
+  Homography tilt{{R[0], R[1], R[2] * f, R[3], R[4], R[5] * f, R[6] / f, R[7] / f, R[8]}};
+  // Put the center back, and give it the size it had.
+  const double cx = tilt.m[2] / tilt.m[8], cy = tilt.m[5] / tilt.m[8];
+  const Homography back{{1, 0, -cx, 0, 1, -cy, 0, 0, 1}};
+  tilt = back.after(tilt);
+  const double w0 = tilt.m[8];
+  const double j00 = tilt.m[0] / w0, j01 = tilt.m[1] / w0, j10 = tilt.m[3] / w0, j11 = tilt.m[4] / w0;
+  const double keep = 1.0 / std::sqrt(std::abs(j00 * j11 - j01 * j10));
+  const double zoom = keep * (1.0 + p.scale / 100.0);
+  const double stretch = std::pow(2.0, p.aspect / 200.0);
+  const Homography shape{{zoom * stretch, 0, p.x / 100.0 * w / 2.0,
+                          0, zoom / stretch, p.y / 100.0 * h / 2.0,
+                          0, 0, 1}};
+  const double rad = static_cast<double>(angle) * kDegToRad;
+  const double c = std::cos(rad), s = std::sin(rad);
+  const Dims d = rotatedDims(w, h, angle, expand);
+  const Homography turn{{c, -s, d.w / 2.0, s, c, d.h / 2.0, 0, 0, 1}};
+  const Homography toCenter{{1, 0, -w / 2.0, 0, 1, -h / 2.0, 0, 0, 1}};
+  out = turn.after(shape).after(tilt).after(toCenter);
+
+  if (!expand)
+  {
+    // The picture's outline on the canvas (convex). Zoom about an anchor
+    // inside it until all four canvas corners are inside too.
+    double qx[4], qy[4];
+    const double sx[4] = {0, static_cast<double>(w), static_cast<double>(w), 0};
+    const double sy[4] = {0, 0, static_cast<double>(h), static_cast<double>(h)};
+    for (int i = 0; i < 4; ++i)
+      if (!out.map(sx[i], sy[i], qx[i], qy[i]))
+        return out;
+    double px = 0, py = 0;
+    out.map(w / 2.0, h / 2.0, px, py);
+    // Signed distance (times the edge length) from edge i, positive inside.
+    auto side = [&](int i, double x, double y)
+    {
+      const int j = (i + 1) % 4;
+      return (qx[j] - qx[i]) * (y - qy[i]) - (qy[j] - qy[i]) * (x - qx[i]);
+    };
+    // The canvas center, pulled toward the picture's center until it is well
+    // inside (only a large offset needs that).
+    double a = 0.0; // 0 = canvas center, 1 = picture center
+    for (int i = 0; i < 4; ++i)
+    {
+      const double here = side(i, d.w / 2.0, d.h / 2.0), there = side(i, px, py);
+      const double need = 0.5 * there;
+      if (here < need && there > here)
+        a = std::max(a, (need - here) / (there - here));
+    }
+    const double anchorX = d.w / 2.0 + a * (px - d.w / 2.0);
+    const double anchorY = d.h / 2.0 + a * (py - d.h / 2.0);
+    double reach = 1.0; // how far toward each corner the picture reaches
+    for (int corner = 0; corner < 4; ++corner)
+    {
+      const double dx = (corner == 1 || corner == 2 ? d.w : 0) - d.w / 2.0;
+      const double dy = (corner >= 2 ? d.h : 0) - d.h / 2.0;
+      for (int i = 0; i < 4; ++i)
+      {
+        const double at = side(i, anchorX, anchorY);
+        const double slope = side(i, anchorX + dx, anchorY + dy) - at;
+        if (slope < 0)
+          reach = std::min(reach, std::max(0.0, at) / -slope);
+      }
+    }
+    // A 1 px allowance keeps rounded canvas sizes from forcing a zoom.
+    const double slack = 1.0 - 1.0 / std::max(d.w, d.h);
+    if (reach < slack)
+    {
+      const double k = 1.0 / std::max(reach, 0.05);
+      const Homography fill{{k, 0, d.w / 2.0 - k * anchorX, 0, k, d.h / 2.0 - k * anchorY, 0, 0, 1}};
+      out = fill.after(out);
+    }
+  }
+  return out;
+}
+
 // Where a point of the ORIGINAL picture ends up after orient -> straighten ->
-// crop (the order syncSource runs them), as one similarity transform in
-// continuous pixel coordinates (pixel centers at +0.5):
+// crop (the order syncSource runs them), in continuous pixel coordinates
+// (pixel centers at +0.5):
 //
-//     p_source = L * p_original + t
+//     p_source = (L * p_original + t) / (p . p_original + 1)
 //
-// L is orthogonal (a rotation, or a mirror followed by a rotation), so
-// lengths are preserved and only positions and axis directions change. Masks
+// Without a Transform p is zero and L is orthogonal (a rotation, or a mirror
+// followed by a rotation), so lengths are preserved and only positions and
+// axis directions change. With one (`warped`), size and direction vary from
+// point to point: use the ...At() functions. Masks
 // are stored against the ORIGINAL picture and mapped through this to wherever
 // the picture currently is, so no geometry change ever has to touch a mask.
 struct GeoFrame
@@ -83,15 +267,31 @@ struct GeoFrame
   double m00 = 1, m01 = 0, m10 = 0, m11 = 1, tx = 0, ty = 0;
   double origW = 1, origH = 1; // the untouched picture, px
   double srcW = 1, srcH = 1;   // after orient / straighten / crop, px
+  double p0 = 0, p1 = 0;       // projective row (0 unless warped)
+  bool warped = false;         // a Transform is in play
 
   double det() const { return m00 * m11 - m01 * m10; }
   void toSrc(double x, double y, double &ox, double &oy) const
   {
     ox = m00 * x + m01 * y + tx;
     oy = m10 * x + m11 * y + ty;
+    if (warped)
+    {
+      const double w = std::max(0.05, p0 * x + p1 * y + 1.0);
+      ox /= w;
+      oy /= w;
+    }
   }
   void toOrig(double x, double y, double &ox, double &oy) const
   {
+    if (warped)
+    {
+      const Homography inv = Homography{{m00, m01, tx, m10, m11, ty, p0, p1, 1}}.inverse();
+      const double w = std::max(1e-6, inv.m[6] * x + inv.m[7] * y + inv.m[8]);
+      ox = (inv.m[0] * x + inv.m[1] * y + inv.m[2]) / w;
+      oy = (inv.m[3] * x + inv.m[4] * y + inv.m[5]) / w;
+      return;
+    }
     const double px = x - tx, py = y - ty, d = det();
     ox = (m11 * px - m01 * py) / d;
     oy = (-m10 * px + m00 * py) / d;
@@ -101,6 +301,116 @@ struct GeoFrame
   double radiusScale() const
   {
     return std::min(origW, origH) / std::min(srcW, srcH);
+  }
+
+  // The derivative of toSrc at a point of the original: j = {dX/dx, dX/dy, dY/dx, dY/dy}.
+  void jacobian(double x, double y, double j[4]) const
+  {
+    const double w = std::max(0.05, p0 * x + p1 * y + 1.0);
+    double X, Y;
+    toSrc(x, y, X, Y);
+    j[0] = (m00 - X * p0) / w, j[1] = (m01 - X * p1) / w;
+    j[2] = (m10 - Y * p0) / w, j[3] = (m11 - Y * p1) / w;
+  }
+  // radiusScale() for a size at (x, y) of the original.
+  double radiusScaleAt(double x, double y) const
+  {
+    if (!warped)
+      return radiusScale();
+    double j[4];
+    jacobian(x, y, j);
+    return std::sqrt(std::abs(j[0] * j[3] - j[1] * j[2])) * radiusScale();
+  }
+
+  // An ellipse or rectangle centered at (x, y) of the original: axis angle and
+  // radii (fractions of the shorter side) -> as seen in the source. The first
+  // axis follows the picture; the second keeps the area right. (A transform
+  // can also shear, which these shapes cannot express.)
+  void shapeToSrc(double x, double y, float &angle, float &rx, float &ry) const
+  {
+    if (!warped)
+    {
+      const double k = radiusScale();
+      rx = static_cast<float>(rx * k);
+      ry = static_cast<float>(ry * k);
+      angle = axisToSrc(angle);
+      return;
+    }
+    double j[4];
+    jacobian(x, y, j);
+    const double a = static_cast<double>(angle) * kDegToRad;
+    const double ux = j[0] * std::cos(a) + j[1] * std::sin(a);
+    const double uy = j[2] * std::cos(a) + j[3] * std::sin(a);
+    const double len = std::max(1e-9, std::hypot(ux, uy));
+    const double k = radiusScale();
+    rx = static_cast<float>(rx * len * k);
+    ry = static_cast<float>(ry * std::abs(j[0] * j[3] - j[1] * j[2]) / len * k);
+    angle = wrapAxis(static_cast<float>(std::atan2(uy, ux) / kDegToRad));
+  }
+  // The exact inverse of shapeToSrc; (x, y) is the center in the original.
+  void shapeToOrig(double x, double y, float &angle, float &rx, float &ry) const
+  {
+    if (!warped)
+    {
+      const double k = radiusScale();
+      rx = static_cast<float>(rx / k);
+      ry = static_cast<float>(ry / k);
+      angle = axisToOrig(angle);
+      return;
+    }
+    double j[4];
+    jacobian(x, y, j);
+    double d = j[0] * j[3] - j[1] * j[2];
+    if (std::abs(d) < 1e-12)
+      d = 1e-12;
+    const double a = static_cast<double>(angle) * kDegToRad;
+    const double ux = (j[3] * std::cos(a) - j[1] * std::sin(a)) / d;
+    const double uy = (-j[2] * std::cos(a) + j[0] * std::sin(a)) / d;
+    const double len = std::max(1e-9, std::hypot(ux, uy));
+    const double k = radiusScale();
+    rx = static_cast<float>(rx * len / k);
+    ry = static_cast<float>(ry / std::abs(d) / len / k);
+    angle = wrapAxis(static_cast<float>(std::atan2(uy, ux) / kDegToRad));
+  }
+  // A linear gradient at (x, y) of the original: fade direction and half length
+  // -> as seen in the source. Its edges are lines, so the direction maps as
+  // their normal does.
+  void rampToSrc(double x, double y, float &angle, float &len) const
+  {
+    if (!warped)
+    {
+      len = static_cast<float>(len * radiusScale());
+      angle = dirToSrc(angle);
+      return;
+    }
+    double j[4];
+    jacobian(x, y, j);
+    double d = j[0] * j[3] - j[1] * j[2];
+    if (std::abs(d) < 1e-12)
+      d = 1e-12;
+    const double a = static_cast<double>(angle) * kDegToRad;
+    const double nx = (j[3] * std::cos(a) - j[2] * std::sin(a)) / d;
+    const double ny = (-j[1] * std::cos(a) + j[0] * std::sin(a)) / d;
+    const double n = std::max(1e-9, std::hypot(nx, ny));
+    len = static_cast<float>(len / n * radiusScale());
+    angle = wrapDir(static_cast<float>(std::atan2(ny, nx) / kDegToRad));
+  }
+  void rampToOrig(double x, double y, float &angle, float &len) const
+  {
+    if (!warped)
+    {
+      len = static_cast<float>(len / radiusScale());
+      angle = dirToOrig(angle);
+      return;
+    }
+    double j[4];
+    jacobian(x, y, j);
+    const double a = static_cast<double>(angle) * kDegToRad;
+    const double nx = j[0] * std::cos(a) + j[2] * std::sin(a); // J transposed
+    const double ny = j[1] * std::cos(a) + j[3] * std::sin(a);
+    const double n = std::max(1e-9, std::hypot(nx, ny));
+    len = static_cast<float>(len / n / radiusScale());
+    angle = wrapDir(static_cast<float>(std::atan2(ny, nx) / kDegToRad));
   }
   // Direction of an axis (degrees, clockwise) in the original -> in the
   // source. An axis has no head or tail, so the result is kept in [-90, 90].
@@ -160,7 +470,8 @@ struct GeoFrame
 // through unchanged. `o.rot` is taken modulo 4 and a NaN/infinite angle counts
 // as 0, so no input can reach an undefined conversion.
 inline GeoFrame makeGeoFrame(int ow, int oh, const Orient &o, float angle,
-                             bool expand, const CropRect &crop)
+                             bool expand, const CropRect &crop,
+                             const Perspective &persp = {})
 {
   GeoFrame f;
   if (ow <= 0 || oh <= 0)
@@ -175,10 +486,10 @@ inline GeoFrame makeGeoFrame(int ow, int oh, const Orient &o, float angle,
   auto post = [&f](double a00, double a01, double a10, double a11, double b0,
                    double b1)
   {
-    const double n00 = a00 * f.m00 + a01 * f.m10;
-    const double n01 = a00 * f.m01 + a01 * f.m11;
-    const double n10 = a10 * f.m00 + a11 * f.m10;
-    const double n11 = a10 * f.m01 + a11 * f.m11;
+    const double n00 = a00 * f.m00 + a01 * f.m10 + b0 * f.p0;
+    const double n01 = a00 * f.m01 + a01 * f.m11 + b0 * f.p1;
+    const double n10 = a10 * f.m00 + a11 * f.m10 + b1 * f.p0;
+    const double n11 = a10 * f.m01 + a11 * f.m11 + b1 * f.p1;
     const double t0 = a00 * f.tx + a01 * f.ty + b0;
     const double t1 = a10 * f.tx + a11 * f.ty + b1;
     f.m00 = n00, f.m01 = n01, f.m10 = n10, f.m11 = n11, f.tx = t0, f.ty = t1;
@@ -190,7 +501,19 @@ inline GeoFrame makeGeoFrame(int ow, int oh, const Orient &o, float angle,
     post(0, -1, 1, 0, h, 0); // (x, y) -> (h - y, x)
     std::swap(w, h);
   }
-  if (angle != 0.0f)
+  if (!perspSanitize(persp).neutral())
+  { // warpPerspective: straighten and Transform in one map
+    const Homography m = perspectiveMatrix(w, h, persp, angle, expand)
+                             .after(Homography{{f.m00, f.m01, f.tx, f.m10, f.m11, f.ty, 0, 0, 1}});
+    const double n = m.m[8]; // > 0: the original's (0, 0) is in front of the camera
+    f.m00 = m.m[0] / n, f.m01 = m.m[1] / n, f.tx = m.m[2] / n;
+    f.m10 = m.m[3] / n, f.m11 = m.m[4] / n, f.ty = m.m[5] / n;
+    f.p0 = m.m[6] / n, f.p1 = m.m[7] / n;
+    f.warped = true;
+    const Dims d = rotatedDims(w, h, angle, expand);
+    w = d.w, h = d.h;
+  }
+  else if (angle != 0.0f)
   { // rotateArbitrary: clockwise about the center
     const Dims d = rotatedDims(w, h, angle, expand);
     const double rad = static_cast<double>(angle) * kDegToRad;
@@ -235,8 +558,30 @@ enum class GeoOp
 // degrees clockwise, mirrored, is tilted 5 degrees counter-clockwise), while
 // a quarter-turn leaves it alone — turns about the same center commute.
 inline void geoStep(Orient &o, float &angle, CropRect &c, int &W, int &H,
-                    GeoOp op)
+                    GeoOp op, Perspective *persp = nullptr)
 {
+  if (persp && !persp->neutral())
+  { // Transform is relative to the oriented picture, so it turns with it.
+    const Perspective q = *persp;
+    auto neg = [](float v) { return v == 0.0f ? 0.0f : -v; };
+    switch (op)
+    {
+    case GeoOp::RotateCW:
+      persp->vertical = q.horizontal, persp->horizontal = neg(q.vertical);
+      persp->aspect = neg(q.aspect), persp->x = neg(q.y), persp->y = q.x;
+      break;
+    case GeoOp::RotateCCW:
+      persp->vertical = neg(q.horizontal), persp->horizontal = q.vertical;
+      persp->aspect = neg(q.aspect), persp->x = q.y, persp->y = neg(q.x);
+      break;
+    case GeoOp::FlipH:
+      persp->horizontal = neg(q.horizontal), persp->x = neg(q.x);
+      break;
+    case GeoOp::FlipV:
+      persp->vertical = neg(q.vertical), persp->y = neg(q.y);
+      break;
+    }
+  }
   o.rot = ((o.rot % 4) + 4) % 4; // tolerate an out-of-range rot
   switch (op)
   {

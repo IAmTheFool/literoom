@@ -125,7 +125,7 @@ warpObjectMap(const std::shared_ptr<const ObjectMap> &src, const GeoFrame &f) {
   ObjectWarpCache &cache = objectWarpCache();
   uint64_t id = src->id;
   for (double v : {f.m00, f.m01, f.m10, f.m11, f.tx, f.ty, f.origW, f.origH,
-                   f.srcW, f.srcH})
+                   f.srcW, f.srcH, f.p0, f.p1})
     id = hashMix(id, v);
   {
     const std::lock_guard<std::mutex> lock(cache.mutex);

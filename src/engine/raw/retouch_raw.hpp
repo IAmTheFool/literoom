@@ -73,18 +73,16 @@ inline std::shared_ptr<Pv2Source> framePv2(const std::shared_ptr<Pv2Source> &src
                                            const Orient &orient, float angle, bool expand,
                                            const CropRect &crop,
                                            const std::atomic<uint64_t> *latest = nullptr,
-                                           uint64_t gen = 0)
+                                           uint64_t gen = 0,
+                                           const Perspective &persp = {})
 {
-  if (!src || !src->full || (orient.identity() && angle == 0.0f && crop.empty()))
+  if (!src || !src->full || (orient.identity() && angle == 0.0f && crop.empty() && persp.neutral()))
     return src;
   // As in retouchPv2: the stages take a mutable pointer but never write through it.
   std::shared_ptr<ImageHalf> img = orientImage(std::const_pointer_cast<ImageHalf>(src->full), orient);
-  if (angle != 0.0f)
-  {
-    img = rotateArbitrary(*img, angle, expand, latest, gen);
-    if (!img)
-      return nullptr;
-  }
+  img = straightenImage(img, angle, expand, persp, latest, gen);
+  if (!img)
+    return nullptr;
   if (!crop.empty())
     img = cropImage(*img, crop);
   auto out = std::make_shared<Pv2Source>(*src);

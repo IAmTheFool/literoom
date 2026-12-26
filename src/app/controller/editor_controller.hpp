@@ -22,6 +22,7 @@
 //
 // Thread model: UI thread only, like `state`.
 #pragma once
+#include "engine/detail/upright.hpp" // detectLines, solveUpright
 
 #include <cmath> // std::round
 
@@ -291,6 +292,44 @@ public:
     state_.editor.invalidate();
   }
 
+  // ---------------- Transform ----------------
+  // A slider drag: previewed like the angle, rebuilt on release.
+  void setPerspectiveValue(float Perspective::*field, float v, int key) {
+    Perspective p = state_.editor.adjust.perspective();
+    p.*field = std::round(v);
+    state_.editor.adjust.setPerspective(p, key);
+  }
+  void endPerspectiveEdit() { state_.editor.adjust.endPerspectiveEdit(); }
+  void resetTransform() {
+    EditorState &e = state_.editor;
+    if (!e.chain.original || e.chain.dragging)
+      return;
+    e.adjust.setPerspective(Perspective{}, -1);
+    e.chain.adjustDirty = true;
+    e.invalidate();
+  }
+  // Finds the lines in the picture and sets Vertical, Horizontal and Angle.
+  void applyUpright(UprightMode mode) {
+    EditorState &e = state_.editor;
+    if (!e.chain.original || !e.chain.oriented || e.chain.dragging || chain_.geometryBusy())
+      return;
+    const Image16 &img =
+        e.chain.orientedPreview ? *e.chain.orientedPreview : *e.chain.oriented;
+    const UprightResult r = solveUpright(detectLines(img), img.width, img.height, mode,
+                                         e.adjust.perspective());
+    if (!r.found) {
+      ui_.setStatus("Upright found too few straight lines; use the sliders", true);
+      return;
+    }
+    if (!e.adjust.setUpright(r.persp, snapAngle(r.angle),
+                             std::string("Upright: ") + uprightName(mode))) {
+      ui_.setStatus("The picture is already upright", false);
+      return;
+    }
+    e.chain.adjustDirty = true;
+    e.invalidate();
+  }
+
   // History panel: row r shows step (n - 1 - r), newest at the top and the
   // untouched picture at the bottom. n means "no such step".
   size_t historyStepForRow(size_t r) const {
@@ -319,8 +358,9 @@ public:
     float angle = e.adjust.angle();
     CropRect c = e.adjust.crop();
     int W = e.chain.rotated->width, H = e.chain.rotated->height;
-    geoStep(o, angle, c, W, H, op);
-    e.adjust.setGeometry(o, angle, c);
+    Perspective persp = e.adjust.perspective();
+    geoStep(o, angle, c, W, H, op, &persp);
+    e.adjust.setGeometry(o, angle, c, &persp);
     chain_.refreshImage(); // syncSource() rebuilds oriented / rotated / source
   }
 
@@ -335,11 +375,12 @@ public:
     float angle = e.adjust.angle();
     CropRect c = e.adjust.crop();
     int W = e.chain.rotated->width, H = e.chain.rotated->height;
+    Perspective persp = e.adjust.perspective();
     if (o.flip)
-      geoStep(o, angle, c, W, H, GeoOp::FlipH); // leaves a pure rotation
+      geoStep(o, angle, c, W, H, GeoOp::FlipH, &persp); // leaves a pure rotation
     while (o.rot != 0)
-      geoStep(o, angle, c, W, H, GeoOp::RotateCCW);
-    e.adjust.setGeometry(o, angle, c);
+      geoStep(o, angle, c, W, H, GeoOp::RotateCCW, &persp);
+    e.adjust.setGeometry(o, angle, c, &persp);
     chain_.refreshImage();
   }
 

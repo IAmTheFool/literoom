@@ -2878,3 +2878,7 @@ The tiny test harness used by `lut_pane_test.cpp` (the other stand-alone program
 
 ### `icc_fixture.hpp`
 (In `tests/`, not `src/`.) A test-only builder of **ICC profiles**, as bytes, from primaries and a transfer curve: a structurally valid v2 or v4 profile with `desc`, `cprt`, `wtpt`, the D50-adapted colorants (Bradford), the three curves (one shared block, as real profiles do) and, for v4, `chad`; or a gray profile (`kTRC`); or a LUT profile (an `A2B0` `mft1` table, no colorants); or CMYK. Named profiles: `srgb(v4)`, `displayP3(v4)`, `adobeRgb()`, `proPhoto()`, `rec2020()`, `linearSrgb()`, `gray(gamma)`, `lutOnly(name)`, `cmyk()`; anything else is a `Spec` passed to `build()`. `kPublished*` are the D50 colorants of the well-known spaces as profile makers print them. It is the **independent oracle** for the ICC reader and the color transform: its colorant math is written separately from `color_space.hpp`, and `cases/icc_fixture.inc` tests it against published numbers. Pure standard C++ (no LiteUI, no Catch2), never included by the app.
+
+### upright.hpp
+
+`engine/detail/`. `detectLines(Image16)` returns straight edge segments; `solveUpright(segments, w, h, UprightMode)` returns the Transform sliders and straighten angle that make near-vertical lines upright and near-horizontal ones level. `found` is false when there are too few lines.

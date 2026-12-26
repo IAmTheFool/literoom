@@ -72,6 +72,7 @@ struct SidecarEdits
   Orient orient;
   float angle = 0.0f;
   bool expand = false;
+  Perspective persp; // Transform: keystone, aspect, scale, offset; this picture only
   CurveSet curves = identityCurves();
   MixValues mix{};
   ColorGrade grade;
@@ -813,6 +814,14 @@ inline mj::Json sidecarEditsToJson(const SidecarEdits &e)
   g.set("rotate", Json::num(e.orient.rot)); // clockwise quarter turns
   g.set("angle", Json::num(e.angle));
   g.set("keepFullCanvas", Json::flag(e.expand));
+  if (!e.persp.neutral())
+  {
+    Json t = Json::object();
+    t.set("vertical", Json::num(e.persp.vertical)).set("horizontal", Json::num(e.persp.horizontal));
+    t.set("aspect", Json::num(e.persp.aspect)).set("scale", Json::num(e.persp.scale));
+    t.set("x", Json::num(e.persp.x)).set("y", Json::num(e.persp.y));
+    g.set("transform", std::move(t));
+  }
   if (!e.crop.empty())
   {
     Json c = Json::array();
@@ -884,6 +893,13 @@ inline bool sidecarEditsFromJson(const mj::Json &o, int origW, int origH,
         std::lround(sidecarNum(*g, "rotate", 0.0f, 0.0f, 3.0f)));
     e.angle = sidecarNum(*g, "angle", 0.0f, -kAngleMax, kAngleMax);
     e.expand = sidecarFlag(*g, "keepFullCanvas", false);
+    if (const mj::Json *t = g->find("transform"); t && t->isObject())
+    {
+      auto num = [t](const char *key, float m) { return sidecarNum(*t, key, 0.0f, -m, m); };
+      e.persp = perspSanitize({num("vertical", kPerspMax), num("horizontal", kPerspMax),
+                               num("aspect", kPerspMax), num("scale", kPerspScaleMax),
+                               num("x", kPerspMax), num("y", kPerspMax)});
+    }
     const mj::Json *c = g->find("crop");
     if (c && c->isArray() && c->items().size() == 4)
     {

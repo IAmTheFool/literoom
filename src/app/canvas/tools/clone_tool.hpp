@@ -4,6 +4,7 @@
 #include "liteui.hpp"                          // CanvasContext
 #include "app/canvas/canvas_tool.hpp"          // CanvasTool
 #include "app/controller/clone_controller.hpp" // CloneController
+#include "app/constants/theme.hpp"             // kColorWhite
 
 class CloneTool final : public CanvasTool {
 public:
@@ -40,7 +41,9 @@ public:
     };
     for (int i = 0; i < static_cast<int>(list.size()); ++i) {
       const CloneSpot &s = list[static_cast<size_t>(i)];
-      const float r = s.radius * static_cast<float>(std::min(f.origW, f.origH));
+      float r = s.radius * static_cast<float>(std::min(f.origW, f.origH));
+      if (f.warped) // Transform: the size on screen depends on the place
+        r *= static_cast<float>(f.radiusScaleAt(s.x * f.origW, s.y * f.origH) / f.radiusScale());
       double x, y, sx, sy;
       f.toSrc(s.x * f.origW, s.y * f.origH, x, y);
       f.toSrc(s.sx * f.origW, s.sy * f.origH, sx, sy);

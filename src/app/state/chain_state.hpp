@@ -52,6 +52,7 @@ struct ChainState {
                                       // crops are measured on this
   float rotatedAngle = 0.0f;          // the angle `rotated` was built with
   bool rotatedExpand = false;         // ...and its corner mode
+  Perspective rotatedPersp;           // ...and its Transform
   std::shared_ptr<Image16> source;    // rotated with the committed crop
                                       // applied (== rotated if none) -
                                       // what adjustments are run on

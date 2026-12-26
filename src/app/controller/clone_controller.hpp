@@ -43,6 +43,7 @@ public:
       return;
     // The canvas still shows the old crop / rotation: a click would land somewhere else.
     if (e.adjust.orient() != e.chain.orientedFor || e.adjust.angle() != e.chain.rotatedAngle ||
+        e.adjust.perspective() != e.chain.rotatedPersp ||
         e.adjust.crop() != e.chain.sourceCrop) {
       ui_.setStatus("Wait for the changes to finish applying", true);
       return;

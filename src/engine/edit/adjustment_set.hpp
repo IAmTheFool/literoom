@@ -80,6 +80,7 @@ public:
   const Orient &orient() const { return cur_.orient; }
   float angle() const { return cur_.angle; }  // straighten angle, degrees CW
   bool expand() const { return cur_.expand; } // straighten: keep the full canvas?
+  const Perspective &perspective() const { return cur_.persp; } // Transform
   // One of the four tone curves (default: the master RGB curve).
   const CurvePoints &curve(CurveChannel ch = CurveChannel::Master) const
   {
@@ -115,10 +116,13 @@ public:
   // rectangle remapped into them (the crop is stored relative to the
   // oriented, straightened image, so all three must change together). One
   // undo step.
-  void setGeometry(const Orient &o, float angle, const CropRect &c)
+  void setGeometry(const Orient &o, float angle, const CropRect &c,
+                   const Perspective *turned = nullptr) // Transform, turned with `o`
   {
-    if (o == cur_.orient && angle == cur_.angle && c == cur_.crop)
+    const Perspective p = turned ? perspSanitize(*turned) : cur_.persp;
+    if (o == cur_.orient && angle == cur_.angle && c == cur_.crop && p == cur_.persp)
       return;
+    cur_.persp = p;
     cur_.orient = o;
     cur_.angle = angle;
     cur_.crop = c;
@@ -156,6 +160,48 @@ public:
     if (cur_.angle != 0.0f)
       cur_.crop = CropRect{}; // the picture just changed size
     pushStep();
+  }
+
+  // ---- Transform ----
+  // Sets the perspective sliders. The canvas keeps its size, so a crop stays.
+  // `key` >= 0 names a slider being dragged: repeated calls fold into one undo
+  // step until endPerspectiveEdit(). -1: a discrete action, its own step.
+  void setPerspective(const Perspective &persp, int key)
+  {
+    const Perspective clean = perspSanitize(persp);
+    if (clean == cur_.persp)
+      return;
+    cur_.persp = clean;
+    if (key >= 0 && lastEdited_ == kEditPersp && lastPerspKey_ == key && history_.atNewest())
+    {
+      history_.replaceCurrent(capture()); // still the same drag
+      return;
+    }
+    pushStep();
+    if (key >= 0)
+    {
+      lastEdited_ = kEditPersp;
+      lastPerspKey_ = key;
+    }
+  }
+  void endPerspectiveEdit()
+  {
+    if (lastEdited_ == kEditPersp)
+      lastEdited_ = AdjId::Count;
+  }
+  // An automatic (Upright) result: Transform and straighten angle as ONE step.
+  // Like setAngle, a changed angle drops the crop. False if nothing changed.
+  bool setUpright(const Perspective &persp, float angle, const std::string &label)
+  {
+    const Perspective clean = perspSanitize(persp);
+    if (clean == cur_.persp && angle == cur_.angle)
+      return false;
+    if (angle != cur_.angle)
+      cur_.crop = CropRect{};
+    cur_.persp = clean;
+    cur_.angle = angle;
+    pushStep(label);
+    return true;
   }
 
   const ParamCurve &parametric() const { return cur_.parametric; }
@@ -374,7 +420,8 @@ public:
   }
   GeoFrame geoFrame() const
   {
-    return makeGeoFrame(origW_, origH_, cur_.orient, cur_.angle, cur_.expand, cur_.crop);
+    return makeGeoFrame(origW_, origH_, cur_.orient, cur_.angle, cur_.expand, cur_.crop,
+                        cur_.persp);
   }
   const MaskSet &masks() const { return cur_.masks; }
 
@@ -547,7 +594,8 @@ public:
     if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
         e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
         e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut &&
-        e.parametric == cur_.parametric && e.points == cur_.points && e.spots == cur_.spots && e.lens == cur_.lens)
+        e.parametric == cur_.parametric && e.points == cur_.points && e.spots == cur_.spots && e.lens == cur_.lens &&
+        e.persp == cur_.persp)
       return false;
     cur_ = e;
     cur_.values = v;
@@ -834,6 +882,9 @@ private:
   static constexpr AdjId kEditLens =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 9);
 
+  static constexpr AdjId kEditPersp =
+      static_cast<AdjId>(static_cast<int>(AdjId::Count) + 10);
+
   SidecarEdits cur_;                          // the live value of every edit
   UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
@@ -845,6 +896,7 @@ private:
   int lastPointKey_ = -1;   // control of the open Point Color drag
   int lastSpotKey_ = -1;    // control of the open clone slider drag
   int lastLensKey_ = -1;    // control of the open lens slider drag
+  int lastPerspKey_ = -1;   // control of the open Transform slider drag
   int origW_ = 0, origH_ = 0; // see setOriginalSize
   mutable uint64_t version_ = 0;
   mutable std::vector<std::string> labels_; // historyLabel() cache

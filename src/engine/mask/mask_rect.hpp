@@ -125,10 +125,7 @@ struct RectShape
     f.toSrc(cx * f.origW, cy * f.origH, px, py);
     s.cx = static_cast<float>(px / f.srcW);
     s.cy = static_cast<float>(py / f.srcH);
-    const double k = f.radiusScale();
-    s.rx = static_cast<float>(rx * k);
-    s.ry = static_cast<float>(ry * k);
-    s.angle = f.axisToSrc(angle);
+    f.shapeToSrc(cx * f.origW, cy * f.origH, s.angle, s.rx, s.ry);
     return s;
   }
   // The inverse: a shape drawn on the current picture -> stored form.
@@ -139,10 +136,7 @@ struct RectShape
     f.toOrig(s.cx * f.srcW, s.cy * f.srcH, ox, oy);
     r.cx = static_cast<float>(ox / f.origW);
     r.cy = static_cast<float>(oy / f.origH);
-    const double k = f.radiusScale();
-    r.rx = static_cast<float>(s.rx / k);
-    r.ry = static_cast<float>(s.ry / k);
-    r.angle = f.axisToOrig(s.angle);
+    f.shapeToOrig(ox, oy, r.angle, r.rx, r.ry);
     return r;
   }
   // Same contract as RadialShape::applySourceEdit: only the changed fields.
@@ -155,13 +149,16 @@ struct RectShape
       cx = p.cx;
       cy = p.cy;
     }
-    const double k = f.radiusScale();
-    if (after.rx != before.rx)
-      rx = static_cast<float>(after.rx / k);
-    if (after.ry != before.ry)
-      ry = static_cast<float>(after.ry / k);
-    if (after.angle != before.angle)
-      angle = f.axisToOrig(after.angle);
+    if (after.rx != before.rx || after.ry != before.ry || after.angle != before.angle)
+    {
+      const RectShape q = fromSource(after, f);
+      if (after.rx != before.rx)
+        rx = q.rx;
+      if (after.ry != before.ry)
+        ry = q.ry;
+      if (after.angle != before.angle)
+        angle = q.angle;
+    }
     if (after.feather != before.feather)
       feather = after.feather;
   }

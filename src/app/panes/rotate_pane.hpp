@@ -1,5 +1,6 @@
 // app/panes/rotate_pane.hpp: the Rotate pane (buildRotatePane)
 #pragma once
+#include "engine/detail/upright.hpp" // UprightMode
 
 #include <cstdio>     // std::snprintf
 #include <functional> // std::function
@@ -130,6 +131,48 @@ inline View buildRotatePane(App &app) {
       [&app] { return app.state.editor.adjust.expand(); }));
   rotatePane.addChild(sidebarButton(
       "Reset Angle", [&app] { app.controller.editor.setAngleDiscrete(0.0f); }));
+
+  // ---- Transform: perspective ----
+  Text transformTitle;
+  transformTitle.label = std::string("Transform");
+  transformTitle.fontSize = 12.0f;
+  transformTitle.fontWeight = FontWeight::SemiBold;
+  transformTitle.color = kColorTextMuted;
+  transformTitle.style.margin = EdgeInsets{10, 0, 0, 0};
+  rotatePane.addChild(std::move(transformTitle));
+
+  for (UprightMode mode : {UprightMode::Auto, UprightMode::Level, UprightMode::Vertical,
+                           UprightMode::Full})
+    rotatePane.addChild(sidebarButton(
+        std::string("Upright: ") + uprightName(mode),
+        [&app, mode] { app.controller.editor.applyUpright(mode); }, {}, false, geoIdle));
+
+  auto perspSlider = [&app](const char *name, float Perspective::*field, float range, int key) {
+    SliderSpec s;
+    s.name = name;
+    s.lo = -range;
+    s.hi = range;
+    s.isAngle = true; // previewed on the small oriented picture, like Angle
+    s.get = [&app, field] { return app.state.editor.adjust.perspective().*field; };
+    s.set = [&app, field, key](float v) {
+      app.controller.editor.setPerspectiveValue(field, v, key);
+    };
+    s.format = [](float v) {
+      char buf[16];
+      std::snprintf(buf, sizeof buf, "%.0f", static_cast<double>(v));
+      return std::string(buf);
+    };
+    s.onEnd = [&app] { app.controller.editor.endPerspectiveEdit(); };
+    return buildSliderRow(app, s);
+  };
+  rotatePane.addChild(perspSlider("Vertical", &Perspective::vertical, kPerspMax, 0));
+  rotatePane.addChild(perspSlider("Horizontal", &Perspective::horizontal, kPerspMax, 1));
+  rotatePane.addChild(perspSlider("Aspect", &Perspective::aspect, kPerspMax, 2));
+  rotatePane.addChild(perspSlider("Scale", &Perspective::scale, kPerspScaleMax, 3));
+  rotatePane.addChild(perspSlider("X Offset", &Perspective::x, kPerspMax, 4));
+  rotatePane.addChild(perspSlider("Y Offset", &Perspective::y, kPerspMax, 5));
+  rotatePane.addChild(sidebarButton(
+      "Reset Transform", [&app] { app.controller.editor.resetTransform(); }));
 
   // ---- Lens correction (manual) ----
   Text lensTitle;

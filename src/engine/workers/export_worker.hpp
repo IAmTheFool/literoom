@@ -326,7 +326,7 @@ exportRendered(const std::string &path, ExportInMemory mem,
     auto source = std::make_shared<Pv2Source>(*mem.pv2);
     source = retouchPv2(source, mem.geometry.lens, mem.geometry.spots);
     const ExportGeometry &g = mem.geometry;
-    source = framePv2(source, g.orient, g.angle, g.expand, g.crop, latest, gen);
+    source = framePv2(source, g.orient, g.angle, g.expand, g.crop, latest, gen, g.persp);
     if (!source)
       return cancel();
     mem.geometry = ExportGeometry{}; // all done on the linear data, not again on the result
@@ -542,6 +542,7 @@ exportPicture(const std::string &path, const ExportSettings &s,
     mem.pv2Params = pv2ParamsFromAdj(adj.values(), *mem.pv2);
   mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop(), adj.spots(),
                                 adj.lens()};
+  mem.geometry.persp = adj.perspective();
   mem.params = adj.buildRenderParams(std::move(lut));
   // "Interpret as" is saved with the picture's file (a virtual copy reads its original's sidecar).
   mem.assign = readColorAssign(real, ow, oh);

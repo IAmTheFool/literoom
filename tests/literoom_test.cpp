@@ -51,6 +51,8 @@ inline Catch::Approx within(double v, double tol) { return Catch::Approx(v).marg
 #include "cases/file_utils.inc"
 #include "cases/film_fx.inc"
 #include "cases/geometry.inc"
+#include "cases/perspective.inc"
+#include "cases/upright.inc"
 #include "cases/history_labels.inc"
 #include "cases/histogram.inc"
 #include "cases/icc.inc"

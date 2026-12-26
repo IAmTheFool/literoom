@@ -946,7 +946,8 @@ private:
     const MaskUi &u = state_.editor.mask;
     BrushStroke st;
     st.erase = u.brushErase;
-    st.size = BrushShape::sizeFromSource(u.brushSize, frame);
+    st.size = BrushShape::sizeFromSource(
+        u.brushSize, frame, BrushShape::pointFromSource(BrushPt{px / W, py / H}, frame));
     st.feather = u.brushFeather;
     st.density = u.brushDensity;
     st.flow = u.brushFlow;

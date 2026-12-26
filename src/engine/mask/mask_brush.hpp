@@ -81,8 +81,11 @@ struct BrushShape {
   // Positions go through the frame, sizes scale with it.
   BrushShape toSource(const GeoFrame &f) const {
     BrushShape s = *this;
-    const double k = f.radiusScale();
     for (BrushStroke &st : s.strokes) {
+      // A Transform scales by place; a stroke takes the scale where it starts.
+      const double k = st.pts.empty()
+                           ? f.radiusScale()
+                           : f.radiusScaleAt(st.pts[0].x * f.origW, st.pts[0].y * f.origH);
       st.size = static_cast<float>(st.size * k);
       for (BrushPt &p : st.pts) {
         double px, py;
@@ -103,8 +106,10 @@ struct BrushShape {
     return BrushPt{static_cast<float>(ox / f.origW),
                    static_cast<float>(oy / f.origH)};
   }
-  static float sizeFromSource(float size, const GeoFrame &f) {
-    return static_cast<float>(size / f.radiusScale());
+  // `at` is where the stroke starts, in the stored form.
+  static float sizeFromSource(float size, const GeoFrame &f,
+                              const BrushPt &at = BrushPt{0.5f, 0.5f}) {
+    return static_cast<float>(size / f.radiusScaleAt(at.x * f.origW, at.y * f.origH));
   }
 
   // Memoized (defined below, after the cache): the same strokes at the same
