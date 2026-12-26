@@ -26,4 +26,5 @@ enum ActivityId : int {
   kPresetsActivity = 10,
   kSnapshotsActivity = 11,
   kLutsActivity = 12,
+  kCloneActivity = 13,
 };

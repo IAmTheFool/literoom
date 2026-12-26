@@ -76,6 +76,7 @@ int main() {
       {kAdjustActivity, "Adjust", "A"},
       {kPresetsActivity, "Presets", "P"},
       {kLutsActivity, "LUTs", "L"},
+      {kCloneActivity, "Clone", "C"},
       {kCurveActivity, "Curve", "~"},
       {kColorMixActivity, "Color Mix", "M"},
       {kColorGradingActivity, "Color Grading", "G"},

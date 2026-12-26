@@ -21,6 +21,7 @@
 #include "app/panes/history_pane.hpp"   // buildHistoryPane
 #include "app/panes/info_pane.hpp"      // buildInfoPane
 #include "app/panes/luts_pane.hpp"      // buildLutsPane
+#include "app/panes/clone_pane.hpp"     // buildClonePane
 #include "app/panes/masks_pane.hpp"     // buildMaskPanes, MaskPaneViews
 #include "app/panes/mix_pane.hpp"       // buildMixPane
 #include "app/panes/presets_pane.hpp"   // buildPresetsPane
@@ -78,6 +79,7 @@ inline View buildSidebar(App &app, const std::vector<Activity> &activities,
   sidebar.addChild(buildAdjustPane(app));
   sidebar.addChild(buildPresetsPane(app));
   sidebar.addChild(buildLutsPane(app));
+  sidebar.addChild(buildClonePane(app));
   sidebar.addChild(buildCurvePane(app));
   sidebar.addChild(buildMixPane(app));
   sidebar.addChild(buildGradePane(app));

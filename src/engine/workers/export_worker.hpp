@@ -532,7 +532,7 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return fail(eerr);
   if (mem.pv2)
     mem.pv2Params = pv2ParamsFromAdj(adj.values(), *mem.pv2);
-  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop()};
+  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop(), adj.spots()};
   mem.params = adj.buildRenderParams(std::move(lut));
   // "Interpret as" is saved with the picture's file (a virtual copy reads its original's sidecar).
   mem.assign = readColorAssign(real, ow, oh);

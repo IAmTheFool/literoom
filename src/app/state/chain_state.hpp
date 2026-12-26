@@ -13,6 +13,7 @@
 
 #include "liteui.hpp" // CanvasImage
 
+#include "engine/detail/clone_spots.hpp"
 #include "engine/core/geometry.hpp" // Orient, CropRect
 #include "engine/core/image16.hpp"  // Image16
 #include "engine/render/pv2_adjust.hpp" // Pv2Source
@@ -35,6 +36,7 @@ struct ChainState {
                                      // adjust.orient() (== original if
                                      // none); crops are measured on this
   Orient orientedFor;                // the orientation `oriented` has
+  CloneList spotsFor;                // the clone spots `oriented` has
   std::shared_ptr<Image16>
       orientedPreview;                // `oriented` downsampled for
                                       // live angle drags (null if small)

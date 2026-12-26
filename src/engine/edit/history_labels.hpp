@@ -131,6 +131,12 @@ namespace history_label
       return a.grade.blending != b.grade.blending ? "Color Grading: Blending"
                                                   : "Color Grading: Balance";
     }
+    if (b.spots.size() > a.spots.size())
+      return "Clone: Add Spot";
+    if (b.spots.size() < a.spots.size())
+      return "Clone: Delete Spot";
+    if (!(a.spots == b.spots))
+      return "Clone: Edit Spot";
     if (b.points.size() > a.points.size())
       return "Point Color: Add";
     if (b.points.size() < a.points.size())

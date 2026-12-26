@@ -78,6 +78,8 @@ public:
     e.curveTargeting = false;
     e.pointPicking = false;
     e.pointSel = 0;
+    e.clone.selected = -1;
+    e.clone.mode = CloneUi::Mode::Idle;
     ui_.resetForNewPicture(); // selections of the previous picture
     ui_.clearStatus();
     sidecar_.flush(); // the picture being replaced keeps its latest edits

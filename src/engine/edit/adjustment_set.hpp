@@ -311,6 +311,33 @@ public:
       lastEdited_ = AdjId::Count;
   }
 
+  // ---- Clone spots ----
+  const CloneList &spots() const { return cur_.spots; }
+  // As setPointColors: `key` names a slider being dragged, -1 = always its own step.
+  void setSpots(const CloneList &list, int key)
+  {
+    const CloneList clean = cloneSanitize(list);
+    if (pv2_ || clean == cur_.spots)
+      return;
+    cur_.spots = clean;
+    if (key >= 0 && lastEdited_ == kEditSpot && lastSpotKey_ == key && history_.atNewest())
+    {
+      history_.replaceCurrent(capture()); // still the same drag
+      return;
+    }
+    pushStep();
+    if (key >= 0)
+    {
+      lastEdited_ = kEditSpot;
+      lastSpotKey_ = key;
+    }
+  }
+  void endSpotEdit()
+  {
+    if (lastEdited_ == kEditSpot)
+      lastEdited_ = AdjId::Count;
+  }
+
   // ---- Masks ----
   // The untouched picture's size: masks are stored against it, and mapped
   // into the current orient / straighten / crop through geoFrame(). Set once
@@ -495,7 +522,7 @@ public:
     if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
         e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
         e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut &&
-        e.parametric == cur_.parametric && e.points == cur_.points)
+        e.parametric == cur_.parametric && e.points == cur_.points && e.spots == cur_.spots)
       return false;
     cur_ = e;
     cur_.values = v;
@@ -776,6 +803,9 @@ private:
   static constexpr AdjId kEditPoint =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 7);
 
+  static constexpr AdjId kEditSpot =
+      static_cast<AdjId>(static_cast<int>(AdjId::Count) + 8);
+
   SidecarEdits cur_;                          // the live value of every edit
   UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
@@ -785,6 +815,7 @@ private:
   int lastGradeKey_ = -1;   // control of the open Color Grading drag
   int lastMaskKey_ = -1;    // control of the open mask drag
   int lastPointKey_ = -1;   // control of the open Point Color drag
+  int lastSpotKey_ = -1;    // control of the open clone slider drag
   int origW_ = 0, origH_ = 0; // see setOriginalSize
   mutable uint64_t version_ = 0;
   mutable std::vector<std::string> labels_; // historyLabel() cache

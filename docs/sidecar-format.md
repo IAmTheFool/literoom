@@ -303,3 +303,7 @@ How the UI treats them (`main.cpp`):
 ## `pointColor`
 
 Point Color, inside `edits` (and a preset file). Written only when the list is not empty. An array of at most 8 objects: `hue` (0..360), `sat` and `lum` (0..1) are the picked color; `hueShift`, `satShift`, `lumShift` (-100..100) and `range` (0..100, default 50) are its sliders. Bad entries are skipped and numbers are clamped.
+
+## `clone`
+
+Clone spots, inside `edits`, written only when there are any (at most 64). Each: `x`, `y` (the covered spot) and `sourceX`, `sourceY`, all 0..1 of the original picture; `radius` (fraction of its shorter side), `feather` and `opacity` (0..1). Applied to the original before geometry and adjustments. Not part of presets or sync.

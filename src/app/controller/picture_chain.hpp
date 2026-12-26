@@ -71,7 +71,7 @@ public:
     const Orient orient = e.adjust.orient();
     const float angle = e.adjust.angle();
     const bool expand = e.adjust.expand();
-    if (orient != e.chain.orientedFor)
+    if (orient != e.chain.orientedFor || e.adjust.spots() != e.chain.spotsFor)
       return true;
     if (angle != e.chain.rotatedAngle)
       return true;
@@ -228,7 +228,8 @@ public:
     EditorState &e = state_.editor;
     workers_.geometry.submit(GeometryJob{
         e.chain.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
-        e.adjust.crop(), e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e)});
+        e.adjust.crop(), e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e),
+        e.adjust.spots()});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -257,7 +258,8 @@ public:
     const float angle = e.adjust.angle();
     const bool expand = e.adjust.expand();
 
-    const bool orientChanged = force || !e.chain.oriented || orient != e.chain.orientedFor;
+    const bool orientChanged = force || !e.chain.oriented || orient != e.chain.orientedFor ||
+                               e.adjust.spots() != e.chain.spotsFor;
     // The corner mode only matters while there is an angle to straighten.
     const bool rotateChanged = orientChanged || !e.chain.rotated ||
                                angle != e.chain.rotatedAngle ||
@@ -266,7 +268,8 @@ public:
       return;
 
     if (orientChanged) {
-      e.chain.oriented = orientImage(e.chain.original, orient);
+      e.chain.spotsFor = e.adjust.spots();
+      e.chain.oriented = orientImage(applyCloneSpots(e.chain.original, e.chain.spotsFor), orient);
       e.chain.orientedFor = orient;
       e.chain.orientedPreview = makePreviewBase(*e.chain.oriented);
     }
@@ -341,6 +344,7 @@ private:
     GeometryBundle &b = r.bundle;
     e.chain.oriented = std::move(b.oriented);
     e.chain.orientedFor = b.orientedFor;
+    e.chain.spotsFor = std::move(b.spotsFor);
     e.chain.orientedPreview = std::move(b.orientedPreview);
     e.chain.rotated = std::move(b.rotated);
     e.chain.rotatedAngle = b.rotatedAngle;

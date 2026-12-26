@@ -23,6 +23,7 @@
 #include "engine/color/lut3d.hpp"
 #include "engine/color/point_color.hpp"
 #include "engine/core/geometry.hpp"
+#include "engine/detail/clone_spots.hpp"
 #include "engine/mask/mask.hpp"
 #include "engine/io/minijson.hpp"
 #include "engine/io/virtual_copy.hpp"
@@ -74,6 +75,7 @@ struct SidecarEdits
   MixValues mix{};
   ColorGrade grade;
   PointColorList points; // Point Color; part of the look
+  CloneList spots;       // clone spots; this picture only, like the crop
   MaskSet masks;
   LutRef lut; // the 3D LUT (empty = none); part of the look, with its amount in `values`
   ParamCurve parametric; // the parametric tone curve
@@ -317,6 +319,48 @@ inline PointColorList sidecarPointsFromJson(const mj::Json *j)
     p.lumShift = sidecarNum(o, "lumShift", 0.0f, -100.0f, 100.0f);
     p.range = sidecarNum(o, "range", kPointRangeDefault, 0.0f, 100.0f);
     out.push_back(p);
+  }
+  return out;
+}
+
+// ---- clone spots ----
+inline mj::Json sidecarSpotsToJson(const CloneList &list)
+{
+  mj::Json a = mj::Json::array();
+  for (const CloneSpot &s : list)
+  {
+    mj::Json j = mj::Json::object();
+    j.set("x", mj::Json::num(s.x));
+    j.set("y", mj::Json::num(s.y));
+    j.set("sourceX", mj::Json::num(s.sx));
+    j.set("sourceY", mj::Json::num(s.sy));
+    j.set("radius", mj::Json::num(s.radius));
+    j.set("feather", mj::Json::num(s.feather));
+    j.set("opacity", mj::Json::num(s.opacity));
+    a.push(std::move(j));
+  }
+  return a;
+}
+inline CloneList sidecarSpotsFromJson(const mj::Json *j)
+{
+  CloneList out;
+  if (!j || !j->isArray())
+    return out;
+  for (const mj::Json &o : j->items())
+  {
+    if (out.size() >= kMaxCloneSpots)
+      break;
+    if (!o.isObject())
+      continue;
+    CloneSpot s;
+    s.x = sidecarNum(o, "x", 0.5f, 0.0f, 1.0f);
+    s.y = sidecarNum(o, "y", 0.5f, 0.0f, 1.0f);
+    s.sx = sidecarNum(o, "sourceX", s.x, 0.0f, 1.0f);
+    s.sy = sidecarNum(o, "sourceY", s.y, 0.0f, 1.0f);
+    s.radius = sidecarNum(o, "radius", kCloneDefaultRadius, kCloneMinRadius, kCloneMaxRadius);
+    s.feather = sidecarNum(o, "feather", 0.5f, 0.0f, 1.0f);
+    s.opacity = sidecarNum(o, "opacity", 1.0f, 0.0f, 1.0f);
+    out.push_back(s);
   }
   return out;
 }
@@ -726,6 +770,8 @@ inline mj::Json sidecarEditsToJson(const SidecarEdits &e)
     o.set("parametricCurve", sidecarParamCurveToJson(e.parametric));
   if (!e.points.empty()) // left out when empty, so older files do not change
     o.set("pointColor", sidecarPointsToJson(e.points));
+  if (!e.spots.empty())
+    o.set("clone", sidecarSpotsToJson(e.spots));
   if (!e.lut.empty())
     o.set("lut", sidecarLutToJson(e.lut));
   Json g = Json::object();
@@ -766,6 +812,7 @@ inline bool sidecarEditsFromJson(const mj::Json &o, int origW, int origH,
   e.grade = sidecarGradeFromJson(o.find("colorGrading"));
   e.lut = sidecarLutFromJson(o.find("lut"));
   e.points = sidecarPointsFromJson(o.find("pointColor"));
+  e.spots = sidecarSpotsFromJson(o.find("clone"));
   e.parametric = sidecarParamCurveFromJson(o.find("parametricCurve"));
 
   if (const mj::Json *g = o.find("geometry"); g && g->isObject())

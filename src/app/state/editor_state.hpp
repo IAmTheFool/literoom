@@ -25,6 +25,7 @@
 
 #include "liteui.hpp" // CanvasImage
 
+#include "engine/detail/clone_spots.hpp"
 #include "engine/core/geometry.hpp"       // Orient, CropRect
 #include "engine/core/image16.hpp"        // Image16
 #include "engine/edit/adjustment_set.hpp" // AdjustmentSet
@@ -165,6 +166,17 @@ struct MaskUi {
 };
 
 
+// The Clone pane: the gesture in progress and the settings the next spot gets.
+struct CloneUi {
+  enum class Mode { Idle, New, MoveSpot, MoveSource };
+  Mode mode = Mode::Idle;
+  int index = -1;    // the spot being moved (-1: a new one)
+  int selected = -1; // read it through EditorState::cloneSelected()
+  CloneSpot draft;
+  float grabX = 0.0f, grabY = 0.0f; // where on the circle it was grabbed
+  float radius = kCloneDefaultRadius, feather = 0.5f, opacity = 1.0f;
+};
+
 struct EditorState {
   // Which picture is open. Shared by every group below, so it stays here.
   std::string imagePath;    // full path of the opened file
@@ -204,6 +216,13 @@ struct EditorState {
   bool wbPicking = false;
   // Point Color (Color Mix pane): the eyedropper is armed, and which picked color the sliders
   // edit (read it through pointSelected(): undo can shorten the list under it).
+  CloneUi clone;
+  // The selected clone spot, or -1 (undo can shorten the list under it).
+  int cloneSelected() const {
+    return clone.selected >= 0 && clone.selected < static_cast<int>(adjust.spots().size())
+               ? clone.selected
+               : -1;
+  }
   bool pointPicking = false;
   int pointSel = 0;
   int pointSelected() const {

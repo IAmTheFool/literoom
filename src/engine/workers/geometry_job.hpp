@@ -24,6 +24,7 @@
 #include <optional>
 
 #include "engine/core/geometry.hpp"
+#include "engine/detail/clone_spots.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/raster_ops.hpp"
 #include "engine/edit/render_params.hpp"
@@ -46,6 +47,7 @@ struct GeometryBundle {
   std::shared_ptr<Image16> previewBase;
   std::shared_ptr<CanvasImage> image;
   std::shared_ptr<CanvasImage> analysis; // `image` in its own color space; null when nothing converted
+  CloneList spotsFor; // the clone spots `oriented` has
 };
 struct GeometryResult {
   GeometryBundle bundle;
@@ -62,6 +64,7 @@ struct GeometryJob {
   CropRect crop;
   RenderParams renderParams;
   OutputTransform output; // the picture -> the display (immutable, shared)
+  CloneList spots{};
 };
 
 // The pipeline itself (worker thread only). Checked for cancellation between
@@ -77,7 +80,9 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   if (c.cancelled())
     return std::nullopt;
   GeometryBundle b;
-  b.oriented = orientImage(job.original, job.orient); // identity: no copy
+  // No spots and no turn: no copy.
+  b.oriented = orientImage(applyCloneSpots(job.original, job.spots), job.orient);
+  b.spotsFor = job.spots;
   b.orientedFor = job.orient;
   if (c.cancelled())
     return std::nullopt;

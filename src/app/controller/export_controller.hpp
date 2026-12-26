@@ -332,7 +332,8 @@ public:
     ExportInMemory mem;
     mem.original = e.chain.original;
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
-                                  e.adjust.expand(), e.adjust.crop()};
+                                  e.adjust.expand(), e.adjust.crop(),
+                                  e.adjust.spots()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
     if (e.chain.pv2) { // a RAW: the worker renders the linear picture with these settings first
       mem.pv2 = e.chain.pv2;

@@ -73,6 +73,7 @@
 #include "app/canvas/tools/mask_tool.hpp"          // MaskTool
 #include "app/canvas/tools/wb_picker_tool.hpp"     // WbPickerTool
 #include "app/canvas/tools/point_picker_tool.hpp"  // PointPickerTool
+#include "app/canvas/tools/clone_tool.hpp"         // CloneTool, CloneController
 #include "app/constants/activity.hpp"              // kAdjustActivity, kCropActivity, kCurveActivity, kMasksActivity
 #include "app/controller/editor_controller.hpp"
 #include "app/controller/crop_controller.hpp"
@@ -121,6 +122,8 @@ struct Controller {
   MaskTool maskTool;
   CurveTargetTool curveTool;
   PointPickerTool pointTool;
+  CloneController clone;
+  CloneTool cloneTool;
 
   // The library asks the editor to adopt a picture that needs no decode (a
   // virtual copy of the open one) and to save the open picture's edits before a
@@ -143,12 +146,15 @@ struct Controller {
         wbTool(picker),
         maskTool(state, mask),
         curveTool(look),
-        pointTool(picker) {
+        pointTool(picker),
+        clone(state, ui),
+        cloneTool(clone) {
     ui.registerTool(kCropActivity, cropTool);
     ui.registerTool(kAdjustActivity, wbTool); // engaged only while the picker is armed
     ui.registerTool(kMasksActivity, maskTool);
     ui.registerTool(kCurveActivity, curveTool); // engaged only while armed
     ui.registerTool(kColorMixActivity, pointTool); // engaged only while armed
+    ui.registerTool(kCloneActivity, cloneTool);
     library.setAdoptHandler([this](DecodeWorker::Result &&r) {
       editor.adoptDecoded(std::move(r));
     });
