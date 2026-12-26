@@ -65,6 +65,8 @@ inline View buildClonePane(App &app) {
                                  0.0f, 100.0f, 0.01f, 1));
   pane.addChild(buildCloneSlider(app, "Opacity", &CloneSpot::opacity, &CloneUi::opacity,
                                  0.0f, 100.0f, 0.01f, 2));
+  pane.addChild(sidebarButton("Find Another Source",
+                              [&app] { app.controller.clone.findAnotherSource(); }));
   pane.addChild(sidebarButton("Deselect", [&app] { app.controller.clone.deselect(); }));
   pane.addChild(sidebarButton("Delete Spot", [&app] { app.controller.clone.deleteSelected(); }));
   pane.addChild(sidebarButton("Delete All Spots", [&app] { app.controller.clone.deleteAll(); }));

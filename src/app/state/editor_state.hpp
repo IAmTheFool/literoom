@@ -171,6 +171,7 @@ struct CloneUi {
   enum class Mode { Idle, New, MoveSpot, MoveSource };
   Mode mode = Mode::Idle;
   int index = -1;    // the spot being moved (-1: a new one)
+  bool draggedSource = false; // a new spot whose source was dragged out by hand
   int selected = -1; // read it through EditorState::cloneSelected()
   CloneSpot draft;
   float grabX = 0.0f, grabY = 0.0f; // where on the circle it was grabbed

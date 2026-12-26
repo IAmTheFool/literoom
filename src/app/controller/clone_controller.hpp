@@ -1,6 +1,6 @@
 // app/controller/clone_controller.hpp: the Clone pane's gestures and sliders
 //
-//   press on empty picture   a new spot; drag to choose its source (a plain click picks one)
+//   press on empty picture   a new spot; drag to choose its source (a plain click searches for one)
 //   press on a circle        move that spot, or its source
 // The picture is rebuilt once, when the button or slider is released.
 #pragma once
@@ -70,6 +70,7 @@ public:
     }
     u.mode = CloneUi::Mode::New;
     u.index = -1;
+    u.draggedSource = false;
     u.draft = CloneSpot{x, y, x, y, u.radius, u.feather, u.opacity};
     u.draft.heal = u.heal;
     placeSource(u.draft);
@@ -87,6 +88,7 @@ public:
         return; // still a click
       u.draft.sx = x;
       u.draft.sy = y;
+      u.draggedSource = true;
     } else if (u.mode == CloneUi::Mode::MoveSpot) {
       u.draft.x = std::clamp(x - u.grabX, 0.0f, 1.0f);
       u.draft.y = std::clamp(y - u.grabY, 0.0f, 1.0f);
@@ -101,6 +103,9 @@ public:
     EditorState &e = state_.editor;
     if (e.clone.mode == CloneUi::Mode::Idle)
       return;
+    // A plain click: look for the best source (the one beside it stays if none fits).
+    if (e.clone.mode == CloneUi::Mode::New && !e.clone.draggedSource && e.chain.original)
+      findCloneSource(*e.chain.original, e.clone.draft, e.adjust.spots());
     const CloneList list = shownSpots();
     if (e.clone.index < 0)
       e.clone.selected = static_cast<int>(list.size()) - 1;
@@ -156,6 +161,24 @@ public:
     rebuild();
   }
 
+  // Another source for the selected spot.
+  void findAnotherSource() {
+    EditorState &e = state_.editor;
+    const int i = e.cloneSelected();
+    if (i < 0 || !e.chain.original) {
+      ui_.setStatus("Select a spot first", true);
+      return;
+    }
+    CloneList list = e.adjust.spots();
+    CloneList others = list;
+    others.erase(others.begin() + i);
+    if (!findCloneSource(*e.chain.original, list[static_cast<size_t>(i)], others, true)) {
+      ui_.setStatus("No other source fits for this spot", true);
+      return;
+    }
+    commit(list, -1);
+    rebuild();
+  }
   void deselect() {
     state_.editor.clone.selected = -1;
     state_.editor.invalidate();

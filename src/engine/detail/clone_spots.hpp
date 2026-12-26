@@ -213,3 +213,114 @@ inline std::shared_ptr<Image16> applyCloneSpots(const std::shared_ptr<Image16> &
   }
   return out;
 }
+
+// ---- choosing a source ----
+
+namespace clone_detail
+{
+  // How badly copying from (dx, dy) pixels away would suit the spot at (cx, cy) with radius R
+  // (lower is better). Negative: not usable (the source would leave the picture).
+  inline double sourceScore(const Image16 &img, float cx, float cy, float R, float dx, float dy,
+                            bool heal)
+  {
+    const int W = img.width, H = img.height;
+    if (cx + dx - R < 0 || cy + dy - R < 0 || cx + dx + R > W || cy + dy + R > H)
+      return -1.0;
+    auto at = [&](float x, float y) -> const uint16_t *
+    {
+      if (!(x >= 0 && y >= 0 && x < W && y < H))
+        return nullptr;
+      const uint16_t *p =
+          img.pixels.data() + (static_cast<size_t>(y) * W + static_cast<size_t>(x)) * 4;
+      return p[3] == 0 ? nullptr : p;
+    };
+    constexpr float kTwoPi = 6.28318530717959f;
+    // The ring around the target against the ring around the source.
+    double sum[3] = {}, sq[3] = {}, srcSum[3] = {}, srcSq[3] = {};
+    int n = 0;
+    for (float ring : {1.1f, 1.4f})
+      for (int i = 0; i < 32; ++i)
+      {
+        const float a = kTwoPi * i / 32.0f;
+        const float x = cx + ring * R * std::cos(a), y = cy + ring * R * std::sin(a);
+        const uint16_t *t = at(x, y), *s = at(x + dx, y + dy);
+        if (!t || !s)
+          continue;
+        for (int c = 0; c < 3; ++c)
+        {
+          const double v = s[c] / 65535.0, d = v - t[c] / 65535.0;
+          sum[c] += d;
+          sq[c] += d * d;
+          srcSum[c] += v;
+          srcSq[c] += v * v;
+        }
+        ++n;
+      }
+    if (n < 8)
+      return -1.0;
+    double score = 0.0;
+    for (int c = 0; c < 3; ++c) // heal corrects a constant difference, so only the rest counts
+      score += heal ? sq[c] / n - (sum[c] / n) * (sum[c] / n) : sq[c] / n;
+    // The inside of the source must look like its own surroundings (no other blemish there).
+    for (float ring : {0.0f, 0.35f, 0.7f})
+      for (int i = 0; i < (ring == 0.0f ? 1 : 12); ++i)
+      {
+        const float a = kTwoPi * i / 12.0f;
+        const uint16_t *s = at(cx + dx + ring * R * std::cos(a), cy + dy + ring * R * std::sin(a));
+        if (!s)
+          return -1.0;
+        for (int c = 0; c < 3; ++c)
+        {
+          const double mean = srcSum[c] / n;
+          const double var = std::max(0.0, srcSq[c] / n - mean * mean);
+          const double off = s[c] / 65535.0 - mean;
+          score += std::max(0.0, off * off - 4.0 * var) / 25.0; // only clear outliers
+        }
+      }
+    return score;
+  }
+} // namespace clone_detail
+
+// Sets spot.sx / sy to the nearby area that matches the spot's surroundings best, keeping away
+// from the targets of `others` (they are what is being removed). `skipCurrent`: find a different
+// one than spot.sx / sy. False (spot untouched): no candidate fits inside the picture.
+inline bool findCloneSource(const Image16 &img, CloneSpot &spot, const CloneList &others,
+                            bool skipCurrent = false)
+{
+  const int W = img.width, H = img.height;
+  if (W <= 0 || H <= 0)
+    return false;
+  const float shortSide = static_cast<float>(std::min(W, H));
+  const float R = std::max(1.0f, spot.radius * shortSide);
+  const float cx = spot.x * W, cy = spot.y * H;
+  double best = -1.0;
+  float bestDx = 0.0f, bestDy = 0.0f;
+  for (float dist : {2.2f, 2.8f, 3.6f, 4.6f, 6.0f, 8.0f})
+    for (int i = 0; i < 32; ++i)
+    {
+      const float a = 6.28318530717959f * i / 32.0f;
+      const float dx = std::round(dist * R * std::cos(a)), dy = std::round(dist * R * std::sin(a));
+      if (skipCurrent && std::hypot(cx + dx - spot.sx * W, cy + dy - spot.sy * H) < 1.5f * R)
+        continue;
+      const bool onBlemish = std::any_of(others.begin(), others.end(), [&](const CloneSpot &o)
+                                         { return std::hypot(cx + dx - o.x * W, cy + dy - o.y * H) <
+                                                  R + o.radius * shortSide; });
+      if (onBlemish)
+        continue;
+      double score = clone_detail::sourceScore(img, cx, cy, R, dx, dy, spot.heal);
+      if (score < 0.0)
+        continue;
+      score += 2e-6 * dist; // among equals, the nearest
+      if (best < 0.0 || score < best)
+      {
+        best = score;
+        bestDx = dx;
+        bestDy = dy;
+      }
+    }
+  if (best < 0.0)
+    return false;
+  spot.sx = (cx + bestDx) / W;
+  spot.sy = (cy + bestDy) / H;
+  return true;
+}

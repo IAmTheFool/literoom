@@ -78,3 +78,35 @@ TEST_CASE("clone_spots: heal takes the source's detail and the target's tone", "
   REQUIRE(sidecarEditsFromJson(sidecarEditsToJson(e), 100, 100, &back));
   CHECK(back.spots == e.spots);
 }
+
+TEST_CASE("clone_spots: the automatic source matches and avoids other blemishes", "[clone_spots]")
+{
+  // Left half 20000, right half 40000. The spot is just left of the edge.
+  auto img = std::make_shared<Image16>(200, 200);
+  for (int y = 0; y < 200; ++y)
+    for (int x = 0; x < 200; ++x)
+      for (int c = 0; c < 4; ++c)
+        img->pixels[(static_cast<size_t>(y) * 200 + x) * 4 + c] =
+            c == 3 ? 65535 : (x < 100 ? 20000 : 40000);
+  CloneSpot s;
+  s.x = 0.4f;
+  s.y = 0.5f;
+  s.radius = 0.04f;
+  REQUIRE(findCloneSource(*img, s, {}));
+  CHECK(s.sx * 200 + 8 <= 100); // wholly on the same side
+  CHECK(std::hypot((s.sx - s.x) * 200, (s.sy - s.y) * 200) >= 16.0f);
+
+  // Another spot sits on the first choice: it is not copied from.
+  CloneSpot other = s;
+  other.x = s.sx;
+  other.y = s.sy;
+  CloneSpot again = s;
+  REQUIRE(findCloneSource(*img, again, {other}));
+  CHECK(std::hypot((again.sx - other.x) * 200, (again.sy - other.y) * 200) >= 16.0f);
+
+  // Too big to fit anywhere: untouched.
+  CloneSpot huge = s;
+  huge.radius = 0.25f;
+  CHECK(!findCloneSource(*img, huge, {}));
+  CHECK(huge == CloneSpot{s.x, s.y, s.sx, s.sy, 0.25f});
+}
