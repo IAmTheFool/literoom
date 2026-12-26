@@ -71,6 +71,7 @@ public:
     u.mode = CloneUi::Mode::New;
     u.index = -1;
     u.draft = CloneSpot{x, y, x, y, u.radius, u.feather, u.opacity};
+    u.draft.heal = u.heal;
     placeSource(u.draft);
     e.invalidate();
   }
@@ -131,6 +132,24 @@ public:
     const EditorState &e = state_.editor;
     const int i = e.cloneSelected();
     return i < 0 ? e.clone.*next : e.adjust.spots()[static_cast<size_t>(i)].*field;
+  }
+  // Clone or heal: for the selected spot, and for the ones placed from now on.
+  bool healing() const {
+    const EditorState &e = state_.editor;
+    const int i = e.cloneSelected();
+    return i < 0 ? e.clone.heal : e.adjust.spots()[static_cast<size_t>(i)].heal;
+  }
+  void setHealing(bool heal) {
+    EditorState &e = state_.editor;
+    e.clone.heal = heal;
+    const int i = e.cloneSelected();
+    if (i >= 0) {
+      CloneList list = e.adjust.spots();
+      list[static_cast<size_t>(i)].heal = heal;
+      commit(list, -1);
+      rebuild();
+    }
+    e.invalidate();
   }
   void endEdit() {
     state_.editor.adjust.endSpotEdit();

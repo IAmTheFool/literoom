@@ -57,3 +57,24 @@ TEST_CASE("clone_spots: saved, undone and exported", "[clone_spots]")
   const auto src = export_render_detail::buildSource(dotPicture(), g, nullptr, 0);
   CHECK(src->pixels[(static_cast<size_t>(50) * 100 + 25) * 4] == 20000);
 }
+
+TEST_CASE("clone_spots: heal takes the source's detail and the target's tone", "[clone_spots]")
+{
+  // The right half is brighter than the left, where the dot is.
+  const auto img = dotPicture();
+  for (int y = 0; y < 100; ++y)
+    for (int x = 50; x < 100; ++x)
+      for (int c = 0; c < 3; ++c)
+        img->pixels[(static_cast<size_t>(y) * 100 + x) * 4 + c] = 40000;
+  const size_t dot = (static_cast<size_t>(50) * 100 + 25) * 4;
+  CHECK(applyCloneSpots(img, {kCoverDot})->pixels[dot] == 40000);
+  CloneSpot heal = kCoverDot;
+  heal.heal = true;
+  const auto out = applyCloneSpots(img, {heal});
+  CHECK(std::abs(static_cast<int>(out->pixels[dot]) - 20000) < 100);
+
+  SidecarEdits e, back;
+  e.spots = {heal};
+  REQUIRE(sidecarEditsFromJson(sidecarEditsToJson(e), 100, 100, &back));
+  CHECK(back.spots == e.spots);
+}

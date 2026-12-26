@@ -51,6 +51,13 @@ inline View buildClonePane(App &app) {
   hint.style.width = Size::full();
   pane.addChild(std::move(hint));
 
+  pane.addChild(sidebarButton(
+      "Heal", [&app] { app.controller.clone.setHealing(true); },
+      [&app] { return app.controller.clone.healing(); }));
+  pane.addChild(sidebarButton(
+      "Clone", [&app] { app.controller.clone.setHealing(false); },
+      [&app] { return !app.controller.clone.healing(); }));
+
   // Size is in thousandths of the shorter side; the others are percentages.
   pane.addChild(buildCloneSlider(app, "Size", &CloneSpot::radius, &CloneUi::radius,
                                  3.0f, 250.0f, 0.001f, 0));

@@ -175,6 +175,7 @@ struct CloneUi {
   CloneSpot draft;
   float grabX = 0.0f, grabY = 0.0f; // where on the circle it was grabbed
   float radius = kCloneDefaultRadius, feather = 0.5f, opacity = 1.0f;
+  bool heal = true; // what a new spot does
 };
 
 struct EditorState {

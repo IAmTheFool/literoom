@@ -337,6 +337,8 @@ inline mj::Json sidecarSpotsToJson(const CloneList &list)
     j.set("radius", mj::Json::num(s.radius));
     j.set("feather", mj::Json::num(s.feather));
     j.set("opacity", mj::Json::num(s.opacity));
+    if (s.heal)
+      j.set("heal", mj::Json::flag(true));
     a.push(std::move(j));
   }
   return a;
@@ -360,6 +362,7 @@ inline CloneList sidecarSpotsFromJson(const mj::Json *j)
     s.radius = sidecarNum(o, "radius", kCloneDefaultRadius, kCloneMinRadius, kCloneMaxRadius);
     s.feather = sidecarNum(o, "feather", 0.5f, 0.0f, 1.0f);
     s.opacity = sidecarNum(o, "opacity", 1.0f, 0.0f, 1.0f);
+    s.heal = sidecarFlag(o, "heal", false);
     out.push_back(s);
   }
   return out;
