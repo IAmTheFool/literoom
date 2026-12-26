@@ -52,7 +52,8 @@ struct GeometryBundle {
   CloneList spotsFor; // the clone spots `oriented` has
   std::shared_ptr<Image16> lensed; // the original with the lens correction
   LensFix lensFor;
-  std::shared_ptr<Pv2Source> pv2; // a RAW: its corrected source (else null)
+  std::shared_ptr<Pv2Source> pv2; // a RAW: its corrected and framed source (else null)
+  std::shared_ptr<Pv2Source> pv2Retouched; // ...corrected only
   RawRetouch rawRetouch;
 };
 struct GeometryResult {
@@ -125,8 +126,11 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   std::shared_ptr<const Image16> shown = b.source;
   if (job.pv2Raw) {
     b.rawRetouch = std::move(job.rawRetouch);
-    b.pv2 = retouchPv2(job.pv2Raw, job.lens, job.spots, &b.rawRetouch);
+    b.pv2Retouched = retouchPv2(job.pv2Raw, job.lens, job.spots, &b.rawRetouch);
     if (c.cancelled())
+      return std::nullopt;
+    b.pv2 = framePv2(b.pv2Retouched, job.orient, job.angle, job.expand, job.crop, c.latest, c.gen);
+    if (!b.pv2 || c.cancelled())
       return std::nullopt;
     shown = b.pv2->render(false, job.pv2Params);
   }

@@ -1,10 +1,13 @@
-// retouch_raw.hpp - lens correction and clone / heal for a RAW, on its linear picture, so
-// that tone and white balance (PV2) act on the corrected data. Used by screen and export.
+// retouch_raw.hpp - lens correction, clone / heal and geometry (rotate, flip, straighten,
+// crop) for a RAW, on its linear picture, so that tone and white balance (PV2) act on the
+// result. Used by screen and export.
 #pragma once
 #include <cmath>
 #include <memory>
 
+#include "engine/core/geometry.hpp"
 #include "engine/core/image_half.hpp"
+#include "engine/core/raster_ops.hpp" // orientImage, rotateArbitrary, cropImage
 #include "engine/core/retouch_pixels.hpp"
 #include "engine/detail/clone_spots.hpp"
 #include "engine/detail/lens_fix.hpp"
@@ -59,6 +62,33 @@ inline std::shared_ptr<Pv2Source> retouchPv2(const std::shared_ptr<Pv2Source> &r
     *cache = RawRetouch{lensed, lens};
   auto out = std::make_shared<Pv2Source>(*raw);
   out->full = applyCloneSpots(lensed, spots);
+  out->preview = makeHalfPreview(*out->full);
+  return out;
+}
+
+// orient -> straighten -> crop, the same order and functions as every other picture, on the
+// linear pixels. `src` itself when there is nothing to do. Null = superseded (see
+// rotateArbitrary's `latest` / `gen`).
+inline std::shared_ptr<Pv2Source> framePv2(const std::shared_ptr<Pv2Source> &src,
+                                           const Orient &orient, float angle, bool expand,
+                                           const CropRect &crop,
+                                           const std::atomic<uint64_t> *latest = nullptr,
+                                           uint64_t gen = 0)
+{
+  if (!src || !src->full || (orient.identity() && angle == 0.0f && crop.empty()))
+    return src;
+  // As in retouchPv2: the stages take a mutable pointer but never write through it.
+  std::shared_ptr<ImageHalf> img = orientImage(std::const_pointer_cast<ImageHalf>(src->full), orient);
+  if (angle != 0.0f)
+  {
+    img = rotateArbitrary(*img, angle, expand, latest, gen);
+    if (!img)
+      return nullptr;
+  }
+  if (!crop.empty())
+    img = cropImage(*img, crop);
+  auto out = std::make_shared<Pv2Source>(*src);
+  out->full = std::move(img);
   out->preview = makeHalfPreview(*out->full);
   return out;
 }

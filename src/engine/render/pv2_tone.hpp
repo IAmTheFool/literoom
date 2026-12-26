@@ -229,7 +229,11 @@ namespace pv2
         toDisplay(f, row[i], row[i + 1], row[i + 2], o);
         for (int k = 0; k < 3; ++k)
           dst.pixels[at + i + k] = curve[static_cast<size_t>(std::clamp(o[k], 0.0f, 1.0f) * 65535.0f + 0.5f)];
-        dst.pixels[at + i + 3] = 65535;
+        // Alpha passes through: the empty corners of an expanded straighten stay transparent.
+        const float a = std::clamp(row[i + 3], 0.0f, 1.0f);
+        if (a <= 0.0f)
+          dst.pixels[at + i] = dst.pixels[at + i + 1] = dst.pixels[at + i + 2] = 0;
+        dst.pixels[at + i + 3] = static_cast<uint16_t>(a * 65535.0f + 0.5f);
       }
     }
   }

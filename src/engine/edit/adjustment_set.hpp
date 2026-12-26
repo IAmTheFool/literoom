@@ -63,8 +63,7 @@ public:
   const AdjValues &values() const { return cur_.values; }
 
   // A RAW picture (see engine/render/pv2_adjust.hpp): PV2 applies Exposure, Contrast, Highlights, Shadows,
-  // Whites, Blacks, Temperature and Tint, so the PV1 passes must see them as zero; and crop, rotate and
-  // straighten are not available yet (they would have to run on the linear picture).
+  // Whites, Blacks, Temperature and Tint, so the PV1 passes must see them as zero.
   void setPv2(bool on) { pv2_ = on; }
   bool pv2() const { return pv2_; }
   // The values the PV1 passes use: all of them, except what PV2 owns when this is a RAW.
@@ -105,7 +104,7 @@ public:
   // removes the crop). Always its own undo step.
   void setCrop(const CropRect &c)
   {
-    if (pv2_ || c == cur_.crop)
+    if (c == cur_.crop)
       return;
     cur_.crop = c;
     appendStep();
@@ -118,7 +117,7 @@ public:
   // undo step.
   void setGeometry(const Orient &o, float angle, const CropRect &c)
   {
-    if (pv2_ || o == cur_.orient && angle == cur_.angle && c == cur_.crop)
+    if (o == cur_.orient && angle == cur_.angle && c == cur_.crop)
       return;
     cur_.orient = o;
     cur_.angle = angle;
@@ -132,7 +131,7 @@ public:
   // undo step. false for a discrete action (a nudge button, reset).
   void setAngle(float deg, bool coalesce)
   {
-    if (pv2_ || deg == cur_.angle)
+    if (deg == cur_.angle)
       return;
     cur_.angle = deg;
     cur_.crop = CropRect{};

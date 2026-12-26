@@ -31,7 +31,8 @@ struct ChainState {
   // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
   // A RAW picture's linear pixels (null for every other file). Every stage below is then the NEUTRAL
   // development of it; the render starts from `pv2` with the current settings (pv2_adjust.hpp).
-  std::shared_ptr<Pv2Source> pv2;    // ...with lens correction and clone spots applied
+  std::shared_ptr<Pv2Source> pv2;    // ...framed like `source`: what renders start from
+  std::shared_ptr<Pv2Source> pv2Retouched; // ...lens correction and clone spots only
   std::shared_ptr<Pv2Source> pv2Raw; // ...as decoded
   RawRetouch rawRetouch;
   std::shared_ptr<Image16> original; // untouched decoded pixels; null

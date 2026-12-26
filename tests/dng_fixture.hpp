@@ -9,7 +9,8 @@
 namespace raw_test {
 // A 64x48 RGGB mosaic DNG, every R/G/B site holding one value each. Black 512, white 16383.
 inline void writeDng(const std::filesystem::path &path, uint16_t r, uint16_t g, uint16_t b,
-                     int orientation = 1, uint32_t W = 64, uint32_t H = 48) {
+                     int orientation = 1, uint32_t W = 64, uint32_t H = 48,
+                     bool darkCorner = false) { // the top-left quarter at a quarter of the light
   struct Tag { uint16_t id, type; uint32_t count; std::vector<uint8_t> data; };
   const auto le = [](std::vector<uint8_t> &v, uint32_t x, int n) {
     for (int i = 0; i < n; ++i)
@@ -57,8 +58,12 @@ inline void writeDng(const std::filesystem::path &path, uint16_t r, uint16_t g, 
   le(head, 0, 4);
   head.insert(head.end(), extra.begin(), extra.end());
   for (uint32_t y = 0; y < H; ++y)
-    for (uint32_t x = 0; x < W; ++x)
-      le(head, (y & 1) == 0 ? ((x & 1) == 0 ? r : g) : ((x & 1) == 0 ? g : b), 2);
+    for (uint32_t x = 0; x < W; ++x) {
+      uint32_t v = (y & 1) == 0 ? ((x & 1) == 0 ? r : g) : ((x & 1) == 0 ? g : b);
+      if (darkCorner && x < W / 2 && y < H / 2)
+        v = 512 + (v - 512) / 4;
+      le(head, v, 2);
+    }
   std::ofstream(path, std::ios::binary)
       .write(reinterpret_cast<const char *>(head.data()), static_cast<std::streamsize>(head.size()));
 }

@@ -99,6 +99,7 @@ public:
 
     e.chain.original = std::move(r.image); // Image16, whatever the file was
     e.chain.pv2 = std::move(r.pv2);        // a RAW: the linear picture behind it
+    e.chain.pv2Retouched = e.chain.pv2;
     e.chain.pv2Raw = e.chain.pv2;
     e.chain.rawRetouch = RawRetouch{};
     e.imagePath = std::move(r.path);

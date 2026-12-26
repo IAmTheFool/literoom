@@ -203,7 +203,15 @@ public:
       return;
     const float a = e.adjust.angle();
     const bool ex = e.adjust.expand();
-    auto turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
+    std::shared_ptr<const Image16> turned;
+    if (e.chain.pv2Retouched) { // a RAW: turn the small linear picture, then develop it
+      auto reduced = std::make_shared<Pv2Source>(*e.chain.pv2Retouched);
+      if (reduced->preview)
+        reduced->full = reduced->preview;
+      turned = framePv2(reduced, e.adjust.orient(), a, ex, CropRect{})->render(false, pv2Params());
+    } else {
+      turned = rotateArbitrary(*e.chain.orientedPreview, a, ex);
+    }
     DisplayRender r = renderAdjustedEx(e.adjust, *turned, lutTable(), displayOutput(e), lutSpaceOf(e));
     e.chain.setPreview(std::move(r.display), std::move(r.analysis));
     markHistogramStale();
@@ -281,8 +289,8 @@ public:
       e.chain.orientedFor = orient;
       e.chain.orientedPreview = makePreviewBase(*e.chain.oriented);
       if (e.chain.pv2Raw) // the RAW on screen gets the same correction and spots
-        e.chain.pv2 = retouchPv2(e.chain.pv2Raw, e.chain.lensFor, e.chain.spotsFor,
-                                 &e.chain.rawRetouch);
+        e.chain.pv2Retouched = retouchPv2(e.chain.pv2Raw, e.chain.lensFor, e.chain.spotsFor,
+                                          &e.chain.rawRetouch);
     }
     if (rotateChanged) {
       e.chain.rotated = angle == 0.0f ? e.chain.oriented
@@ -293,6 +301,8 @@ public:
     e.chain.sourceCrop = crop;
     e.chain.source = crop.empty() ? e.chain.rotated : cropImage(*e.chain.rotated, crop);
     e.chain.previewBase = makePreviewBase(*e.chain.source);
+    if (e.chain.pv2Raw) // ...and the same geometry as `source`
+      e.chain.pv2 = framePv2(e.chain.pv2Retouched, orient, angle, expand, crop);
     e.chain.dropPreview();
     crop_.resetSelection();
   }
@@ -360,6 +370,7 @@ private:
     e.chain.lensFor = b.lensFor;
     if (b.pv2) {
       e.chain.pv2 = std::move(b.pv2);
+      e.chain.pv2Retouched = std::move(b.pv2Retouched);
       e.chain.rawRetouch = std::move(b.rawRetouch);
     }
     e.chain.orientedPreview = std::move(b.orientedPreview);

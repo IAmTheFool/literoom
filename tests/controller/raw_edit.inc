@@ -147,16 +147,159 @@ TEST_CASE("raw edit: on a large RAW a drag runs on the PV2 preview and ends with
   CHECK(ed(r).chain.previewImage == nullptr);
 }
 
-TEST_CASE("raw edit: crop and rotate are refused, Auto Tone and the picker say so", "[raw]")
+// Green of the shown picture at a fraction of its width and height.
+int greenAt(HeadlessApp &r, float fx, float fy)
+{
+  const CanvasImage &img = *ed(r).chain.image;
+  const int x = static_cast<int>(fx * img.width), y = static_cast<int>(fy * img.height);
+  return img.pixels[(static_cast<size_t>(y) * img.width + x) * 4 + 1];
+}
+
+// A RAW whose top-left quarter is darker, so a turn or a crop shows where things went.
+void openCorner(HeadlessApp &r, raw_test::Temp &f, uint32_t W = 64, uint32_t H = 48)
+{
+  raw_test::writeDng(f.path, 4480, 8448, 6860, 1, W, H, true);
+  REQUIRE(r.openNow(f.str()));
+  REQUIRE(r.settle());
+}
+
+TEST_CASE("raw edit: rotate and flip turn the developed picture, edits and all", "[raw]")
 {
   HeadlessApp r;
-  raw_test::Temp f("literoom_ctl_geo.dng");
+  raw_test::Temp f("literoom_ctl_rot.dng");
+  openCorner(r, f);
+  set(r, AdjId::Exposure, -20.0f);
+  const int dark = greenAt(r, 0.25f, 0.25f), light = greenAt(r, 0.75f, 0.75f);
+  REQUIRE(dark < light - 30);
+
+  r.ctl().editor.applyGeoOp(GeoOp::RotateCW);
+  REQUIRE(r.settle());
+  CHECK(ed(r).chain.image->width == 48);
+  CHECK(ed(r).chain.image->height == 64);
+  CHECK(greenAt(r, 0.75f, 0.25f) == dark); // top-left went to top-right
+  CHECK(greenAt(r, 0.25f, 0.25f) == light);
+
+  r.ctl().editor.applyGeoOp(GeoOp::FlipH);
+  REQUIRE(r.settle());
+  CHECK(greenAt(r, 0.25f, 0.25f) == dark);
+
+  set(r, AdjId::Exposure, 0.0f); // a later slider move keeps the geometry
+  CHECK(ed(r).chain.image->width == 48);
+  CHECK(greenAt(r, 0.25f, 0.25f) > dark);
+}
+
+TEST_CASE("raw edit: crop applies, can be removed, and survives sliders and reopening", "[raw]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_crop.dng");
+  openCorner(r, f);
+  const int dark = greenAt(r, 0.25f, 0.25f);
+  r.state().editor.adjust.setCrop(CropRect{0, 0, 20, 16}); // inside the dark quarter
+  r.ctl().editor.adjustChanged();
+  REQUIRE(r.settle());
+  CHECK(ed(r).chain.image->width == 20);
+  CHECK(ed(r).chain.image->height == 16);
+  CHECK(greenAt(r, 0.75f, 0.75f) == dark);
+  set(r, AdjId::Exposure, 20.0f);
+  CHECK(ed(r).chain.image->width == 20);
+  CHECK(greenAt(r, 0.5f, 0.5f) > dark);
+  r.ctl().sidecar.flush();
+
+  REQUIRE(r.openNow(r.placePng("zz_other.png", 24, 24)));
+  REQUIRE(r.openNow(f.str()));
+  REQUIRE(r.settle());
+  CHECK(ed(r).chain.image->width == 20);
+  CHECK(ed(r).chain.image->height == 16);
+
+  r.ctl().editor.removeCrop();
+  REQUIRE(r.settle());
+  CHECK(ed(r).chain.image->width == 64);
+}
+
+TEST_CASE("raw edit: an expanded straighten keeps transparent corners", "[raw]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_expand.dng");
+  openCorner(r, f);
+  r.ctl().editor.setCornerMode(true);
+  r.ctl().editor.setAngleDiscrete(10.0f);
+  REQUIRE(r.settle());
+  const CanvasImage &img = *ed(r).chain.image;
+  CHECK(img.width > 64);
+  CHECK(img.pixels[3] == 0);
+  CHECK(img.pixels[(static_cast<size_t>(img.height / 2) * img.width + img.width / 2) * 4 + 3] == 255);
+}
+
+TEST_CASE("raw edit: the export has the screen's geometry", "[raw][threaded]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_geoexp.dng");
+  openCorner(r, f);
+  r.ctl().editor.applyGeoOp(GeoOp::RotateCW);
+  REQUIRE(r.settle());
+  r.ctl().editor.setAngleDiscrete(7.0f);
+  REQUIRE(r.settle());
+  r.state().editor.adjust.setCrop(CropRect{4, 6, 30, 40});
+  r.ctl().editor.adjustChanged();
+  REQUIRE(r.settle());
+  r.ctl().sidecar.flush();
+
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "literoom_ctl_geoexp_out";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  ExportSettings s;
+  s.format = ExportFormat::Png;
+  s.folder = dir.string();
+  std::set<std::string> used;
+  const ExportOutcome o = exportPicture(f.str(), s, used);
+  INFO(o.error);
+  REQUIRE(o.ok);
+  const auto back = image_source::openUpright(o.outFile, exifOrientationOf(o.outFile));
+  REQUIRE(back);
+  const CanvasImage &img = *ed(r).chain.image;
+  REQUIRE(back->image->width == img.width);
+  REQUIRE(back->image->height == img.height);
+  int worst = 0;
+  for (size_t i = 0; i < img.pixels.size(); ++i)
+    worst = std::max(worst, std::abs(int(narrow16(back->image->pixels[i])) - int(img.pixels[i])));
+  CHECK(worst <= 1);
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("raw edit: a large RAW rebuilds its geometry on the worker, and an angle drag keeps the edits",
+          "[raw][threaded]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_biggeo.dng");
+  openCorner(r, f, 1700, 400);
+  set(r, AdjId::Exposure, -20.0f);
+  const int light = greenAt(r, 0.75f, 0.75f);
+  r.ctl().editor.applyGeoOp(GeoOp::RotateCW);
+  REQUIRE(r.settle());
+  CHECK(ed(r).chain.image->width == 400);
+  CHECK(ed(r).chain.image->height == 1700);
+  CHECK(greenAt(r, 0.25f, 0.75f) == light);
+  REQUIRE(ed(r).chain.pv2->preview);
+  CHECK(ed(r).chain.pv2->preview->height == ed(r).chain.previewBase->height);
+
+  r.ctl().editor.setAngleFromSlider(3.0f);
+  r.ctl().editor.sliderMoved(true, true); // thumb down on the angle
+  pumpFrame(r.app);
+  REQUIRE(ed(r).chain.previewImage != nullptr);
+  const CanvasImage &p = *ed(r).chain.previewImage;
+  const int pg = p.pixels[(static_cast<size_t>(p.height * 3 / 4) * p.width + p.width / 4) * 4 + 1];
+  CHECK(std::abs(pg - light) <= 3); // developed with the current Exposure, not neutral
+
+  r.ctl().chain.endDrag();
+  REQUIRE(r.settle());
+  CHECK(std::abs(greenAt(r, 0.25f, 0.75f) - light) <= 3);
+}
+
+TEST_CASE("raw edit: Auto Tone says it is not available", "[raw]")
+{
+  HeadlessApp r;
+  raw_test::Temp f("literoom_ctl_auto.dng");
   openGray(r, f);
-  const CropRect c{4, 4, 20, 20};
-  r.state().editor.adjust.setCrop(c);
-  CHECK(r.state().editor.adjust.crop().empty());
-  r.state().editor.adjust.setAngle(10.0f, false);
-  CHECK(r.state().editor.adjust.angle() == 0.0f);
   r.ctl().picker.autoTone();
   CHECK(r.state().editor.adjust.get(AdjId::Exposure) == 0.0f);
 }

@@ -325,8 +325,11 @@ exportRendered(const std::string &path, ExportInMemory mem,
   if (mem.pv2) { // a RAW: develop it with the edits' PV2 settings here, on the worker
     auto source = std::make_shared<Pv2Source>(*mem.pv2);
     source = retouchPv2(source, mem.geometry.lens, mem.geometry.spots);
-    mem.geometry.lens = LensFix{}; // done on the linear data, not again on the result
-    mem.geometry.spots.clear();
+    const ExportGeometry &g = mem.geometry;
+    source = framePv2(source, g.orient, g.angle, g.expand, g.crop, latest, gen);
+    if (!source)
+      return cancel();
+    mem.geometry = ExportGeometry{}; // all done on the linear data, not again on the result
     mem.original = source->render(false, mem.pv2Params);
     mem.pv2.reset();
     if (gone())

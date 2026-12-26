@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "engine/core/geometry.hpp"
+#include "engine/core/half.hpp"
 #include "engine/core/image16.hpp"
 #include "liteui.hpp"
 
@@ -32,6 +33,20 @@ namespace raster_detail
   using Sample = typename std::decay_t<decltype(std::declval<Img &>().pixels)>::value_type;
   template <class Img>
   constexpr int kMaxSample = static_cast<int>(std::numeric_limits<Sample<Img>>::max());
+
+  // How rotateArbitrary reads and writes a sample. Integer samples are rounded and clamped to their
+  // range. Half samples (ImageHalf: linear light, may be above 1 or below 0) are stored as they come.
+  template <class S>
+  inline float sampleToFloat(S v) { return static_cast<float>(v); }
+  inline float sampleToFloat(Half v) { return toFloat(v); }
+  template <class S>
+  inline S sampleFromFloat(float v)
+  {
+    if constexpr (std::is_same_v<S, Half>)
+      return toHalf(v);
+    else
+      return static_cast<S>(std::clamp(v + 0.5f, 0.0f, static_cast<float>(std::numeric_limits<S>::max())));
+  }
 } // namespace raster_detail
 
 // Interactive-preview sizing (see EditorState::previewBase): the preview's
@@ -318,7 +333,8 @@ rotateArbitrary(const Img &src, float deg, bool expand,
                 uint64_t gen = 0)
 {
   using S = raster_detail::Sample<Img>;
-  constexpr float kMaxF = static_cast<float>(raster_detail::kMaxSample<Img>);
+  using raster_detail::sampleToFloat;
+  using raster_detail::sampleFromFloat;
   if (deg == 0.0f || !std::isfinite(deg))
     return std::make_shared<Img>(src);
   constexpr int kRotateCheckRows = 64;
@@ -372,8 +388,8 @@ rotateArbitrary(const Img &src, float deg, bool expand,
       const float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy);
       const float w01 = (1 - fx) * fy, w11 = fx * fy;
       // Alpha-weighted taps: transparent pixels contribute no color.
-      const float a00 = p00[3] * w00, a10 = p10[3] * w10;
-      const float a01 = p01[3] * w01, a11 = p11[3] * w11;
+      const float a00 = sampleToFloat(p00[3]) * w00, a10 = sampleToFloat(p10[3]) * w10;
+      const float a01 = sampleToFloat(p01[3]) * w01, a11 = sampleToFloat(p11[3]) * w11;
       const float A = a00 + a10 + a01 + a11;
       if (A <= 0.0f)
         continue;
@@ -381,10 +397,11 @@ rotateArbitrary(const Img &src, float deg, bool expand,
       for (int ch = 0; ch < 3; ++ch)
       {
         const float c =
-            (p00[ch] * a00 + p10[ch] * a10 + p01[ch] * a01 + p11[ch] * a11) / A;
-        o[ch] = static_cast<S>(std::clamp(c + 0.5f, 0.0f, kMaxF));
+            (sampleToFloat(p00[ch]) * a00 + sampleToFloat(p10[ch]) * a10 +
+             sampleToFloat(p01[ch]) * a01 + sampleToFloat(p11[ch]) * a11) / A;
+        o[ch] = sampleFromFloat<S>(c);
       }
-      o[3] = static_cast<S>(std::clamp(A * cov + 0.5f, 0.0f, kMaxF));
+      o[3] = sampleFromFloat<S>(A * cov);
     }
   }
   return out;
