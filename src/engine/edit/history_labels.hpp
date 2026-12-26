@@ -131,6 +131,8 @@ namespace history_label
       return a.grade.blending != b.grade.blending ? "Color Grading: Blending"
                                                   : "Color Grading: Balance";
     }
+    if (!(a.lens == b.lens))
+      return "Lens Correction";
     if (b.spots.size() > a.spots.size())
       return "Clone: Add Spot";
     if (b.spots.size() < a.spots.size())

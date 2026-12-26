@@ -333,10 +333,10 @@ public:
     mem.original = e.chain.original;
     mem.geometry = ExportGeometry{e.adjust.orient(), e.adjust.angle(),
                                   e.adjust.expand(), e.adjust.crop(),
-                                  e.adjust.spots()};
+                                  e.adjust.spots(), e.adjust.lens()};
     mem.params = e.adjust.buildRenderParams(lutNow.table);
     if (e.chain.pv2) { // a RAW: the worker renders the linear picture with these settings first
-      mem.pv2 = e.chain.pv2;
+      mem.pv2 = e.chain.pv2Raw; // the worker applies lens and spots itself
       mem.pv2Params = pv2ParamsFromAdj(e.adjust.values(), *e.chain.pv2);
     }
     mem.assign = e.photo.assign; // the live choice: it may not be on disk yet

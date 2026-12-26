@@ -812,20 +812,13 @@ std::string dateTaken; // "YYYY-MM-DD HH:MM:SS" (DateTimeOriginal, else DateTime
     // Reads the first EXIF APP1 only. Every read is bounds-checked, and every
     // value is range-checked, so a damaged or hostile file gives empty fields,
     // never an out-of-range read or a value the UI could not show.
-    inline bool readPhotoInfo(const uint8_t *data, size_t size, PhotoInfo *out)
+    // The same from a TIFF block: a TIFF file, or the EXIF chunk of a WebP. False if it isn't one.
+    inline bool readPhotoInfoTiff(std::vector<uint8_t> &tiffBytes, PhotoInfo *out)
     {
-        *out = PhotoInfo{};
-        if (!data || size < 4 || data[0] != 0xFF || data[1] != 0xD8)
-            return false;
-        const uint8_t *payload = nullptr;
-        size_t plen = 0;
-        if (!detail::findExifSegment(data, size, &payload, &plen))
-            return true;
-        std::vector<uint8_t> tiffBytes(payload + 6, payload + plen); // Tiff wants a mutable vector
         detail::Tiff t{tiffBytes};
         uint32_t ifd0 = 0;
         if (!detail::tiffHeader(t, &ifd0))
-            return true;
+            return false;
 
         detail::textTag(t, ifd0, 0x010F, &out->make);
         detail::textTag(t, ifd0, 0x0110, &out->model);
@@ -866,6 +859,21 @@ std::string dateTaken; // "YYYY-MM-DD HH:MM:SS" (DateTimeOriginal, else DateTime
             out->iso = static_cast<int>(iso);
         return true;
     }
+
+    inline bool readPhotoInfo(const uint8_t *data, size_t size, PhotoInfo *out)
+    {
+        *out = PhotoInfo{};
+        if (!data || size < 4 || data[0] != 0xFF || data[1] != 0xD8)
+            return false;
+        const uint8_t *payload = nullptr;
+        size_t plen = 0;
+        if (!detail::findExifSegment(data, size, &payload, &plen))
+            return true;
+        std::vector<uint8_t> tiffBytes(payload + 6, payload + plen); // Tiff wants a mutable vector
+        readPhotoInfoTiff(tiffBytes, out);
+        return true;
+    }
+
 
     // What a JPEG says about its color space in its EXIF block (the ICC profile, when there is one, is
     // read separately and wins). Cameras that shoot Adobe RGB very often write NO profile: they set

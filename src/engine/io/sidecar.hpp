@@ -24,6 +24,7 @@
 #include "engine/color/point_color.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/detail/clone_spots.hpp"
+#include "engine/detail/lens_fix.hpp"
 #include "engine/mask/mask.hpp"
 #include "engine/io/minijson.hpp"
 #include "engine/io/virtual_copy.hpp"
@@ -76,6 +77,7 @@ struct SidecarEdits
   ColorGrade grade;
   PointColorList points; // Point Color; part of the look
   CloneList spots;       // clone spots; this picture only, like the crop
+  LensFix lens;          // manual lens correction; this picture only
   MaskSet masks;
   LutRef lut; // the 3D LUT (empty = none); part of the look, with its amount in `values`
   ParamCurve parametric; // the parametric tone curve
@@ -773,6 +775,35 @@ inline mj::Json sidecarEditsToJson(const SidecarEdits &e)
     o.set("parametricCurve", sidecarParamCurveToJson(e.parametric));
   if (!e.points.empty()) // left out when empty, so older files do not change
     o.set("pointColor", sidecarPointsToJson(e.points));
+  if (!e.lens.neutral())
+  {
+    Json l = Json::object();
+    l.set("distortion", Json::num(e.lens.distortion));
+    l.set("vignetting", Json::num(e.lens.vignetting));
+    l.set("redCyan", Json::num(e.lens.redCyan));
+    l.set("blueYellow", Json::num(e.lens.blueYellow));
+    if (const LensProfile &p = e.lens.profile; p.on())
+    {
+      Json j = Json::object();
+      j.set("name", Json::str(p.name));
+      j.set("unit", Json::num(p.unit));
+      j.set("distModel", Json::num(p.dist));
+      j.set("tcaModel", Json::num(p.tca));
+      j.set("vignette", Json::flag(p.vignette));
+      auto arr = [](const float *v, size_t n)
+      {
+        Json a = Json::array();
+        for (size_t i = 0; i < n; ++i)
+          a.push(Json::num(v[i]));
+        return a;
+      };
+      j.set("dist", arr(p.d, 3));
+      j.set("tca", arr(p.t, 6));
+      j.set("vig", arr(p.v, 3));
+      l.set("profile", std::move(j));
+    }
+    o.set("lens", std::move(l));
+  }
   if (!e.spots.empty())
     o.set("clone", sidecarSpotsToJson(e.spots));
   if (!e.lut.empty())
@@ -816,6 +847,34 @@ inline bool sidecarEditsFromJson(const mj::Json &o, int origW, int origH,
   e.lut = sidecarLutFromJson(o.find("lut"));
   e.points = sidecarPointsFromJson(o.find("pointColor"));
   e.spots = sidecarSpotsFromJson(o.find("clone"));
+  if (const mj::Json *l = o.find("lens"); l && l->isObject())
+  {
+    e.lens.distortion = sidecarNum(*l, "distortion", 0.0f, -100.0f, 100.0f);
+    e.lens.vignetting = sidecarNum(*l, "vignetting", 0.0f, -100.0f, 100.0f);
+    e.lens.redCyan = sidecarNum(*l, "redCyan", 0.0f, -100.0f, 100.0f);
+    e.lens.blueYellow = sidecarNum(*l, "blueYellow", 0.0f, -100.0f, 100.0f);
+    if (const mj::Json *j = l->find("profile"); j && j->isObject())
+    {
+      LensProfile &p = e.lens.profile;
+      if (const mj::Json *n = j->find("name"); n && n->isString())
+        p.name = n->asStr();
+      p.unit = sidecarNum(*j, "unit", 0.0f, 0.0f, 1000.0f);
+      p.dist = static_cast<int>(sidecarNum(*j, "distModel", 0.0f, 0.0f, 3.0f));
+      p.tca = static_cast<int>(sidecarNum(*j, "tcaModel", 0.0f, 0.0f, 2.0f));
+      p.vignette = sidecarFlag(*j, "vignette", false);
+      auto arr = [j](const char *key, float *v, size_t n)
+      {
+        const mj::Json *a = j->find(key);
+        if (a && a->isArray() && a->items().size() == n)
+          for (size_t i = 0; i < n; ++i)
+            v[i] = sidecarClampNum(a->items()[i], -1000.0f, 1000.0f);
+      };
+      arr("dist", p.d, 3);
+      arr("tca", p.t, 6);
+      arr("vig", p.v, 3);
+    }
+    e.lens = lensSanitize(e.lens);
+  }
   e.parametric = sidecarParamCurveFromJson(o.find("parametricCurve"));
 
   if (const mj::Json *g = o.find("geometry"); g && g->isObject())

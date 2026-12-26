@@ -311,13 +311,39 @@ public:
       lastEdited_ = AdjId::Count;
   }
 
+  // ---- Lens correction ----
+  const LensFix &lens() const { return cur_.lens; }
+  void setLens(const LensFix &lens, int key) // `key` as in setSpots
+  {
+    const LensFix clean = lensSanitize(lens);
+    if (clean == cur_.lens)
+      return;
+    cur_.lens = clean;
+    if (key >= 0 && lastEdited_ == kEditLens && lastLensKey_ == key && history_.atNewest())
+    {
+      history_.replaceCurrent(capture());
+      return;
+    }
+    pushStep();
+    if (key >= 0)
+    {
+      lastEdited_ = kEditLens;
+      lastLensKey_ = key;
+    }
+  }
+  void endLensEdit()
+  {
+    if (lastEdited_ == kEditLens)
+      lastEdited_ = AdjId::Count;
+  }
+
   // ---- Clone spots ----
   const CloneList &spots() const { return cur_.spots; }
   // As setPointColors: `key` names a slider being dragged, -1 = always its own step.
   void setSpots(const CloneList &list, int key)
   {
     const CloneList clean = cloneSanitize(list);
-    if (pv2_ || clean == cur_.spots)
+    if (clean == cur_.spots)
       return;
     cur_.spots = clean;
     if (key >= 0 && lastEdited_ == kEditSpot && lastSpotKey_ == key && history_.atNewest())
@@ -522,7 +548,7 @@ public:
     if (v == cur_.values && e.crop == cur_.crop && e.orient == cur_.orient &&
         e.angle == cur_.angle && e.expand == cur_.expand && e.curves == cur_.curves &&
         e.mix == cur_.mix && e.grade == cur_.grade && e.masks == cur_.masks && lut == cur_.lut &&
-        e.parametric == cur_.parametric && e.points == cur_.points && e.spots == cur_.spots)
+        e.parametric == cur_.parametric && e.points == cur_.points && e.spots == cur_.spots && e.lens == cur_.lens)
       return false;
     cur_ = e;
     cur_.values = v;
@@ -806,6 +832,9 @@ private:
   static constexpr AdjId kEditSpot =
       static_cast<AdjId>(static_cast<int>(AdjId::Count) + 8);
 
+  static constexpr AdjId kEditLens =
+      static_cast<AdjId>(static_cast<int>(AdjId::Count) + 9);
+
   SidecarEdits cur_;                          // the live value of every edit
   UndoHistory<SidecarEdits> history_{kMaxUndoSteps};
   CurveChannel lastCurveCh_ =
@@ -816,6 +845,7 @@ private:
   int lastMaskKey_ = -1;    // control of the open mask drag
   int lastPointKey_ = -1;   // control of the open Point Color drag
   int lastSpotKey_ = -1;    // control of the open clone slider drag
+  int lastLensKey_ = -1;    // control of the open lens slider drag
   int origW_ = 0, origH_ = 0; // see setOriginalSize
   mutable uint64_t version_ = 0;
   mutable std::vector<std::string> labels_; // historyLabel() cache

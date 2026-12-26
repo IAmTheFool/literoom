@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine/core/image16.hpp"
+#include "engine/core/retouch_pixels.hpp"
 
 constexpr std::size_t kMaxCloneSpots = 64;
 constexpr float kCloneMinRadius = 0.003f, kCloneMaxRadius = 0.25f; // of the shorter side
@@ -130,14 +131,17 @@ namespace clone_detail
 
 // `src` itself when there are no spots, else a healed copy. Spots apply in order, so a later
 // one can copy what an earlier one painted.
-inline std::shared_ptr<Image16> applyCloneSpots(const std::shared_ptr<Image16> &src,
-                                                const CloneList &spots)
+template <class Img>
+inline std::shared_ptr<Img> applyCloneSpots(const std::shared_ptr<Img> &src, const CloneList &spots)
 {
+  using Px = RetouchPixels<Img>;
   if (!src || spots.empty() || src->width <= 0 || src->height <= 0)
     return src;
-  auto out = std::make_shared<Image16>(*src);
+  auto out = std::make_shared<Img>(*src);
+  if constexpr (requires { out->touch(); })
+    out->touch(); // a new picture, for anything that caches by serial
   const int W = out->width, H = out->height;
-  std::vector<uint16_t> patch;
+  std::vector<float> patch; // color on the encoded scale; alpha < 0: nothing to copy
   for (const CloneSpot &raw : cloneSanitize(spots))
   {
     const float R = std::max(1.0f, raw.radius * static_cast<float>(std::min(W, H)));
@@ -153,15 +157,20 @@ inline std::shared_ptr<Image16> applyCloneSpots(const std::shared_ptr<Image16> &
       continue;
     const int pw = x1 - x0, ph = y1 - y0;
     // The source patch is taken before writing, so an overlapping source does not smear.
-    patch.assign(static_cast<size_t>(pw) * ph * 4, 0);
+    patch.assign(static_cast<size_t>(pw) * ph * 4, -1.0f);
+    auto at = [W](int x, int y) { return (static_cast<size_t>(y) * W + x) * 4; };
     for (int y = 0; y < ph; ++y)
       for (int x = 0; x < pw; ++x)
       {
         const int fx = x0 + x + dx, fy = y0 + y + dy;
         if (fx < 0 || fy < 0 || fx >= W || fy >= H)
-          continue; // stays alpha 0: not copied
-        const uint16_t *s = out->pixels.data() + (static_cast<size_t>(fy) * W + fx) * 4;
-        std::copy(s, s + 4, patch.data() + (static_cast<size_t>(y) * pw + x) * 4);
+          continue; // stays -1: not copied
+        const size_t from = at(fx, fy), to = (static_cast<size_t>(y) * pw + x) * 4;
+        if (!(Px::get(*out, from + 3) > 0.0f))
+          continue;
+        for (size_t c = 0; c < 3; ++c)
+          patch[to + c] = Px::encoded(*out, from + c);
+        patch[to + 3] = 1.0f;
       }
     const float feather = std::max(raw.feather, 1.0f / R); // at least one pixel of edge
     // Heal: what to add to the source so it meets the destination at the rim.
@@ -174,9 +183,9 @@ inline std::shared_ptr<Image16> applyCloneSpots(const std::shared_ptr<Image16> &
         for (int x = 0; x < pw; ++x)
         {
           const size_t i = static_cast<size_t>(y) * pw + x;
-          const uint16_t *s = patch.data() + i * 4;
-          const uint16_t *p = out->pixels.data() + (static_cast<size_t>(y0 + y) * W + x0 + x) * 4;
-          if (s[3] == 0 || p[3] == 0)
+          const float *s = patch.data() + i * 4;
+          const size_t p = at(x0 + x, y0 + y);
+          if (s[3] < 0.0f || !(Px::get(*out, p + 3) > 0.0f))
             continue;
           if (std::hypot(x0 + x + 0.5f - cx, y0 + y + 0.5f - cy) < R)
           {
@@ -185,29 +194,29 @@ inline std::shared_ptr<Image16> applyCloneSpots(const std::shared_ptr<Image16> &
           }
           kind[i] = clone_detail::kFixed;
           for (size_t c = 0; c < 3; ++c)
-            shift[i][c] = static_cast<float>(p[c]) - static_cast<float>(s[c]);
+            shift[i][c] = Px::encoded(*out, p + c) - s[c];
         }
       clone_detail::membrane(pw, ph, kind, shift);
     }
     for (int y = 0; y < ph; ++y)
       for (int x = 0; x < pw; ++x)
       {
-        const uint16_t *s = patch.data() + (static_cast<size_t>(y) * pw + x) * 4;
-        if (s[3] == 0)
+        const float *s = patch.data() + (static_cast<size_t>(y) * pw + x) * 4;
+        if (s[3] < 0.0f)
           continue;
         const float d = std::hypot(x0 + x + 0.5f - cx, y0 + y + 0.5f - cy) / R;
         if (d >= 1.0f)
           continue;
         float w = std::min(1.0f, (1.0f - d) / feather);
         w = w * w * (3.0f - 2.0f * w) * raw.opacity;
-        uint16_t *p = out->pixels.data() + (static_cast<size_t>(y0 + y) * W + x0 + x) * 4;
-        for (int c = 0; c < 3; ++c) // alpha stays the destination's
+        const size_t p = at(x0 + x, y0 + y);
+        for (size_t c = 0; c < 3; ++c) // alpha stays the destination's
         {
-          float from = static_cast<float>(s[c]);
+          float from = s[c];
           if (raw.heal)
-            from = std::clamp(from + shift[static_cast<size_t>(y) * pw + x][static_cast<size_t>(c)],
-                              0.0f, 65535.0f);
-          p[c] = static_cast<uint16_t>(p[c] + (from - p[c]) * w + 0.5f);
+            from = std::max(0.0f, from + shift[static_cast<size_t>(y) * pw + x][c]);
+          const float was = Px::encoded(*out, p + c);
+          Px::setEncoded(*out, p + c, was + (from - was) * w);
         }
       }
   }

@@ -25,6 +25,7 @@
 
 #include "liteui.hpp" // CanvasImage
 
+#include "app/services/lens_profiles.hpp" // LensChoices
 #include "engine/detail/clone_spots.hpp"
 #include "engine/core/geometry.hpp"       // Orient, CropRect
 #include "engine/core/image16.hpp"        // Image16
@@ -219,6 +220,8 @@ struct EditorState {
   // Point Color (Color Mix pane): the eyedropper is armed, and which picked color the sliders
   // edit (read it through pointSelected(): undo can shorten the list under it).
   CloneUi clone;
+  // The manual lens list (Rotate pane); empty = closed.
+  LensChoices lensChoices;
   // The selected clone spot, or -1 (undo can shorten the list under it).
   int cloneSelected() const {
     return clone.selected >= 0 && clone.selected < static_cast<int>(adjust.spots().size())

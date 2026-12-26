@@ -71,7 +71,8 @@ public:
     const Orient orient = e.adjust.orient();
     const float angle = e.adjust.angle();
     const bool expand = e.adjust.expand();
-    if (orient != e.chain.orientedFor || e.adjust.spots() != e.chain.spotsFor)
+    if (orient != e.chain.orientedFor || e.adjust.spots() != e.chain.spotsFor ||
+        e.adjust.lens() != e.chain.lensFor)
       return true;
     if (angle != e.chain.rotatedAngle)
       return true;
@@ -229,7 +230,9 @@ public:
     workers_.geometry.submit(GeometryJob{
         e.chain.original, e.adjust.orient(), e.adjust.angle(), e.adjust.expand(),
         e.adjust.crop(), e.adjust.buildRenderParams(lutTable(), lutSpaceOf(e)), displayOutput(e),
-        e.adjust.spots()});
+        e.adjust.spots(), e.adjust.lens(),
+        e.adjust.lens() == e.chain.lensFor ? e.chain.lensed : nullptr,
+        e.chain.pv2Raw, pv2Params(), e.chain.rawRetouch});
     ui_.setStatus("Applying changes...", /*isError=*/false);
   }
 
@@ -259,7 +262,8 @@ public:
     const bool expand = e.adjust.expand();
 
     const bool orientChanged = force || !e.chain.oriented || orient != e.chain.orientedFor ||
-                               e.adjust.spots() != e.chain.spotsFor;
+                               e.adjust.spots() != e.chain.spotsFor ||
+                               e.adjust.lens() != e.chain.lensFor;
     // The corner mode only matters while there is an angle to straighten.
     const bool rotateChanged = orientChanged || !e.chain.rotated ||
                                angle != e.chain.rotatedAngle ||
@@ -269,9 +273,16 @@ public:
 
     if (orientChanged) {
       e.chain.spotsFor = e.adjust.spots();
-      e.chain.oriented = orientImage(applyCloneSpots(e.chain.original, e.chain.spotsFor), orient);
+      if (force || !e.chain.lensed || e.adjust.lens() != e.chain.lensFor) {
+        e.chain.lensFor = e.adjust.lens();
+        e.chain.lensed = applyLensFix(e.chain.original, e.chain.lensFor);
+      }
+      e.chain.oriented = orientImage(applyCloneSpots(e.chain.lensed, e.chain.spotsFor), orient);
       e.chain.orientedFor = orient;
       e.chain.orientedPreview = makePreviewBase(*e.chain.oriented);
+      if (e.chain.pv2Raw) // the RAW on screen gets the same correction and spots
+        e.chain.pv2 = retouchPv2(e.chain.pv2Raw, e.chain.lensFor, e.chain.spotsFor,
+                                 &e.chain.rawRetouch);
     }
     if (rotateChanged) {
       e.chain.rotated = angle == 0.0f ? e.chain.oriented
@@ -345,6 +356,12 @@ private:
     e.chain.oriented = std::move(b.oriented);
     e.chain.orientedFor = b.orientedFor;
     e.chain.spotsFor = std::move(b.spotsFor);
+    e.chain.lensed = std::move(b.lensed);
+    e.chain.lensFor = b.lensFor;
+    if (b.pv2) {
+      e.chain.pv2 = std::move(b.pv2);
+      e.chain.rawRetouch = std::move(b.rawRetouch);
+    }
     e.chain.orientedPreview = std::move(b.orientedPreview);
     e.chain.rotated = std::move(b.rotated);
     e.chain.rotatedAngle = b.rotatedAngle;

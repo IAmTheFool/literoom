@@ -353,3 +353,8 @@ license explicitly (I have not verified one).
   treated as unusable.
 - **Bundle the `ThirdPartyNotices.txt`** from the ONNX Runtime release you ship.
 - Read the DirectML and CUDA/cuDNN terms before bundling either.
+
+
+## Lens database (lensfun)
+
+With `LITEROOM_LENS_DB=ON` (the default) the XML lens database from the lensfun project is downloaded and shipped in `lensdb/`. It is data only, licensed **CC BY-SA 3.0**: credit "Lens correction data from the lensfun project", ship `COPYING.CC_BY-SA_3.0` with it, and publish any changes to the database under the same license. The lensfun library (LGPL) is not built or linked.

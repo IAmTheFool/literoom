@@ -19,7 +19,7 @@ public:
 
   bool active() const {
     const EditorState &e = state_.editor;
-    return state_.ui.activeActivity == kCloneActivity && e.chain.image && !e.chain.pv2 &&
+    return state_.ui.activeActivity == kCloneActivity && e.chain.image &&
            e.view.compare == CompareMode::Off;
   }
 
@@ -105,7 +105,7 @@ public:
       return;
     // A plain click: look for the best source (the one beside it stays if none fits).
     if (e.clone.mode == CloneUi::Mode::New && !e.clone.draggedSource && e.chain.original)
-      findCloneSource(*e.chain.original, e.clone.draft, e.adjust.spots());
+      findCloneSource(*searchImage(), e.clone.draft, e.adjust.spots());
     const CloneList list = shownSpots();
     if (e.clone.index < 0)
       e.clone.selected = static_cast<int>(list.size()) - 1;
@@ -172,7 +172,7 @@ public:
     CloneList list = e.adjust.spots();
     CloneList others = list;
     others.erase(others.begin() + i);
-    if (!findCloneSource(*e.chain.original, list[static_cast<size_t>(i)], others, true)) {
+    if (!findCloneSource(*searchImage(), list[static_cast<size_t>(i)], others, true)) {
       ui_.setStatus("No other source fits for this spot", true);
       return;
     }
@@ -201,6 +201,11 @@ public:
   }
 
 private:
+  // The picture the spots are placed on.
+  std::shared_ptr<Image16> searchImage() const {
+    const ChainState &c = state_.editor.chain;
+    return c.lensed ? c.lensed : c.original;
+  }
   void commit(const CloneList &list, int key) { state_.editor.adjust.setSpots(list, key); }
   void rebuild() {
     state_.editor.chain.adjustDirty = true; // the chain sees the spots changed

@@ -131,5 +131,104 @@ inline View buildRotatePane(App &app) {
   rotatePane.addChild(sidebarButton(
       "Reset Angle", [&app] { app.controller.editor.setAngleDiscrete(0.0f); }));
 
+  // ---- Lens correction (manual) ----
+  Text lensTitle;
+  lensTitle.label = std::string("Lens Correction");
+  lensTitle.fontSize = 12.0f;
+  lensTitle.fontWeight = FontWeight::SemiBold;
+  lensTitle.color = kColorTextMuted;
+  lensTitle.style.margin = EdgeInsets{10, 0, 0, 0};
+  rotatePane.addChild(std::move(lensTitle));
+  auto lensSlider = [&app](const char *name, float LensFix::*field, int key) {
+    SliderSpec s;
+    s.name = name;
+    s.lo = -100.0f;
+    s.hi = 100.0f;
+    s.affectsPixels = false; // rebuilt on release
+    s.get = [&app, field] { return app.state.editor.adjust.lens().*field; };
+    s.set = [&app, field, key](float v) { app.controller.editor.setLensValue(field, v, key); };
+    s.format = [](float v) {
+      char buf[16];
+      std::snprintf(buf, sizeof buf, "%.0f", static_cast<double>(v));
+      return std::string(buf);
+    };
+    s.onEnd = [&app] { app.controller.editor.endLensEdit(); };
+    return buildSliderRow(app, s);
+  };
+  Text profileName;
+  profileName.label = std::function<std::string()>([&app] {
+    const LensProfile &p = app.state.editor.adjust.lens().profile;
+    return p.on() ? p.name : std::string("No lens profile");
+  });
+  profileName.fontSize = 11.0f;
+  profileName.color = kColorTextMuted;
+  profileName.style.width = Size::full();
+  rotatePane.addChild(std::move(profileName));
+  rotatePane.addChild(sidebarButton("Apply Lens Profile",
+                                    [&app] { app.controller.editor.applyLensProfile(); }));
+  // The manual list, a page at a time. A row's text follows the list, so the rows are fixed.
+  constexpr int kLensRows = 6;
+  rotatePane.addChild(sidebarButton(
+      "Choose Lens...", [&app] { app.controller.editor.toggleLensList(); },
+      [&app] { return !app.state.editor.lensChoices.lenses.empty(); }));
+  auto rowIndex = [&app](int row) {
+    return static_cast<size_t>(app.state.editor.lensChoices.page * kLensRows + row);
+  };
+  for (int row = 0; row < kLensRows; ++row) {
+    View item;
+    item.style.width = Size::full();
+    item.style.flexShrink = 0;
+    item.style.borderRadius = 4.0f;
+    item.style.padding = EdgeInsets{4, 8, 4, 8};
+    item.style.hoverColor = kColorActivityHover;
+    item.style.display = std::function<Display()>([&app, rowIndex, row] {
+      return rowIndex(row) < app.state.editor.lensChoices.lenses.size() ? Display::Flex
+                                                                        : Display::None;
+    });
+    item.onClick = [&app, rowIndex, row] { app.controller.editor.chooseLens(rowIndex(row)); };
+    Text label;
+    label.label = std::function<std::string()>([&app, rowIndex, row] {
+      const auto &list = app.state.editor.lensChoices.lenses;
+      const size_t i = rowIndex(row);
+      return i < list.size() ? list[i]->maker + " " + list[i]->model : std::string();
+    });
+    label.fontSize = 11.0f;
+    label.color = kColorTextDark;
+    label.style.width = Size::full();
+    item.addChild(std::move(label));
+    rotatePane.addChild(std::move(item));
+  }
+  View pager;
+  pager.style.width = Size::full();
+  pager.style.direction = FlexDirection::Column;
+  pager.style.gap = 4.0f;
+  pager.style.flexShrink = 0;
+  pager.style.display = std::function<Display()>([&app] {
+    return app.state.editor.lensChoices.lenses.size() > static_cast<size_t>(kLensRows)
+               ? Display::Flex
+               : Display::None;
+  });
+  pager.addChild(sidebarButton("More Lenses",
+                               [&app] { app.controller.editor.pageLensList(1, kLensRows); }));
+  pager.addChild(sidebarButton("Previous Lenses",
+                               [&app] { app.controller.editor.pageLensList(-1, kLensRows); }));
+  rotatePane.addChild(std::move(pager));
+
+  Text lensHint;
+  lensHint.label = std::string("If your camera already corrects its JPEGs, a profile would "
+                               "correct them twice.");
+  lensHint.fontSize = 10.0f;
+  lensHint.color = kColorTextMuted;
+  lensHint.style.width = Size::full();
+  rotatePane.addChild(std::move(lensHint));
+  rotatePane.addChild(sidebarButton("Remove Profile",
+                                    [&app] { app.controller.editor.removeLensProfile(); }));
+  rotatePane.addChild(lensSlider("Distortion", &LensFix::distortion, 0));
+  rotatePane.addChild(lensSlider("Vignetting", &LensFix::vignetting, 1));
+  rotatePane.addChild(lensSlider("Red / Cyan", &LensFix::redCyan, 2));
+  rotatePane.addChild(lensSlider("Blue / Yellow", &LensFix::blueYellow, 3));
+  rotatePane.addChild(
+      sidebarButton("Reset Lens", [&app] { app.controller.editor.resetLens(); }));
+
   return rotatePane;
 }

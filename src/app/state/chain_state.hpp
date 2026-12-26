@@ -14,9 +14,11 @@
 #include "liteui.hpp" // CanvasImage
 
 #include "engine/detail/clone_spots.hpp"
+#include "engine/detail/lens_fix.hpp"
 #include "engine/core/geometry.hpp" // Orient, CropRect
 #include "engine/core/image16.hpp"  // Image16
 #include "engine/render/pv2_adjust.hpp" // Pv2Source
+#include "engine/raw/retouch_raw.hpp"   // RawRetouch, retouchPv2
 
 #include "app/constants/layout.hpp" // kPlaceholderW/H
 
@@ -29,7 +31,9 @@ struct ChainState {
   // what is SHOWN (image, previewImage and the textures made of them) is 8-bit.
   // A RAW picture's linear pixels (null for every other file). Every stage below is then the NEUTRAL
   // development of it; the render starts from `pv2` with the current settings (pv2_adjust.hpp).
-  std::shared_ptr<Pv2Source> pv2;
+  std::shared_ptr<Pv2Source> pv2;    // ...with lens correction and clone spots applied
+  std::shared_ptr<Pv2Source> pv2Raw; // ...as decoded
+  RawRetouch rawRetouch;
   std::shared_ptr<Image16> original; // untouched decoded pixels; null
                                      // until something is opened
   std::shared_ptr<Image16> oriented; // original rotated/flipped per
@@ -37,6 +41,8 @@ struct ChainState {
                                      // none); crops are measured on this
   Orient orientedFor;                // the orientation `oriented` has
   CloneList spotsFor;                // the clone spots `oriented` has
+  std::shared_ptr<Image16> lensed;   // `original` with the lens correction (itself when none)
+  LensFix lensFor;
   std::shared_ptr<Image16>
       orientedPreview;                // `oriented` downsampled for
                                       // live angle drags (null if small)

@@ -205,6 +205,25 @@ namespace raw
     return out;
   }
 
+  // The camera, lens, focal length and aperture a RAW records (no pixels are decoded).
+  struct Capture
+  {
+    std::string make, model, lens;
+    float focalLength = 0.0f, fNumber = 0.0f;
+  };
+  inline bool capture(const std::string &path, Capture &out)
+  {
+    auto lr = std::make_unique<LibRaw>(); // large: not on the stack
+    if (detail::openFile(*lr, path) != LIBRAW_SUCCESS)
+      return false;
+    out.make = lr->imgdata.idata.make;
+    out.model = lr->imgdata.idata.model;
+    out.lens = lr->imgdata.lens.Lens;
+    out.focalLength = lr->imgdata.other.focal_len;
+    out.fNumber = lr->imgdata.other.aperture;
+    return true;
+  }
+
   struct Preview
   {
     std::vector<uint8_t> jpeg; // empty when the file has no JPEG preview

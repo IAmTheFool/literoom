@@ -19,6 +19,7 @@
 #include <memory>
 
 #include "engine/detail/clone_spots.hpp"
+#include "engine/detail/lens_fix.hpp"
 #include "engine/core/geometry.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/raster_ops.hpp"
@@ -52,6 +53,7 @@ struct ExportGeometry
   bool expand = false;
   CropRect crop;
   CloneList spots{}; // applied to the original, before the rest
+  LensFix lens{};    // ...and this before the spots
 };
 
 namespace export_render_detail
@@ -60,6 +62,7 @@ namespace export_render_detail
   inline std::shared_ptr<Image16> buildSource(std::shared_ptr<Image16> original, const ExportGeometry &g,
                                               const std::atomic<uint64_t> *latest, uint64_t gen)
   {
+    original = applyLensFix(original, g.lens);
     original = applyCloneSpots(original, g.spots);
     std::shared_ptr<Image16> oriented = orientImage(original, g.orient);
     original.reset(); // keep the peak low: only what the next step needs stays

@@ -24,7 +24,9 @@
 #include <optional>
 
 #include "engine/core/geometry.hpp"
+#include "engine/raw/retouch_raw.hpp"
 #include "engine/detail/clone_spots.hpp"
+#include "engine/detail/lens_fix.hpp"
 #include "engine/core/image16.hpp"
 #include "engine/core/raster_ops.hpp"
 #include "engine/edit/render_params.hpp"
@@ -48,6 +50,10 @@ struct GeometryBundle {
   std::shared_ptr<CanvasImage> image;
   std::shared_ptr<CanvasImage> analysis; // `image` in its own color space; null when nothing converted
   CloneList spotsFor; // the clone spots `oriented` has
+  std::shared_ptr<Image16> lensed; // the original with the lens correction
+  LensFix lensFor;
+  std::shared_ptr<Pv2Source> pv2; // a RAW: its corrected source (else null)
+  RawRetouch rawRetouch;
 };
 struct GeometryResult {
   GeometryBundle bundle;
@@ -65,6 +71,11 @@ struct GeometryJob {
   RenderParams renderParams;
   OutputTransform output; // the picture -> the display (immutable, shared)
   CloneList spots{};
+  LensFix lens{};
+  std::shared_ptr<Image16> lensed{}; // already corrected with `lens`, or null
+  std::shared_ptr<Pv2Source> pv2Raw{}; // a RAW: as decoded
+  pv2::Params pv2Params{};
+  RawRetouch rawRetouch{};
 };
 
 // The pipeline itself (worker thread only). Checked for cancellation between
@@ -81,7 +92,11 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
     return std::nullopt;
   GeometryBundle b;
   // No spots and no turn: no copy.
-  b.oriented = orientImage(applyCloneSpots(job.original, job.spots), job.orient);
+  b.lensed = job.lensed ? job.lensed : applyLensFix(job.original, job.lens);
+  b.lensFor = job.lens;
+  if (c.cancelled())
+    return std::nullopt;
+  b.oriented = orientImage(applyCloneSpots(b.lensed, job.spots), job.orient);
   b.spotsFor = job.spots;
   b.orientedFor = job.orient;
   if (c.cancelled())
@@ -106,7 +121,16 @@ inline std::optional<GeometryResult> runGeometryJob(GeometryJob &&job,
   if (c.cancelled())
     return std::nullopt;
   b.previewBase = makePreviewBase(*b.source);
-  DisplayRender r = renderToDisplayEx(*b.source, job.renderParams, c.latest, c.gen,
+  // A RAW is shown from its linear picture, corrected the same way.
+  std::shared_ptr<const Image16> shown = b.source;
+  if (job.pv2Raw) {
+    b.rawRetouch = std::move(job.rawRetouch);
+    b.pv2 = retouchPv2(job.pv2Raw, job.lens, job.spots, &b.rawRetouch);
+    if (c.cancelled())
+      return std::nullopt;
+    shown = b.pv2->render(false, job.pv2Params);
+  }
+  DisplayRender r = renderToDisplayEx(*shown, job.renderParams, c.latest, c.gen,
                                       job.output);
   if (!r.display)
     return std::nullopt; // abandoned mid-render

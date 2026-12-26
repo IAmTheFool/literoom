@@ -23,6 +23,8 @@
 // Thread model: UI thread only, like `state`.
 #pragma once
 
+#include <cmath> // std::round
+
 #include <cstddef>  // size_t
 #include <optional> // std::optional
 #include <string>   // std::string
@@ -32,6 +34,7 @@
 #include "engine/io/sidecar.hpp"           // NamedSnapshot
 #include "engine/workers/decode_job.hpp"   // DecodeWorker
 
+#include "app/services/lens_profiles.hpp" // lensProfileFor
 #include "app/controller/library_controller.hpp" // LibraryController
 #include "app/controller/photo_record.hpp"       // PhotoRecord
 #include "app/controller/picture_chain.hpp"      // PictureChain
@@ -79,6 +82,7 @@ public:
     e.pointPicking = false;
     e.pointSel = 0;
     e.clone.selected = -1;
+    e.lensChoices = LensChoices{};
     e.clone.mode = CloneUi::Mode::Idle;
     ui_.resetForNewPicture(); // selections of the previous picture
     ui_.clearStatus();
@@ -95,6 +99,8 @@ public:
 
     e.chain.original = std::move(r.image); // Image16, whatever the file was
     e.chain.pv2 = std::move(r.pv2);        // a RAW: the linear picture behind it
+    e.chain.pv2Raw = e.chain.pv2;
+    e.chain.rawRetouch = RawRetouch{};
     e.imagePath = std::move(r.path);
     viewport_.resetZoomForNewPicture(); // every newly opened image starts at 100%
     e.view.scrollX = e.view.scrollY = 0.0f; // centered
@@ -201,6 +207,87 @@ public:
     state_.editor.adjust.redo();
     ui_.dropCurveSelections();
     chain_.refreshImage();
+  }
+
+  // ---------------- Lens correction ----------------
+  // A slider: the picture is rebuilt when it is released (endLensEdit).
+  void setLensValue(float LensFix::*field, float v, int key) {
+    LensFix f = state_.editor.adjust.lens();
+    f.*field = std::round(v);
+    state_.editor.adjust.setLens(f, key);
+  }
+  void endLensEdit() {
+    state_.editor.adjust.endLensEdit();
+    state_.editor.chain.adjustDirty = true;
+  }
+  // Reads the camera, lens, focal length and aperture from the picture's EXIF and takes the
+  // matching correction from the lens database (loaded the first time).
+  void applyLensProfile() {
+    EditorState &e = state_.editor;
+    if (!e.chain.original || e.chain.dragging)
+      return;
+    LensFix f = e.adjust.lens();
+    std::string error;
+    if (!lensProfileFor(vcImageOf(e.imagePath), f.profile, error)) {
+      ui_.setStatus(error, true);
+      return;
+    }
+    e.adjust.setLens(f, -1);
+    e.chain.adjustDirty = true;
+    ui_.setStatus("Lens profile: " + f.profile.name, false);
+    e.invalidate();
+  }
+  // ---- Choosing the lens by hand ----
+  void toggleLensList() {
+    EditorState &e = state_.editor;
+    if (!e.lensChoices.lenses.empty()) {
+      e.lensChoices = LensChoices{};
+    } else if (e.chain.original) {
+      std::string error;
+      if (!lensChoicesFor(vcImageOf(e.imagePath), e.lensChoices, error))
+        ui_.setStatus(error, true);
+    }
+    e.invalidate();
+  }
+  void pageLensList(int step, int perPage) {
+    LensChoices &c = state_.editor.lensChoices;
+    const int pages = (static_cast<int>(c.lenses.size()) + perPage - 1) / perPage;
+    if (pages > 0)
+      c.page = (c.page + step + pages) % pages;
+    state_.editor.invalidate();
+  }
+  void chooseLens(size_t index) {
+    EditorState &e = state_.editor;
+    if (index >= e.lensChoices.lenses.size() || e.chain.dragging)
+      return;
+    LensFix f = e.adjust.lens();
+    std::string error;
+    if (!lensProfileFromChoice(e.lensChoices, *e.lensChoices.lenses[index], f.profile, error)) {
+      ui_.setStatus(error, true);
+      return;
+    }
+    e.adjust.setLens(f, -1);
+    e.lensChoices = LensChoices{};
+    e.chain.adjustDirty = true;
+    ui_.setStatus("Lens profile: " + f.profile.name, false);
+    e.invalidate();
+  }
+  void removeLensProfile() {
+    EditorState &e = state_.editor;
+    if (e.chain.dragging)
+      return;
+    LensFix f = e.adjust.lens();
+    f.profile = LensProfile{};
+    e.adjust.setLens(f, -1);
+    e.chain.adjustDirty = true;
+    e.invalidate();
+  }
+  void resetLens() {
+    if (state_.editor.chain.dragging)
+      return;
+    state_.editor.adjust.setLens(LensFix{}, -1);
+    state_.editor.chain.adjustDirty = true;
+    state_.editor.invalidate();
   }
 
   // History panel: row r shows step (n - 1 - r), newest at the top and the

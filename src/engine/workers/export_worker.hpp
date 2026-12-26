@@ -62,6 +62,7 @@
 #include "engine/io/minijson.hpp"
 #include "engine/io/sidecar.hpp"
 #include "engine/render/pv2_adjust.hpp" // Pv2Source
+#include "engine/raw/retouch_raw.hpp"   // retouchPv2
 #include "engine/io/sidecar_file.hpp"
 #include "engine/io/virtual_copy.hpp"
 #include "liteui.hpp"
@@ -322,7 +323,11 @@ exportRendered(const std::string &path, ExportInMemory mem,
   if (gone())
     return cancel();
   if (mem.pv2) { // a RAW: develop it with the edits' PV2 settings here, on the worker
-    mem.original = mem.pv2->render(false, mem.pv2Params);
+    auto source = std::make_shared<Pv2Source>(*mem.pv2);
+    source = retouchPv2(source, mem.geometry.lens, mem.geometry.spots);
+    mem.geometry.lens = LensFix{}; // done on the linear data, not again on the result
+    mem.geometry.spots.clear();
+    mem.original = source->render(false, mem.pv2Params);
     mem.pv2.reset();
     if (gone())
       return cancel();
@@ -532,7 +537,8 @@ exportPicture(const std::string &path, const ExportSettings &s,
     return fail(eerr);
   if (mem.pv2)
     mem.pv2Params = pv2ParamsFromAdj(adj.values(), *mem.pv2);
-  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop(), adj.spots()};
+  mem.geometry = ExportGeometry{adj.orient(), adj.angle(), adj.expand(), adj.crop(), adj.spots(),
+                                adj.lens()};
   mem.params = adj.buildRenderParams(std::move(lut));
   // "Interpret as" is saved with the picture's file (a virtual copy reads its original's sidecar).
   mem.assign = readColorAssign(real, ow, oh);

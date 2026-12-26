@@ -41,11 +41,7 @@ inline View buildClonePane(App &app) {
   });
 
   Text hint;
-  hint.label = std::function<std::string()>([&app] {
-    return std::string(app.state.editor.chain.pv2
-                           ? "Clone is not available for RAW pictures yet."
-                           : "Click the spot to cover, or drag from it to the area to copy.");
-  });
+  hint.label = std::string("Click the spot to cover, or drag from it to the area to copy.");
   hint.fontSize = 11.0f;
   hint.color = kColorTextMuted;
   hint.style.width = Size::full();

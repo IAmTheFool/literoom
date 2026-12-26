@@ -43,6 +43,9 @@ Source: "{#SourceDir}\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion
 ; skipped when the folder has no such files, so non-ONNX builds still work.
 Source: "{#SourceDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#SourceDir}\models\*"; DestDir: "{app}\models"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; Lens profiles: the lensfun database and its CC BY-SA license, in <exe folder>\lensdb.
+; Skipped when the build has LITEROOM_LENS_DB=OFF.
+Source: "{#SourceDir}\lensdb\*"; DestDir: "{app}\lensdb"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; License notices: Literoom's own, the third-party notices page and the license texts it points to
 ; (models\LICENSE.txt above already travels with the models). See docs/licenses.md.
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion

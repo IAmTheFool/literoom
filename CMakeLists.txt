@@ -33,6 +33,7 @@ endif()
 # ------------------------------------------------------------------------
 option(LITEROOM_ONNX     "literoom: object selection via ONNX Runtime" OFF)
 option(LITEROOM_RAW      "literoom: camera RAW decoding via LibRaw (shared library)" OFF)
+option(LITEROOM_LENS_DB  "literoom: lens profiles (downloads the lensfun database, data only)" ON)
 option(LITEROOM_TESTS    "literoom: build unit tests (Catch2)" ON)
 option(LITEROOM_SANITIZE "literoom: build the tests with AddressSanitizer" OFF)
 option(LITEROOM_TSAN     "literoom: build the tests with ThreadSanitizer (not together with LITEROOM_SANITIZE)" OFF)
@@ -181,6 +182,24 @@ endif()
 # Install
 # ------------------------------------------------------------------------
 include(GNUInstallDirs)
+
+if(LITEROOM_LENS_DB)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/LiteroomLensDb.cmake)
+    target_compile_definitions(literoom PRIVATE LITEROOM_LENS_DB_DIR="${LITEROOM_LENS_DB_SOURCE}")
+    # Beside the program too, so a copied build folder still finds it.
+    add_custom_command(TARGET literoom POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${LITEROOM_LENS_DB_SOURCE} $<TARGET_FILE_DIR:literoom>/lensdb
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LITEROOM_LENS_DB_SOURCE}/../COPYING.CC_BY-SA_3.0
+                $<TARGET_FILE_DIR:literoom>/lensdb)
+    # Installed: beside the real binary, with the database's license.
+    if(LITEROOM_ONNX AND UNIX AND NOT APPLE)
+        set(_lensdb_dest lib/literoom/lensdb)
+    else()
+        set(_lensdb_dest ${CMAKE_INSTALL_BINDIR}/lensdb)
+    endif()
+    install(DIRECTORY ${LITEROOM_LENS_DB_SOURCE}/ DESTINATION ${_lensdb_dest})
+    install(FILES ${LITEROOM_LENS_DB_SOURCE}/../COPYING.CC_BY-SA_3.0 DESTINATION ${_lensdb_dest})
+endif()
 
 if(LITEROOM_ONNX AND UNIX AND NOT APPLE)
     # ONNX build on Linux: the app needs libonnxruntime and the models next to
